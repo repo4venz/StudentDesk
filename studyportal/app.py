@@ -1415,6 +1415,7 @@ def create_app(db_path=None):
             subs = [r["id"] for r in g.con.execute("SELECT id FROM subjects WHERE year = ? AND name != 'Mixed subjects'", (years[0],))]
             home_subject = db.subject_id(g.con, "Mixed subjects", years[0]); name = "All subjects"
         else:
+            if not whole_number(str(subject)): return None, "Choose a subject."            # SD-005: a missing or made-up subject is a message, not an error
             subj = g.con.execute("SELECT * FROM subjects WHERE id = ?", (int(subject),)).fetchone()
             if not subj or subj["year"] not in years: return None, "That subject isn't in this student's years."
             subs = [subj["id"]]; home_subject = subj["id"]; name = subj["name"]
@@ -1461,10 +1462,12 @@ def create_app(db_path=None):
     @app.route("/student/quiz", methods=["POST"])
     @login_required("student")
     def quick_quiz():
-        sid = int(request.form.get("subject_id", "0"))
+        sid = request.form.get("subject_id", type=int) or 0                                  # SD-005: a missing or made-up subject is a message, not an error
+        subj = g.con.execute("SELECT name FROM subjects WHERE id = ?", (sid,)).fetchone()
+        if not subj: flash("Choose a subject.", "error"); return redirect(url_for("student_home"))
         pool = [r["id"] for r in g.con.execute("SELECT q.id FROM questions q JOIN assessments x ON x.id = q.assessment_id WHERE x.subject_id = ? AND x.generated = 0 AND x.active = 1 AND q.qtype = 'MCQ'", (sid,))]
         if len(pool) < 3: flash("There aren't enough multiple-choice questions in this subject for a quiz yet.", "error"); return redirect(url_for("student_home"))
-        name = g.con.execute("SELECT name FROM subjects WHERE id = ?", (sid,)).fetchone()["name"]
+        name = subj["name"]
         aid = make_generated(sid, f"Quick quiz {timekeeper.now():%d %b %H:%M}", "Quiz", random.sample(pool, min(10, len(pool))), minutes=10)
         log("Made a quick quiz", name)
         return redirect_start(aid)
