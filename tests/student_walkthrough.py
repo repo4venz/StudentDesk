@@ -95,6 +95,8 @@ def run(out_path=None, limit=None):
 
 
 if __name__ == "__main__":
+    guard = R.NoInternet()      # nothing may leave this laptop while it runs (V37-11)
     t0 = time.time(); done, tests, issues, n = run(os.path.join(HERE, "student-walkthrough.md"))
+    guard.restore(); print("Refused while it ran (no internet): " + (", ".join(guard.tried) or "nothing tried to leave this laptop"))
     print(f"Sat {len(done)} of {len(tests)} ({n} questions) in {time.time() - t0:.0f}s; {len(issues)} issue(s)")
     for i in issues[:60]: print("  ", " | ".join(map(str, i)))

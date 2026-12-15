@@ -2,7 +2,7 @@
 import datetime, io, json, os, platform, re, secrets, shutil, subprocess, time
 from flask import g, request, session, redirect, url_for, render_template, flash, abort, send_file
 from .passwords import generate_password_hash, check_password_hash
-from . import db, security, recovery, backup, config, tracking, reports, timekeeper
+from . import db, security, recovery, backup, config, tracking, reports, timekeeper, mailer
 
 
 def register(app, h):
@@ -34,17 +34,10 @@ def register(app, h):
                                   (u, name or u, "student", generate_password_hash(pw), db.now(), 1 if f.get("must_change") else 0, db.now()))
                     log("Created student account", u); flash(f"Student account '{u}' created.", "ok")
             elif stu and act == "reset":
-                from .routes_v4 import temp_password
-                temp = bool(f.get("temp")); pw = temp_password() if temp else f.get("password", ""); probs = security.password_problems(pw, stu["username"], h["min_password"]("student"))
-                if probs: flash("For the new password, please " + "; ".join(probs) + ".", "error")
-                else:
-                    g.con.execute("UPDATE users SET pw_hash = ?, session_version = session_version + 1, must_change_pw = ?, failed_logins = 0, locked_until = NULL, pw_changed_at = ? WHERE id = ?",
-                                  (generate_password_hash(pw), 1 if f.get("must_change") else 0, db.now(), stu["id"]))
-                    g.con.execute("UPDATE sessions SET revoked = 1 WHERE user_id = ?", (stu["id"],))
-                    if temp: g.con.execute("UPDATE users SET must_change_pw = 1 WHERE id = ?", (stu["id"],))
-                    log("Reset student password", stu["username"] + (" (temporary)" if temp else ""))
-                    if temp: g.reveal_once = {"username": stu["username"], "name": stu["name"], "password": pw}
-                    else: flash(f"New password set for {stu['name']}. They have been signed out everywhere.", "ok")
+                # Version 37: only a linked child (checked above), never by a view-only relative (refused in before()). 'temp' is the
+                # "Set a random password" button: a password nobody ever sees. The child is emailed a link and a one-time code, never the password.
+                ok, msg = app.config["ASSIGN_PASSWORD"](stu, bool(f.get("temp")), f.get("password", ""), bool(f.get("must_change")), h["min_password"]("student"))
+                flash(msg.replace(f"for {stu['username']}", f"for {stu['name']}", 1), "ok" if ok else "error")
             elif stu and act == "update":
                 g.con.execute("UPDATE users SET name = ? WHERE id = ?", (f.get("name", "").strip() or stu["name"], stu["id"]))
                 em = f.get("email", "").strip()
@@ -77,7 +70,7 @@ def register(app, h):
                     h["safety_backup"]("before-delete")
                     g.con.execute("DELETE FROM attempts WHERE student_id = ?", (stu["id"],)); g.con.execute("DELETE FROM sessions WHERE user_id = ?", (stu["id"],))
                     g.con.execute("DELETE FROM users WHERE id = ?", (stu["id"],)); log("Deleted student and their results", stu["username"]); flash(f"Deleted {stu['name']} and all their results. A backup was saved first.", "ok")
-            if not g.get("reveal_once"): return redirect(url_for("parent_students"))
+            return redirect(url_for("parent_students"))
         rows = []
         for s in h["kid_rows"]():
             d = dict(s); d["attempts"] = g.con.execute("SELECT COUNT(*) FROM attempts WHERE student_id = ? AND status != 'in_progress'", (s["id"],)).fetchone()[0]
@@ -86,7 +79,7 @@ def register(app, h):
             rows.append(d)
         work = g.con.execute("SELECT x.id, x.code, x.title, s.name AS subject FROM assessments x JOIN subjects s ON s.id = x.subject_id WHERE x.active = 1 AND x.generated = 0 ORDER BY s.name, x.pos").fetchall()
         years = sorted({r[0] for r in g.con.execute("SELECT DISTINCT year FROM subjects")} | {f"Year {n}" for n in range(1, 14)}, key=lambda y: int(re.sub(r"\D", "", y) or 0))
-        return render_template("parent_students.html", rows=rows, work=work, min_len=h["min_password"]("student"), years=years, reveal=g.get("reveal_once"))
+        return render_template("parent_students.html", rows=rows, work=work, min_len=h["min_password"]("student"), years=years, mail_ok=mailer.configured(g.settings))
 
     @app.route("/parent/assign", methods=["POST"])
     @login_required("parent")

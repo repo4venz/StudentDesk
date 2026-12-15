@@ -26,5 +26,6 @@ It works only from the home network and stops working after 7 days. Every admin 
 ## Version 36.0: email, activation and 2-step sign-in
 
 * **Set up the portal's own mailbox first** (Admin > Shared email and Claude): mail server, port, SSL/TLS or STARTTLS, sender address and app password. Until it's complete, nobody can get sign-in codes, activation or password-reset emails: they're told to contact you.
-* **New accounts:** with the portal's email working, each new account gets an activation email (link and one-time code) and chooses its own password. Without it, give the person their username and password yourself, safely; they must change it at the first sign-in.
+* **New accounts:** with the portal's email working, each new account gets an activation email (link and one-time code) and chooses its own password. Without it, give the person their username and password yourself, safely. If you tick "Ask them to choose their own password at the first sign-in", they choose their own straight after signing in with it (version 37: without typing it a second time).
+* **Setting a password later (version 37):** on Admin > Users or My children, "Set this password" sets the one you type, and "Set a random password" sets one nobody ever sees. If the person has an email address, they get a link and a one-time code (never the password) to choose their own.
 * **2-step sign-in** is always needed from the internet. At home it's skipped by default; change that on Admin > Users > 2-step sign-in at home, for one person or for everyone.

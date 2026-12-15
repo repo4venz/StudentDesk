@@ -346,19 +346,27 @@ def test_typed_passwords_never_reach_logs(portal, clients):
     assert "RuntimeError" in out and "Brand-New-Secret-77" not in out and "Wrong-Current-Pass-99" not in out and "Temp-Pass-Value-55" not in out
 
 
-def test_temporary_password_is_shown_once_and_never_stored(portal, clients):
-    a = clients["admin"]; sid = portal.ids["student"]
+def test_random_password_is_never_shown_and_never_stored(portal, clients, mail, monkeypatch):
+    # Version 37 deliberately replaced "a temporary password shown once" with "a random password nobody ever sees" (link and code by email instead).
+    from studyportal import routes_v37
+    monkeypatch.setattr(routes_v37, "random_password", lambda: "Random-Known-Value-For-Test-77")
+    a = clients["admin"]; sid = portal.ids["student"]; set_generic(a)
     r = post(a, "/admin/users", {"act": "reset", "uid": sid, "temp": "1"}, page="/admin/users")
-    h = r.get_data(as_text=True); pw = re.search(r"temporary password <code>([^<]+)</code>", h).group(1)
-    assert r.status_code == 200 and "no-store" in r.headers.get("Cache-Control", "")
-    assert pw not in a.get("/admin/users").get_data(as_text=True)                          # gone on the next page
+    assert r.status_code == 302                                                                 # no page that could show it: straight back
+    h = text(a.get("/admin/users"))
+    assert "A random password was set" in h and "Random-Known-Value-For-Test-77" not in h and "temporary password <code>" not in h
     cookie = "".join(c.value for c in a.c._cookies.values()) if hasattr(a.c, "_cookies") else ""
     import base64, zlib
     for part in re.findall(r"[A-Za-z0-9_-]{20,}", cookie):
         try: dec = zlib.decompress(base64.urlsafe_b64decode(part + "==")).decode()
         except Exception: continue
-        assert pw not in dec
-    assert portal.one("SELECT must_change_pw FROM users WHERE id = ?", (sid,))[0] == 1
+        assert "Random-Known-Value-For-Test-77" not in dec
+    row = portal.one("SELECT pw_hash, must_change_pw, pw_random FROM users WHERE id = ?", (sid,))
+    assert row["must_change_pw"] == 1 and row["pw_random"] == 1 and "Random-Known-Value-For-Test-77" not in row["pw_hash"]
+    from studyportal import passwords
+    assert passwords.check_password_hash(row["pw_hash"], "Random-Known-Value-For-Test-77", portal.dir)   # stored only as a hash of the random password
+    assert wait(lambda: mail.to(portal.one("SELECT email FROM users WHERE id = ?", (sid,))[0]))
+    assert all("Random-Known-Value-For-Test-77" not in m[4] for m in mail)
 
 
 # ============================================================================================== email: generic config shared by every admin
@@ -502,15 +510,20 @@ def test_activation_expired_and_too_many_wrong_codes(portal, clients, mail):
     assert "stopped working" in text(portal.client().get(f"/activate/{tok2}")) or "no longer works" in text(portal.client().get(f"/activate/{tok2}"))
 
 
-def test_without_generic_config_first_login_forces_change_with_current(portal, clients):
+def test_without_generic_config_first_login_forces_change_without_asking_again(portal, clients):
+    # Version 37 deliberately changed this: right after signing in with the password they were given, they choose their own without typing it again.
+    # Later (the sign-in is no longer fresh) the current password is still needed, as before.
     a = clients["admin"]; create(a, "kidnew", "kidnew@example.com", role="student", pw="Temp-Given-88")
     u = portal.one("SELECT * FROM users WHERE username = 'kidnew'"); assert u["must_change_pw"] == 1 and not u["pending_activation"]
     c = portal.client(); h = text(c.login("kidnew", "Temp-Given-88"))
-    assert "Change password" in h and "Current password" in h
+    assert "Change password" in h and "Current password" not in h and "don't need to type it again" in h
+    with c.c.session_transaction() as sess: sess["pw_proven"] = dict(sess["pw_proven"], t=time.time() - 3600)      # the sign-in is no longer fresh
+    h = text(c.get("/password")); assert "Current password" in h
     assert "Type your current password" in text(post(c, "/password", {"current": "", "new": "Kid-Own-Pass-1", "confirm": "Kid-Own-Pass-1"}, page="/password", follow=True))
     assert "current password is wrong" in text(post(c, "/password", {"current": "Not-It-123", "new": "Kid-Own-Pass-1", "confirm": "Kid-Own-Pass-1"}, page="/password", follow=True))
     assert portal.one("SELECT must_change_pw FROM users WHERE username = 'kidnew'")[0] == 1
-    assert "Password changed" in text(post(c, "/password", {"current": "Temp-Given-88", "new": "Kid-Own-Pass-1", "confirm": "Kid-Own-Pass-1"}, page="/password", follow=True))
+    c = portal.client(); c.login("kidnew", "Temp-Given-88")                                     # a fresh sign-in: no current password needed
+    assert "Password changed" in text(post(c, "/password", {"new": "Kid-Own-Pass-1", "confirm": "Kid-Own-Pass-1"}, page="/password", follow=True))
     assert portal.one("SELECT must_change_pw FROM users WHERE username = 'kidnew'")[0] == 0
 
 

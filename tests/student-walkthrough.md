@@ -2,20 +2,8 @@
 
 Sat 118 of 118 pieces of work as a student (1129 questions, 123 picture references).
 
-Issues found: 10
+Issues found: 0
 
-| Work | Question | What a student would meet |
-|---|---|---|
-| Biology Year 7 · Practice Test 1 (Practice Test) | Q6 | mentions a picture but has none: image |
-| Chemistry Year 7 · Activity 6B (Activity) | Q4 | mentions a picture but has none: diagram |
-| Chemistry Year 7 · Homework 12A (Homework) | Q4 | mentions a picture but has none: diagram |
-| Chemistry Year 7 · Homework 12B (Homework) | Q3 | mentions a picture but has none: diagram |
-| Chemistry Year 7 · Homework 3B (Homework) | Q4 | mentions a picture but has none: picture |
-| Chemistry Year 7 · Homework 6A (Homework) | Q4 | mentions a picture but has none: diagram |
-| Chemistry Year 7 · Practice Test 3 (Practice Test) | Q3 | mentions a picture but has none: diagram |
-| Chemistry Year 7 · Practice Test 5 (Practice Test) | Q8 | mentions a picture but has none: diagram |
-| Chemistry Year 7 · Practice Test 5 (Practice Test) | Q23 | mentions a picture but has none: diagram |
-| Mixed subjects Year 7 · Mixed Subjects Test 1 (Practice Test) | Q21 | mentions a picture but has none: diagram |
 
 ## Work handed in
 

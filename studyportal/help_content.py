@@ -28,7 +28,7 @@ art("emailcode", "Signing in with a code sent by email", "student parent admin",
 art("passwords-who", "Who can change whose password", "student parent admin", "You can always change your own; parents reset their children's; admins reset parents' and students'.",
     "Everyone can change their own password under My account. Parents can set or reset the password of their own linked children (My children). "
     "Admins can set or reset parents' and students' passwords (Admin > Users), but not other admins'. Only the super admin, in god mode, can reset an admin's password. "
-    "'Make a temporary password' creates a strong one-time password that is shown once; the person must choose their own at the next sign-in, and they are emailed that their password was reset.")
+    "'Set a random password' sets a strong password that nobody ever sees; the person gets an email with a link and a one-time code to choose their own.")
 art("timetable", "Your timetable: what to do now", "student parent", "The timetable page shows what to do right now, what's next, and the whole week.",
     "Open My timetable (parents: Timetables, then See now for a child). The big panel says what to do now and how many minutes are left, and what comes next. "
     "The grid below is the whole week, coloured like the printed sheet, with the current block outlined in red. When it's study time, the button takes you to your tests. "
@@ -593,17 +593,29 @@ _put("forgot-password", "Forgotten password: reset it by email", "student parent
     "On the sign-in page choose 'Forgot your password? Reset it by email' and type your username or email address. Whether or not an account matches, you see the same message, so nobody can use the page to find accounts. "
     "If it matches an active account with an email address, an email arrives from the portal with a link and a 6-digit code. Open the link, type the code and your new password twice. "
     "The link and code work once, for 30 minutes; after 5 wrong codes they stop working. Asking again makes the older email stop working. "
-    "Every other device signed in to your account is signed out. If the portal's email isn't set up, the page asks you to contact the administrator, who can set a temporary password instead.")
+    "Every other device signed in to your account is signed out. If the portal's email isn't set up, the page asks you to contact the administrator, who can set a new password and tell you it in person.")
 _put("account-activation", "Activating a new account", "student parent admin", "New accounts get an activation email: open the link, type the code, choose your own password.",
     "When an admin creates an account and the portal's email works, the person gets an activation email with a link and a one-time 6-digit code. "
     "Until it's activated, the account can't sign in. Open the link, type the code, then choose your own password: you don't need the password the admin typed. "
     "That last step works once and only for 10 minutes. The link and code last 48 hours; 'New account? Get a new activation email' on the sign-in page (or the admin, on Admin > Users) sends a new one, and the old one stops working. "
-    "When the portal's email isn't set up, the admin gives you your username and a temporary password in person instead: at the first sign-in you type it again and choose your own.")
+    "When the portal's email isn't set up, the admin gives you your username and password in person instead. If they ticked 'Ask them to choose their own', "
+    "the portal asks for a new password straight after you sign in with it (you don't type it a second time).")
 _put("passwords-who", "Who can change whose password", "student parent admin", "You change your own (typing the current one); parents reset their children's; admins reset parents' and students'. Nobody can see a password.",
-    "Everyone can change their own password under My account, always typing the current one first (forgotten it? use 'Reset it by email'). Parents can set or reset the password of their own linked children (My children). "
+    "Everyone can change their own password under My account, typing the current one first (forgotten it? use 'Reset it by email'). Parents can set or reset the password of their own linked children (My children). "
     "Admins can set or reset parents' and students' passwords (Admin > Users), but not other admins'. Only the super admin, in god mode, can reset an admin's password. "
-    "'Make a temporary password' shows a strong one-time password once, on that page only: it isn't stored or emailed, so copy it and give it to the person yourself. They type it at the next sign-in and choose their own. "
+    "There are two ways. 'Set this password' sets the one you type; tell the person it in a safe way. 'Set a random password' sets a strong one that nobody ever sees, including you: "
+    "it is never shown, emailed, logged or kept anywhere except as a hash, so it needs the person's email address and the portal's email. "
+    "Either way, if the person has an email address, they get an email with a link and a one-time code (never the password) so they can choose their own without knowing the current one. "
+    "The link and code work once, for 24 hours, and stop working as soon as a new password is saved or anyone sets another one. "
+    "'Ask them to choose their own at the next sign-in': when ticked, signing in with the password you set goes straight to choosing a new one, without typing the old one again; "
+    "when not ticked, they can keep using it. "
     "Passwords are stored only as one-way, salted and peppered hashes. No page, export, log or god-mode screen can show a password or its hash.")
+_put("password-set-link", "Choosing your own password after someone set one for you", "student parent admin", "Open the emailed link, type the 6-digit code, then choose your own password. You don't need the current one.",
+    "When a parent or the admin sets a new password for you, an email arrives with a link and a 6-digit code. The email never contains a password. "
+    "Open the link, type the code, then type your new password twice. It must be different from the one that was set for you. "
+    "The link and code work once, for 24 hours; after 5 wrong codes they stop working, and they also stop working once you choose a password another way or someone sets a newer one. "
+    "After you type the code you have 10 minutes to choose the password; if that runs out, type the code again. Choosing your password signs out every other device. "
+    "No email? Sign in with the password you were given. If you're asked to choose your own straight away, you don't need to type the old one again.")
 _put("password-security", "How passwords are protected", "admin", "One-way hashes only; no way for anyone, including god mode, to read a password or its hash.",
     "Passwords are hashed one way (scrypt, salted, with a secret pepper kept outside the database). They can't be turned back into the password. "
     "No page, download, CSV, Excel file, audit or error log shows a password or a hash, and that includes god mode. Values typed into password boxes are removed from the audit log, the error log and the server log. "
@@ -649,3 +661,4 @@ _more("backups-contents", "Downloading a backup from Admin > Backups always encr
 for _name, _ids in SECTIONS:
     if _name == "Getting started": _ids += ["forgot-password", "account-activation", "email-permissions"]
     if _name == "For admins": _ids += ["twostep-home", "password-security", "generic-email", "error-review", "log-search", "offsite-remove"]
+    if _name == "Getting started": _ids += ["password-set-link"]          # version 37: choosing your own password after someone set one for you

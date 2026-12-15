@@ -3,7 +3,7 @@
 <h1>Open by ID</h1>
 {{ jump_form() }}
 {% if found %}
-<section class="sheet"><h2>{{ found.subject }}: {{ found.code }}</h2><p class="idline">Test ID <code>{{ found.test_id }}</code>{% if found.due_date %} · due {{ found.due_date }}{% endif %}</p>
+<section class="sheet"><h2>{{ found.subject }}: {{ found.code }}</h2><p class="idline">Test ID <code>{{ found.test_id }}</code>{% if found.due_date %} · due {{ found.due_date|ukdate }}{% endif %}</p>
   {% if found.available_from and found.available_from > now_iso() %}<p>This opens on {{ fmt_time(found.available_from) }}.</p>
   {% else %}<form method="post" action="{{ url_for('start', aid=found.assessment_id) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">Start</button></form>{% endif %}</section>
 {% elif msg %}<p class="flash flash-error alert alert-error" role="alert"><span class="alert-icon" aria-hidden="true"></span><span class="alert-text">{{ msg }}</span></p>

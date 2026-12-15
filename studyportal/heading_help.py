@@ -51,7 +51,7 @@ H = {
     "Not tried yet": "Topics your child hasn't been tested on yet.",
     "Nothing on the timetable right now": "There's nothing timetabled now; the next item is shown underneath.",
     "On your home network": "How devices at home reach the portal, and its address.",
-    "Password": "Set a new password for your child. They'll be asked to choose their own when they next sign in.",
+    "Password": "Set a password you type, or a random one nobody sees. With an email address, your child gets a link and a one-time code to choose their own.",
     "Portal": "The portal's name, shown in the header, page titles and emails.",
     "Portal (admins)": "Settings that apply to the whole portal: only admins can change them.",
     "Portal firewall": "The portal's own protection: it blocks addresses that keep failing to sign in or probing for pages.",

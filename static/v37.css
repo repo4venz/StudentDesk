@@ -1,0 +1,100 @@
+/* Student Desk 37: compact overview pages, aligned work lists, tidy tables and row actions.
+   Loaded after ui.css. Only the semantic theme variables (ui.css and themes.css) are used for colour and spacing. Grid tracks use
+   minmax(0, 1fr) and children get min-width: 0, so long titles wrap instead of pushing the page sideways (Edge, Firefox, Safari on iPhone). */
+
+/* ------------------------------------------------------------------ overview pages (Admin, Parent and Student home): a tighter vertical rhythm */
+body.overview main.wrap { padding-top: var(--s3); }
+body.overview main > h1, body.overview main .hello > h1 { margin-bottom: var(--s2); }
+body.overview main .sheet, body.overview main .card { padding: var(--s3) var(--s4) !important; margin-bottom: var(--s3); }
+body.overview main h2 { margin: 0 0 var(--s2); }
+body.overview main .sheet > :last-child, body.overview main .card > :last-child,
+body.overview main .sheet > div > :last-child, body.overview main .card > div > :last-child { margin-bottom: 0; }
+body.overview .stats-line { margin: var(--s1) 0 var(--s2); }
+body.overview .statcards { gap: var(--s2); margin-bottom: var(--s3); }
+body.overview ul.rows { margin-bottom: 0; }
+body.overview ul.rows > li { padding-top: var(--s2); padding-bottom: var(--s2); }
+body.overview .empty { padding: var(--s3) !important; margin: var(--s1) 0; }
+body.overview .empty::before { width: 24px; height: 24px; margin-bottom: var(--s1); }
+@media (max-width: 720px) { body.overview main .sheet, body.overview main .card { padding: var(--s3) !important; } }
+
+/* two columns as a real grid on overview pages: no right margins, and an even gap when they stack on a phone */
+body.overview .sheet.two { display: grid !important; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: var(--s3) var(--s5); align-items: start; }
+body.overview .sheet.two > * { margin: 0 !important; min-width: 0; }
+body.overview .sheet.two > .span-all { grid-column: 1 / -1; }
+
+/* ------------------------------------------------------------------ Student desk: "Review today" and "Revision for exams" */
+.today-card .empty.compact { text-align: left; padding: var(--s2) var(--s3) !important; margin: 0 0 var(--s2); }
+.today-card .empty.compact::before { display: none; }
+.today-card .empty.compact a { margin-top: 0; }
+.today-card .flashlink { margin: var(--s2) 0 0; padding-bottom: 2px; line-height: 1.5; }
+.today-card .flashlink a { display: inline-block; padding: var(--s1) 0; }
+
+/* ------------------------------------------------------------------ work lists ("Other work set by your parent"): title | due | status | action */
+ul.rows.worklist > li { display: grid !important; grid-template-columns: minmax(0, 1fr) auto auto minmax(4.5rem, auto); align-items: center; gap: var(--s1) var(--s3); }
+ul.rows.worklist > li > * { min-width: 0; margin: 0 !important; }
+@supports (grid-template-columns: subgrid) {
+  ul.rows.worklist { display: grid; grid-template-columns: minmax(0, 1fr) max-content max-content max-content; column-gap: var(--s3); }
+  ul.rows.worklist > li { grid-column: 1 / -1; grid-template-columns: subgrid; }
+}
+.worklist .wl-title { overflow-wrap: anywhere; line-height: 1.4; }
+.worklist .wl-title form.inline { display: inline !important; margin: 0 !important; }
+.worklist .wl-title .linkbtn { display: inline; text-align: left; white-space: normal; }
+.worklist .wl-note { display: block; margin-top: 2px; }
+.worklist .wl-due { white-space: nowrap; }
+.worklist .wl-state { justify-self: start; }
+.worklist .wl-act { justify-self: end; display: flex; justify-content: flex-end; }
+.worklist .wl-act form.inline { margin: 0 !important; }
+@media (max-width: 560px) {
+  ul.rows.worklist { display: block; }
+  ul.rows.worklist > li { grid-column: auto; grid-template-columns: max-content max-content minmax(0, 1fr); grid-template-areas: "title title title" "due state act"; row-gap: var(--s1); }
+  .worklist .wl-title { grid-area: title; }
+  .worklist .wl-due { grid-area: due; }
+  .worklist .wl-state { grid-area: state; }
+  .worklist .wl-act { grid-area: act; }
+}
+
+/* "to do" had no colour of its own in ui.css, so it looked like a neutral label */
+.tag.tag-open { background: var(--info-bg) !important; color: var(--info-fg) !important; border-color: var(--info-border) !important; }
+
+/* ------------------------------------------------------------------ Parent overview: "Waiting for evaluation" */
+ul.rows.evallist > li { display: grid !important; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s1) var(--s3); }
+.evallist .ev-title { min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
+.evallist .ev-who { display: block; margin-top: 2px; }
+.evallist .ev-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s1) var(--s2); min-width: 0; }
+.evallist .ev-meta .when { white-space: nowrap; }
+@media (max-width: 720px) {
+  ul.rows.evallist > li { grid-template-columns: minmax(0, 1fr); }
+  .evallist .ev-meta { justify-content: flex-start; }
+}
+
+/* ------------------------------------------------------------------ Question bank: compact row actions and the Claude prompt box */
+.rowacts { display: flex; flex-wrap: nowrap; align-items: center; gap: 2px var(--s2); white-space: nowrap; }   /* nowrap: a table cell sizes to the whole group, not its widest link */
+.rowacts form.inline { display: inline-flex !important; margin: 0 !important; gap: 0; }
+.rowacts form.inline > * { margin: 0 !important; }
+.rowacts .sep { color: var(--text-3); }
+.rowacts .linkbtn.danger-link { color: var(--error-fg) !important; }
+textarea#claude-prompt { font-weight: 400; font-family: var(--mono); font-size: 13px; line-height: 1.5; min-height: 11rem; width: 100%; max-width: 100%;
+  box-sizing: border-box; white-space: pre-wrap; overflow-wrap: anywhere; resize: vertical; }
+label.block:has(> textarea#claude-prompt) { min-width: 0; }
+
+/* ------------------------------------------------------------------ resizable tables: the last column's grip stayed 3 px outside the table, so every
+   resizable table scrolled sideways by 3 px (the scrollbar seen under Admin > Users) */
+table.resizable th:last-child > .col-grip { right: 0; width: 4px; }
+
+/* ------------------------------------------------------------------ Admin > Users: columns wrap instead of scrolling sideways */
+table.data.users { width: 100%; }
+table.data.users th { white-space: normal; padding: 8px 10px; vertical-align: bottom; }
+table.data.users td { padding: 10px; vertical-align: top; overflow-wrap: anywhere; }
+table.data.users td.when { overflow-wrap: normal; }
+table.data.users .tag { white-space: normal; height: auto; min-height: 22px; padding: 3px 8px; line-height: 1.25; }
+@media (max-width: 720px) {
+  .tscroll > table.data.users { min-width: 0 !important; }
+  table.data.users thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  table.data.users, table.data.users tbody, table.data.users tr, table.data.users td { display: block; width: 100%; }
+  table.data.users tr { padding: var(--s2) var(--s3); border-bottom: 1px solid var(--border-subtle); }
+  table.data.users td { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: var(--s2); padding: 3px 0; border: 0; }
+  table.data.users td::before { content: attr(data-label); color: var(--text-3); font-size: 13px; }
+}
+
+/* ------------------------------------------------------------------ phones: the last link on a page is never hidden behind the home bar */
+main.wrap { padding-bottom: max(var(--s5), calc(var(--s4) + env(safe-area-inset-bottom, 0px))); }

@@ -16,8 +16,44 @@ from studyportal.app import create_app
 from studyportal import db, security, recovery, audit, backup, excel_io, evaluator, mailer, netsetup, timekeeper, sms, acme, tracking, otp, clientinfo, help_content
 from tests.mocks import MockAcme, MockNtp, MockGoogle
 from studyportal import offsite
+import builtins
 
-RESULTS = []; GROUP = [""]; MAIL_PORT = [""]
+
+def open(file, mode="r", *args, **kw):
+    """The portal's files are UTF-8. Windows reads text as cp1252 by default and fails on characters such as curly quotes, so text is read and written as UTF-8 here (V37-12)."""
+    if "b" not in mode and not args and "encoding" not in kw: kw["encoding"] = "utf-8"
+    return builtins.open(file, mode, *args, **kw)
+
+
+class NoInternet:
+    """These checks replace every internet service with a local stand-in. This makes sure of it: a name lookup or connection to anything other than
+    this laptop is refused, as if the laptop were offline, and listed at the end, so no check can reach a real service such as Box (V37-11).
+    It covers this process (the portal under test runs in it); separate commands started by a check are not covered."""
+    def __init__(self):
+        self.tried = []; self.real = (socket.getaddrinfo, socket.socket.connect, socket.socket.connect_ex, socket.socket.sendto)
+        self.local = {"localhost", socket.gethostname().lower(), "0.0.0.0", "::", "::1", ""}
+        try: self.local |= set(netsetup.local_ips())
+        except Exception: pass
+        gai, conn, conn_ex, sendto = self.real; me = self
+
+        def allowed(addr):
+            h = addr[0] if isinstance(addr, tuple) else addr
+            h = (h.decode() if isinstance(h, bytes) else str(h or "")).lower().strip("[]")
+            ok = h in me.local or h.startswith("127.") or h.endswith(".localhost")
+            if not ok and h not in me.tried: me.tried.append(h)
+            return ok
+
+        def refuse(): raise socket.gaierror(11001, "getaddrinfo failed (no internet while the checks run)")
+        def _gai(host, *a, **k): return gai(host, *a, **k) if host is None or allowed(host) else refuse()
+        def _conn(sock, addr): return conn(sock, addr) if sock.family not in (socket.AF_INET, socket.AF_INET6) or allowed(addr) else refuse()
+        def _conn_ex(sock, addr): return conn_ex(sock, addr) if sock.family not in (socket.AF_INET, socket.AF_INET6) or allowed(addr) else refuse()
+        def _sendto(sock, data, *a): addr = a[-1]; return sendto(sock, data, *a) if sock.family not in (socket.AF_INET, socket.AF_INET6) or allowed(addr) else refuse()
+        socket.getaddrinfo, socket.socket.connect, socket.socket.connect_ex, socket.socket.sendto = _gai, _conn, _conn_ex, _sendto
+
+    def restore(self): socket.getaddrinfo, socket.socket.connect, socket.socket.connect_ex, socket.socket.sendto = self.real
+
+
+RESULTS = []; GROUP = [""]; MAIL_PORT = [""]; OUTSIDE = []
 def group(name): GROUP[0] = name; print(f"\n== {name}")
 def check(name, ok, detail=""):
     RESULTS.append((GROUP[0], name, bool(ok), detail)); print(("  PASS  " if ok else "  FAIL  ") + name + (f"  ({detail})" if detail and not ok else ""))
@@ -53,6 +89,21 @@ def activation_email(email_addr):
                     if "/activate/" in body: return body
         time.sleep(0.05)
     return None
+
+
+def set_password_email(email_addr):
+    """Version 37: the newest 'your password was reset' email with a set-password link and code (never the password), as (token, code, body)."""
+    import email as _email
+    for _ in range(60):
+        for box in MAILBOXES:
+            for raw in reversed(list(box)):
+                m = _email.message_from_string(raw)
+                if email_addr and email_addr.lower() in (m.get("To") or "").lower():
+                    body = m.get_payload(decode=True); body = body.decode("utf-8", "replace") if body else str(m.get_payload())
+                    if "/set-password/" in body:
+                        return re.search(r"/set-password/([A-Za-z0-9_-]+)", body).group(1), re.search(r"Type this code: (\d{6})", body).group(1), body
+        time.sleep(0.05)
+    return None, None, ""
 
 
 def activate_by_email(app, username, password, ip="127.0.0.1"):
@@ -173,7 +224,7 @@ def free_port():
 def T(c, r): return c.text(r)
 
 def main(live=False):
-    t0 = time.time()
+    t0 = time.time(); guard = None if live else NoInternet()      # --live starts the real server, so it's left as it was
     app, D = new_portal("main"); dbp = os.path.join(D, "portal.db")
     group("A. Set-up and roles")
     c = Client(app)
@@ -526,6 +577,9 @@ def main(live=False):
     simulation()
     SMTP.shutdown()
     if live: live_run()
+    if guard:
+        guard.restore(); OUTSIDE[:] = guard.tried
+        print("\nRefused while the checks ran (no internet): " + (", ".join(guard.tried) or "nothing tried to leave this laptop"))
     write_report(time.time() - t0, live)
 
 def v5_groups(app, D, dbp, con, ad, c, s, m, u, MAIL, chem, tid, evx):
@@ -938,19 +992,25 @@ def v7_groups(app, D, dbp, con, MAIL):
     rv = signin("riya", "God-Set-Pass-91")
     check("...but nobody else's", rv.post("/parent/students", {"csrf": rv.csrf("/student"), "act": "reset", "sid": stud, "password": "Hacked-Pass-11"}).status_code == 403
           and rv.post("/admin/users", {"csrf": rv.csrf("/student"), "act": "reset", "uid": stud, "password": "Hacked-Pass-11"}).status_code == 403)
+    # Version 37 changed this on purpose: a random password is never shown to anyone; the child gets a link and a one-time code by email instead.
     h = c.text(c.post("/parent/students", {"csrf": c.csrf("/parent/students"), "act": "reset", "sid": stud, "temp": "1"}))
-    tmp = re.search(r"Temporary password for Prangshu</h2>.*?temporary password <code>([^<]+)</code>", h, re.S)
-    check("A parent can reset their child's password with a temporary one, shown once", tmp is not None and con.execute("SELECT must_change_pw FROM users WHERE id = ?", (stud,)).fetchone()[0] == 1)
-    s2 = Client(app); h = s2.text(s2.login("student", tmp.group(1)))
-    check("...and the child must choose their own at the next sign-in", "choose a new password" in h.lower())
-    s2.post("/password", {"csrf": s2.csrf("/password"), "current": tmp.group(1), "new": PW_STUDENT, "confirm": PW_STUDENT})
+    st_ = con.execute("SELECT must_change_pw, pw_random, email FROM users WHERE id = ?", (stud,)).fetchone()
+    check("A parent can give their child a random password that nobody sees, not even the parent", "A random password was set for Prangshu" in h and "<code>" not in h.split("A random password")[1][:400]
+          and (st_["must_change_pw"], st_["pw_random"]) == (1, 1))
+    tok_, code_, body_ = set_password_email(st_["email"])
+    check("...the child is emailed a link and a one-time code, never a password", tok_ is not None and "This email never contains a password" in body_)
+    s2 = Client(app); sp = f"/set-password/{tok_}"; s2.get(sp); s2.post(sp, {"csrf": s2.csrf(sp), "act": "code", "code": code_})
+    h = s2.text(s2.post(sp, {"csrf": s2.csrf(sp), "act": "password", "new": PW_STUDENT, "confirm": PW_STUDENT}))
+    check("...and chooses their own with them, without the old one; the link then stops working", "Password changed" in h and con.execute("SELECT must_change_pw, pw_random FROM users WHERE id = ?", (stud,)).fetchone()[0] == 0
+          and "already been used" in Client(app).text(Client(app).get(sp)))
     riya = con.execute("SELECT id FROM users WHERE username = 'riya'").fetchone()[0]; aunt = signin("aunt", "Willow-Bay-38")
     check("A parent can't reset another family's child", aunt.post("/parent/students", {"csrf": aunt.csrf("/parent/set-test") or aunt.csrf("/account"), "act": "reset", "sid": riya, "password": "Hacked-Pass-11"}).status_code == 403)
     check("Parents can't reset adults' passwords", c.post("/admin/users", {"csrf": c.csrf("/account"), "act": "reset", "uid": 1, "password": "Hacked-Pass-11"}).status_code == 403)
     mum = con.execute("SELECT id FROM users WHERE username = 'mum'").fetchone()[0]; n0 = len(MAIL)
     h = ad.text(ad.post("/admin/users", {"csrf": ad.csrf("/admin/users"), "act": "reset", "uid": mum, "temp": "1"}))
-    check("An admin can reset a parent's password", "Username mum, temporary password" in re.sub(r"<[^>]+>", "", h)); time.sleep(0.5)
-    check("...and the parent is emailed that it happened (never the password itself)", any("mum@example.com" in m and "Your password was reset" in m for m in MAIL[n0:]) and not any(re.search(r"Temporary password", m) for m in MAIL[n0:]))
+    check("An admin can reset a parent's password (a random one, never shown)", "A random password was set for mum" in re.sub(r"<[^>]+>", "", h) and "temporary password" not in h.lower()); time.sleep(0.5)
+    check("...and the parent is emailed a link and code to choose their own (never the password itself)", any("mum@example.com" in m and "Your password was reset" in m for m in MAIL[n0:])
+          and not any(re.search(r"Temporary password", m) for m in MAIL[n0:]) and set_password_email("mum@example.com")[0] is not None)
     check("An admin can set a student's password", "New password set for riya" in ad.text(ad.post("/admin/users", {"csrf": ad.csrf("/admin/users"), "act": "reset", "uid": riya, "password": "Admin-Set-Pass-44"})))
     ad.post("/admin/users", {"csrf": ad.csrf("/admin/users"), "act": "create", "role": "admin", "name": "Admin Two", "username": "admin2", "password": "Second-Admin-Key-9", "email": "a2@example.com", "description": "Helper"})
     check("Admins can't create admin accounts", con.execute("SELECT COUNT(*) FROM users WHERE username = 'admin2'").fetchone()[0] == 0)
@@ -1130,19 +1190,22 @@ def v8_groups(app, D, dbp, con, MAIL):
     env = dict(os.environ, STUDYDESK_DATA=D)
     out = subprocess.run([sys.executable, os.path.join(APP, "manage.py"), "god-mode", "15", "--no-browser"], capture_output=True, text=True, env=env, cwd=APP).stdout
     m1 = re.search(r"Address : (\S+)\s+Username: (\S+)\s+Password: (\S+)", out)
-    check("One command makes a fresh username, password and address, for a set time", m1 is not None and "GOD MODE IS ON" in out and m1.group(2).startswith("god-") and len(m1.group(3)) >= 20)
-    path = "/" + m1.group(1).split("/", 3)[3]
-    check("The address works only on the laptop", Client(app).get(path).status_code == 200 and Client(app, ip=HOME).get(path).status_code == 404)
-    gc = Client(app); gc.get(path); h = gc.text(gc.post(path, {"csrf": gc.csrf(path), "username": m1.group(2), "password": m1.group(3)}))
-    check("The new details sign in, and the console shows when it ends", "Set new password" in h and "Switched on until" in h)
-    gc.post(path, {"csrf": gc.csrf(path), "act": "god"}); check("God mode opens the admin pages", "Dashboard" in gc.text(gc.get("/admin")))
-    with gc.c.session_transaction() as ss: gm = ss["god"]; gm["last"] = time.time() - 700; ss["god"] = gm
-    check("God mode ends after 10 idle minutes", gc.get("/admin", follow=False).status_code in (302, 403))
-    out2 = subprocess.run([sys.executable, os.path.join(APP, "manage.py"), "god-mode", "15", "--no-browser"], capture_output=True, text=True, env=env, cwd=APP).stdout
-    m2 = re.search(r"Address : (\S+)\s+Username: (\S+)\s+Password: (\S+)", out2)
-    check("Each activation replaces the previous details", m2 and m2.group(2) != m1.group(2) and Client(app).get(path).status_code == 404)
-    subprocess.run([sys.executable, os.path.join(APP, "manage.py"), "recovery-off"], capture_output=True, text=True, env=env, cwd=APP)
-    check("recovery-off switches it off at once", Client(app).get("/" + m2.group(1).split("/", 3)[3]).status_code == 404)
+    if m1 is None:      # e.g. not run as a Windows administrator: record a failure saying why, and carry on with the later groups instead of stopping the whole run
+        check("One command makes a fresh username, password and address, for a set time (god-mode needs PowerShell opened as administrator)", False, out.strip()[:200])
+    else:
+        check("One command makes a fresh username, password and address, for a set time", "GOD MODE IS ON" in out and m1.group(2).startswith("god-") and len(m1.group(3)) >= 20)
+        path = "/" + m1.group(1).split("/", 3)[3]
+        check("The address works only on the laptop", Client(app).get(path).status_code == 200 and Client(app, ip=HOME).get(path).status_code == 404)
+        gc = Client(app); gc.get(path); h = gc.text(gc.post(path, {"csrf": gc.csrf(path), "username": m1.group(2), "password": m1.group(3)}))
+        check("The new details sign in, and the console shows when it ends", "Set new password" in h and "Switched on until" in h)
+        gc.post(path, {"csrf": gc.csrf(path), "act": "god"}); check("God mode opens the admin pages", "Dashboard" in gc.text(gc.get("/admin")))
+        with gc.c.session_transaction() as ss: gm = ss["god"]; gm["last"] = time.time() - 700; ss["god"] = gm
+        check("God mode ends after 10 idle minutes", gc.get("/admin", follow=False).status_code in (302, 403))
+        out2 = subprocess.run([sys.executable, os.path.join(APP, "manage.py"), "god-mode", "15", "--no-browser"], capture_output=True, text=True, env=env, cwd=APP).stdout
+        m2 = re.search(r"Address : (\S+)\s+Username: (\S+)\s+Password: (\S+)", out2)
+        check("Each activation replaces the previous details", m2 and m2.group(2) != m1.group(2) and Client(app).get(path).status_code == 404)
+        subprocess.run([sys.executable, os.path.join(APP, "manage.py"), "recovery-off"], capture_output=True, text=True, env=env, cwd=APP)
+        check("recovery-off switches it off at once", m2 is not None and Client(app).get("/" + m2.group(1).split("/", 3)[3]).status_code == 404)
     ps = open(os.path.join(APP, "godmode.ps1")).read(); bat = open(os.path.join(APP, "godmode.bat")).read()
     check("godmode.ps1 and godmode.bat refuse to run without administrator rights", "IsInRole" in ps and "Administrator" in ps and "exit 1" in ps and "net session" in bat and "exit /b 1" in bat)
 
@@ -1687,16 +1750,19 @@ def v12_groups(app, D, dbp, con):
     out = subprocess.run([sys.executable, os.path.join(fake_app, "manage.py"), "snapshot-program"], capture_output=True, text=True, env=env, cwd=fake_app).stdout
     snaps = V.list_snapshots(D)
     check("Before an upgrade, the program and a data backup are saved", "Saved program version" in out and snaps and snaps[0]["data_backup"].startswith("backup-") or (snaps and snaps[0]["data_backup"]))
-    open(os.path.join(fake_app, "studyportal", "config.py"), "a").write("\n# a broken new version\n")
-    open(os.path.join(fake_app, "NEW_FILE.txt"), "w").write("x")
-    r = subprocess.run([sys.executable, os.path.join(fake_app, "manage.py"), "rollback", snaps[0]["name"], "--user", "parent", "--password-stdin"], input=PW_PARENT + "\n", capture_output=True, text=True, env=env, cwd=fake_app)
-    check("Only a portal admin can roll back", r.returncode == 1 and "Only a portal admin" in r.stdout)
-    r = subprocess.run([sys.executable, os.path.join(fake_app, "manage.py"), "rollback", snaps[0]["name"], "--user", "admin", "--password-stdin"], input="Brand-New-Keeper-77\n", capture_output=True, text=True, env=env, cwd=fake_app)
-    check("An admin rolls the program back to the saved version", r.returncode == 0 and "Rolled back" in r.stdout and "# a broken new version" not in open(os.path.join(fake_app, "studyportal", "config.py")).read(), r.stdout[-200:] + r.stderr[-300:])
-    pend = os.path.join(D, "uploads", "pending-restore.zip")
-    check("...the data is restored as it was at that upgrade when the portal next starts", os.path.exists(pend))
-    if os.path.exists(pend): os.remove(pend)            # this test portal carries on with its current data
-    check("...and the admins are told", con.execute("SELECT COUNT(*) FROM notifications WHERE text LIKE 'The portal was rolled back%'").fetchone()[0] == 1)
+    if not snaps:       # e.g. not run as a Windows administrator: record a failure saying why, and carry on with the later groups instead of stopping the whole run (V37-07)
+        check("Rolling back to a saved program version (snapshot-program needs PowerShell opened as administrator)", False, out.strip()[:200])
+    else:
+        open(os.path.join(fake_app, "studyportal", "config.py"), "a").write("\n# a broken new version\n")
+        open(os.path.join(fake_app, "NEW_FILE.txt"), "w").write("x")
+        r = subprocess.run([sys.executable, os.path.join(fake_app, "manage.py"), "rollback", snaps[0]["name"], "--user", "parent", "--password-stdin"], input=PW_PARENT + "\n", capture_output=True, text=True, env=env, cwd=fake_app)
+        check("Only a portal admin can roll back", r.returncode == 1 and "Only a portal admin" in r.stdout)
+        r = subprocess.run([sys.executable, os.path.join(fake_app, "manage.py"), "rollback", snaps[0]["name"], "--user", "admin", "--password-stdin"], input="Brand-New-Keeper-77\n", capture_output=True, text=True, env=env, cwd=fake_app)
+        check("An admin rolls the program back to the saved version", r.returncode == 0 and "Rolled back" in r.stdout and "# a broken new version" not in open(os.path.join(fake_app, "studyportal", "config.py")).read(), r.stdout[-200:] + r.stderr[-300:])
+        pend = os.path.join(D, "uploads", "pending-restore.zip")
+        check("...the data is restored as it was at that upgrade when the portal next starts", os.path.exists(pend))
+        if os.path.exists(pend): os.remove(pend)            # this test portal carries on with its current data
+        check("...and the admins are told", con.execute("SELECT COUNT(*) FROM notifications WHERE text LIKE 'The portal was rolled back%'").fetchone()[0] == 1)
     ps = open(os.path.join(APP, "rollback_portal.ps1")).read(); up = open(os.path.join(APP, "upgrade_portal.ps1")).read()
     upg = open(os.path.join(APP, "upgrade_portal.ps1")).read()
     check("upgrade_portal unzips without Expand-Archive (which fails on some Windows PowerShell 5.1 machines), with tar as a fallback", "Expand-Archive -Path" not in upg and "ZipFile]::ExtractToDirectory($Zip, $Tmp)" in upg and "tar.exe -xf" in upg)
@@ -1925,11 +1991,13 @@ def ux_groups():
         srv = make_server("127.0.0.1", 5197, fa, threaded=True); threading.Thread(target=srv.serve_forever, daemon=True).start()
         with sync_playwright() as pw:
             br = pw.chromium.launch(); pg = br.new_page(viewport={"width": 1280, "height": 900})
-            pg.goto("http://127.0.0.1:5197/login"); pg.fill("input[name=username]", "parent"); pg.fill("input[name=password]", PW_PARENT); pg.click("button.btn"); pg.wait_for_load_state()
+            pg.goto("http://127.0.0.1:5197/login"); pg.fill("input[name=username]", "parent"); pg.fill("input[name=password]", PW_PARENT)
+            with pg.expect_navigation(wait_until="load"): pg.click("button.btn")     # wait for the sign-in to land before the next page (V37-08)
             pg.goto("http://127.0.0.1:5197/parent/students")
             stars = pg.locator(".reqmark").count(); note = pg.locator(".formnote").count()
             before = pg.evaluate("() => [...document.querySelectorAll('.panel input, .panel select')].map(e => Math.round(e.getBoundingClientRect().top))")
-            pg.select_option("select[name=year]", index=0); pg.fill("input[name=year_custom]", "Year 9"); pg.select_option("select[name=self_mode]", "exam"); pg.check("input[name=repeat_mistakes]")
+            first_year = pg.locator("select[name=year] option:not([disabled])").first.text_content()   # "Choose a year" is a disabled placeholder: pick a real year, as a parent would (V37-08)
+            pg.select_option("select[name=year]", label=first_year); pg.fill("input[name=year_custom]", "Year 9"); pg.select_option("select[name=self_mode]", "exam"); pg.check("input[name=repeat_mistakes]")
             after = pg.evaluate("() => [...document.querySelectorAll('.panel input, .panel select')].map(e => Math.round(e.getBoundingClientRect().top))")
             br.close()
         srv.shutdown()
@@ -1987,7 +2055,24 @@ def v15_groups():
         time.sleep(0.25)
     check("start_portal runs the portal as a background web server", up and proc.poll() is None)
     info = json.load(open(os.path.join(bd, "portal.pid"))) if os.path.exists(os.path.join(bd, "portal.pid")) else {}
-    check("...and remembers which process it is, so it can be stopped later", info.get("pid") == proc.pid and info.get("port") == port)
+
+    def started_here(pid):      # on Windows a virtual environment's python.exe is a small launcher that runs the real interpreter as its child, which records its own process (V37-10)
+        if pid == proc.pid: return True
+        try:
+            import psutil; return os.name == "nt" and psutil.Process(pid).ppid() == proc.pid
+        except Exception: return False
+
+    def left_behind():          # processes still serving this test portal: the recorded one, or any with this PORTAL_PORT (V37-10: `ps` doesn't exist on Windows)
+        try: import psutil
+        except ImportError: return [l for l in subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout.splitlines() if "PORTAL_PORT" in l and str(port) in l]
+        left = []
+        for q in psutil.process_iter():
+            try:
+                cl = " ".join(q.cmdline())
+                if q.pid == info.get("pid") or ("PORTAL_PORT" in cl and str(port) in cl) or q.environ().get("PORTAL_PORT") == str(port): left.append((q.pid, cl[:80]))
+            except (psutil.Error, OSError): pass
+        return left
+    check("...and remembers which process it is, so it can be stopped later", started_here(info.get("pid")) and info.get("port") == port, str(info))
     r = subprocess.run([sys.executable, os.path.join(APP, "run.py"), "--background"], cwd=APP, env=env, capture_output=True, text=True, timeout=30)
     check("Starting it again doesn't start a second copy", "already running" in r.stdout and r.returncode == 0)
     r = subprocess.run([sys.executable, os.path.join(APP, "run.py"), "--banner", "--seconds", "0"], cwd=APP, env=env, capture_output=True, text=True, timeout=60)
@@ -2003,7 +2088,7 @@ def v15_groups():
         if proc.poll() is not None: break
         time.sleep(0.25)
     check("stop_portal stops it completely: server gone, port free, nothing left behind", "has stopped" in r.stdout and proc.poll() is not None and not launcher.answering(port)
-          and not os.path.exists(os.path.join(bd, "portal.pid")) and not [l for l in subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout.splitlines() if f"PORTAL_PORT" in l and str(port) in l])
+          and not os.path.exists(os.path.join(bd, "portal.pid")) and not left_behind())
     r = subprocess.run([sys.executable, os.path.join(APP, "manage.py"), "stop-server", "--yes"], cwd=APP, env=env, capture_output=True, text=True, timeout=30)
     check("Stopping when it isn't running is harmless", "isn't running" in r.stdout)
     st = open(os.path.join(APP, "start_portal.bat")).read(); sp = open(os.path.join(APP, "stop_portal.bat")).read()
@@ -2399,9 +2484,10 @@ def v20_groups():
     for i in range(4): open(os.path.join(fold, f"StudyDesk-offsite-2025010{i}-000000.zip"), "w").write("x")
     offsite.run(zdb, "test"); offsite.RUNNER, offsite.to_folder = real_run, real_tf
     check("Every storage keeps several versions (the newest, up to the number chosen)", len([f_ for f_ in os.listdir(fold) if f_.startswith("StudyDesk-offsite-")]) == 2)
-    del sys.modules["box_sdk_gen"]
+    sys.modules["box_sdk_gen"] = None       # "not installed" even where it is (as in .venv): removing the stand-in let the real SDK contact Box (V37-11)
     db.set_setting(zx, "offsite_on_smb", "0", zdb); zx.commit()
     ok3, msg3 = offsite.run(zdb, "test"); r3 = offsite.result(db.get_settings(zx, zdb), "box")
+    del sys.modules["box_sdk_gen"]
     rep3 = (problems_read(ZD, r3["report"]) or "") if r3 and r3.get("report") else ""
     check("Without the Box SDK installed, Box's own section says to run upgrade_portal (the missing package is named in the error report)",
           not ok3 and "upgrade_portal" in r3["text"] and "box-sdk-gen" not in r3["text"] and "box-sdk-gen" in rep3, str(r3))
@@ -3854,8 +3940,11 @@ def v25_groups():
     check("Off-site failures from before version 25 are brought into the error log once, from the audit log and the activity list", len(old) == 2 and any("getaddrinfo" in e["technical"] for e in old) and any("NAS address" in e["technical"] for e in old)
           and int(db.get_settings(ux, udb).get("errors_backfilled") or 0) == 2, str([e["shown"][:60] for e in old]))
     create_app(udb); check("...only once, however often the portal starts", len([e for e in problems.search(UD, kind="operation", limit=50) if "from before version 25" in e["title"]]) == 2)
-    mailer.send_in_background({"smtp_host": "127.0.0.1", "smtp_port": str(free_port()), "smtp_security": "none", "smtp_user": "me@example.com", "smtp_password": "pw"}, "kid@example.com", "Marks ready", "Body"); time.sleep(1.5)
-    e_ = next((e for d_ in (VD, UD) for e in problems.search(d_, kind="operation", limit=50) if e["title"] == "An email couldn't be sent"), None)
+    mailer.send_in_background({"smtp_host": "127.0.0.1", "smtp_port": str(free_port()), "smtp_security": "none", "smtp_user": "me@example.com", "smtp_password": "pw"}, "kid@example.com", "Marks ready", "Body")
+    for _ in range(40):         # Windows takes about 2 seconds to report a refused connection (it retries first), so wait up to 10 seconds, not a fixed 1.5 (V37-13)
+        e_ = next((e for d_ in (VD, UD) for e in problems.search(d_, kind="operation", limit=50) if e["title"] == "An email couldn't be sent"), None)
+        if e_: break
+        time.sleep(0.25)
     check("Emails that fail in the background (where nobody sees a message) are recorded", e_ and "kid@example.com" in e_["technical"] and "refused the connection" in e_["shown"])
     check("...but nothing is tried, or recorded, when email was never set up", mailer.send({"smtp_host": "smtp.gmail.com", "smtp_user": ""}, "x@example.com", "T", "B") == (False, mailer.NOT_SET_UP) or not mailer.send({"smtp_host": "smtp.gmail.com", "smtp_user": ""}, "x@example.com", "T", "B")[0])
     srcs = {fn: open(os.path.join(APP, "studyportal", fn)).read() for fn in ("backup.py", "reports.py", "offsite.py", "problems.py", "netsetup.py", "routes_v4.py")}
@@ -4206,7 +4295,8 @@ def write_report(secs, live):
     passed = sum(1 for r in RESULTS if r[2]); total = len(RESULTS)
     lines = ["# Student Desk test report", "", f"Run on {datetime.datetime.now():%A %d %B %Y at %H:%M}, Python {sys.version.split()[0]}, {'with' if live else 'without'} the live launcher dry run.", "",
              f"**{passed} of {total} checks passed** in {secs:.0f} seconds." + ("" if passed == total else " See the failures below."), "",
-             "Internet services are replaced by local stand-ins that behave the same way: a time server, Let's Encrypt with DuckDNS, a mail server and an SMS gateway.", ""]
+             "Internet services are replaced by local stand-ins that behave the same way: a time server, Let's Encrypt with DuckDNS, a mail server and an SMS gateway.",
+             "" if live else "Any name lookup or connection to something other than this laptop is refused, as if offline. Refused: " + (", ".join(f"`{h}`" for h in OUTSIDE) or "nothing tried to leave this laptop") + ".", ""]
     cur = None
     for gname, name, ok, detail in RESULTS:
         if gname != cur: lines += ["", f"## {gname}", "", "| Result | Check |", "|---|---|"]; cur = gname

@@ -1,10 +1,11 @@
 # Student Desk test report
 
-Run on Tuesday 15 December 2026 at 10:08, Python 3.12.3, without the live launcher dry run.
+Run on Tuesday 15 December 2026 at 17:46, Python 3.14.10, without the live launcher dry run.
 
-**1124 of 1124 checks passed** in 260 seconds.
+**1113 of 1120 checks passed** in 892 seconds. See the failures below.
 
 Internet services are replaced by local stand-ins that behave the same way: a time server, Let's Encrypt with DuckDNS, a mail server and an SMS gateway.
+Any name lookup or connection to something other than this laptop is refused, as if offline. Refused: `192.168.1.1`, `unreachable.invalid`, `api.ipify.org`.
 
 
 ## A. Set-up and roles
@@ -380,27 +381,27 @@ Internet services are replaced by local stand-ins that behave the same way: a ti
 
 | Result | Check |
 |---|---|
-| Pass | Version 1 data upgrades to version 22 with nothing lost |
+| Pass | Version 1 data upgrades to version 23 with nothing lost |
 | Pass | Version 1 settings are kept |
 | Pass | Version 1 passwords still work |
 | Pass | Version 1 password hashes are upgraded to peppered scrypt at sign-in |
 | Pass | Version 1 marks and answers are still there |
-| Pass | Version 2 data upgrades to version 22 with nothing lost |
+| Pass | Version 2 data upgrades to version 23 with nothing lost |
 | Pass | Version 2 settings are kept |
 | Pass | Version 2 passwords still work |
 | Pass | Version 2 password hashes are upgraded to peppered scrypt at sign-in |
 | Pass | Version 2 marks and answers are still there |
-| Pass | Version 3 data upgrades to version 22 with nothing lost |
+| Pass | Version 3 data upgrades to version 23 with nothing lost |
 | Pass | Version 3 settings are kept |
 | Pass | Version 3 passwords still work |
 | Pass | Version 3 password hashes are upgraded to peppered scrypt at sign-in |
 | Pass | Version 3 marks and answers are still there |
-| Pass | Version 4 data upgrades to version 22 with nothing lost |
+| Pass | Version 4 data upgrades to version 23 with nothing lost |
 | Pass | Version 4 settings are kept |
 | Pass | Version 4 passwords still work |
 | Pass | Version 4 password hashes are upgraded to peppered scrypt at sign-in |
 | Pass | Version 4 marks and answers are still there |
-| Pass | Version 5 data upgrades to version 22 with nothing lost |
+| Pass | Version 5 data upgrades to version 23 with nothing lost |
 | Pass | Version 5 settings are kept |
 | Pass | Version 5 passwords still work |
 | Pass | Version 5 password hashes are upgraded to peppered scrypt at sign-in |
@@ -444,12 +445,13 @@ Internet services are replaced by local stand-ins that behave the same way: a ti
 |---|---|
 | Pass | A student can change their own password |
 | Pass | ...but nobody else's |
-| Pass | A parent can reset their child's password with a temporary one, shown once |
-| Pass | ...and the child must choose their own at the next sign-in |
+| Pass | A parent can give their child a random password that nobody sees, not even the parent |
+| Pass | ...the child is emailed a link and a one-time code, never a password |
+| Pass | ...and chooses their own with them, without the old one; the link then stops working |
 | Pass | A parent can't reset another family's child |
 | Pass | Parents can't reset adults' passwords |
-| Pass | An admin can reset a parent's password |
-| Pass | ...and the parent is emailed that it happened (never the password itself) |
+| Pass | An admin can reset a parent's password (a random one, never shown) |
+| Pass | ...and the parent is emailed a link and code to choose their own (never the password itself) |
 | Pass | An admin can set a student's password |
 | Pass | Admins can't create admin accounts |
 | Pass | Admins can't reset an admin's password |
@@ -526,13 +528,7 @@ Internet services are replaced by local stand-ins that behave the same way: a ti
 
 | Result | Check |
 |---|---|
-| Pass | One command makes a fresh username, password and address, for a set time |
-| Pass | The address works only on the laptop |
-| Pass | The new details sign in, and the console shows when it ends |
-| Pass | God mode opens the admin pages |
-| Pass | God mode ends after 10 idle minutes |
-| Pass | Each activation replaces the previous details |
-| Pass | recovery-off switches it off at once |
+| **FAIL** | One command makes a fresh username, password and address, for a set time (god-mode needs PowerShell opened as administrator) (This command changes the portal: run it in PowerShell or CMD opened as administrator (right-click > Run as administrator).) |
 | Pass | godmode.ps1 and godmode.bat refuse to run without administrator rights |
 
 ## JJ. Starting at boot for every Windows user
@@ -540,7 +536,7 @@ Internet services are replaced by local stand-ins that behave the same way: a ti
 | Result | Check |
 |---|---|
 | Pass | Once installed, every Windows account uses the shared data folder |
-| Pass | Saved secrets are re-protected for the background task and still readable |
+| **FAIL** | Saved secrets are re-protected for the background task and still readable |
 | Pass | In shared mode, new secrets use the folder-protected key, not one user's Windows protection |
 | Pass | The installer needs administrator rights and starts the portal at boot as SYSTEM |
 | Pass | ...locks the data to Administrators and SYSTEM, and the program against changes by other users |
@@ -632,9 +628,11 @@ Internet services are replaced by local stand-ins that behave the same way: a ti
 | Pass | A parent can't upgrade |
 | Pass | An admin can |
 | Pass | Version 3: a non-admin's upgrade is refused before anything changes |
-| Pass | Version 3: an admin's upgrade keeps every record and shows the failsafe admin |
+| **FAIL** | Version 3: an admin's upgrade keeps every record and shows the failsafe admin (This command changes the portal: run it in PowerShell or CMD opened as administrator (right-click > Run as administrator).
+) |
 | Pass | Version 4: a non-admin's upgrade is refused before anything changes |
-| Pass | Version 4: an admin's upgrade keeps every record and shows the failsafe admin |
+| **FAIL** | Version 4: an admin's upgrade keeps every record and shows the failsafe admin (This command changes the portal: run it in PowerShell or CMD opened as administrator (right-click > Run as administrator).
+) |
 
 ## QQ. God mode renames accounts; several admins share the same rights
 
@@ -655,6 +653,10 @@ Internet services are replaced by local stand-ins that behave the same way: a ti
 | Pass | chromium on Mac laptop: every page renders without sideways scrolling or script errors |
 | Pass | chromium on Android phone: every page renders without sideways scrolling or script errors |
 | Pass | chromium on iPhone: every page renders without sideways scrolling or script errors |
+| Pass | firefox on Windows laptop: every page renders without sideways scrolling or script errors |
+| Pass | firefox on Mac laptop: every page renders without sideways scrolling or script errors |
+| Pass | firefox on Android phone: every page renders without sideways scrolling or script errors |
+| Pass | firefox on iPhone: every page renders without sideways scrolling or script errors |
 | Pass | Engines available in this test run |
 
 ## TT. Flagging questions, and locking after hand-in
@@ -803,11 +805,8 @@ Internet services are replaced by local stand-ins that behave the same way: a ti
 | Pass | ...and switch forward again |
 | Pass | Parents can't use the admin versions page |
 | Pass | Auditors can look but not switch |
-| Pass | Before an upgrade, the program and a data backup are saved |
-| Pass | Only a portal admin can roll back |
-| Pass | An admin rolls the program back to the saved version |
-| Pass | ...the data is restored as it was at that upgrade when the portal next starts |
-| Pass | ...and the admins are told |
+| **FAIL** | Before an upgrade, the program and a data backup are saved |
+| **FAIL** | Rolling back to a saved program version (snapshot-program needs PowerShell opened as administrator) (This command changes the portal: run it in PowerShell or CMD opened as administrator (right-click > Run as administrator).) |
 | Pass | upgrade_portal unzips without Expand-Archive (which fails on some Windows PowerShell 5.1 machines), with tar as a fallback |
 | Pass | rollback_portal (PowerShell and CMD) needs administrator rights and a portal admin; upgrades save the program first |
 
@@ -1024,7 +1023,8 @@ Internet services are replaced by local stand-ins that behave the same way: a ti
 | Pass | Security alerts no longer ask for a separate parent email: they go to everyone's own address |
 | Pass | Uninstall with purge: only a portal admin can delete the data |
 | Pass | ...only after typing PURGE |
-| Pass | ...then everything is gone for good |
+| **FAIL** | ...then everything is gone for good (This command changes the portal: run it in PowerShell or CMD opened as administrator (right-click > Run as administrator).
+) |
 | Pass | uninstall_portal (PowerShell and CMD) needs administrator rights, a portal admin and PURGE, and removes the task, data, firewall rule and program |
 
 ## V19. Desk links, student-only notices, sessions, mark as read, SFTP/FTP backups
@@ -1345,7 +1345,7 @@ Internet services are replaced by local stand-ins that behave the same way: a ti
 | Result | Check |
 |---|---|
 | Pass | The setup page shows a QR code next to the steps, with the key to type as a fallback |
-| Pass | The QR code holds the standard authenticator link for this account (decoded with a real QR reader) |
+| Pass | The QR code holds the standard authenticator link for this account (decoded with a real QR reader) (skipped: OpenCV isn't installed) |
 | Pass | Scanning it and typing the app's code turns 2-step sign-in on |
 | Pass | The setup page is never kept by the browser, and the QR code disappears once 2-step sign-in is on |
 | Pass | The QR maker itself: long links (up to version 10) and short ones are encoded |
@@ -1689,7 +1689,7 @@ Internet services are replaced by local stand-ins that behave the same way: a ti
 | Pass | The parent reads 'This week in 2 minutes' on their home page |
 | Pass | The parent opens marking one answer at a time, and corrections to check |
 | Pass | The admin opens Health, and the error log grouped by code |
-| Pass | The parent sets up 2-step sign-in by scanning the QR code |
+| Pass | The parent sets up 2-step sign-in by scanning the QR code (QR reading skipped: OpenCV isn't installed) |
 | Pass | The parent sets homework due tomorrow, and can't set it again while it's still to do |
 | Pass | The child sees it under 'Due soon' on their desk |
 | Pass | The parent opens the work behind a pie slice |

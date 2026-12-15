@@ -16,7 +16,7 @@
       <tr><td>Version</td><td>{{ health.version }} (Python {{ health.python }})</td></tr>
       <tr><td>Data folder</td><td><code>{{ health.data }}</code> ({{ health.data_mb }} MB; database {{ health.db_mb }} MB; logs {{ health.logs_mb }} MB)</td></tr>
       <tr><td>Free disk space</td><td>{{ health.free_gb }} GB</td></tr>
-      <tr><td>Backups</td><td>{{ health.backups }}, newest {{ health.last_backup }}</td></tr>
+      <tr><td>Backups</td><td>{{ health.backups }}, newest {{ health.last_backup|ukdatetime }}</td></tr>
       <tr><td>Students and questions</td><td>{{ health.students }} students, {{ health.questions|plural('question', 'questions') }}</td></tr>
     </table>
   </div>

@@ -5,6 +5,7 @@ from flask import Flask, g, session, request, redirect, url_for, render_template
 from .passwords import generate_password_hash, check_password_hash
 from . import db, content, excel_io, evaluator, mailer, config, backup, netsetup, security, audit, recovery, tracking, timekeeper, sms, otp, clientinfo, journal, versions
 from . import v36 as _v36
+from . import routes_v37 as _v37
 
 BASE = config.APP_DIR
 SEED_DIR = os.path.join(BASE, "seed")
@@ -148,7 +149,7 @@ def create_app(db_path=None):
                  "work_list": "work-list", "summary": "fix-it", "fix_it": "fix-it", "take": "exam-technique", "parent_home": "week-summary", "parent_students": "child-tabs",
                  "parent_set_test": "scheduled-work", "parent_assignments": "scheduled-work", "parent_assignment_edit": "scheduled-work", "parent_surprise": "surprise", "parent_timers": "timers",
                  "parent_marking": "evaluate-work", "parent_quick_mark": "quick-marking", "parent_corrections": "fix-it", "parent_results": "evaluate-work", "parent_progress": "mastery-map",
-                 "parent_content": "content", "parent_time": "time-idle", "jump": "test-ids", "parent_upload_preview": "upload-checks", "question_search": "question-search", "question_edit": "question-edit", "parent_upload_eval": "excel-round-trip", "notifications": "notices", "account": "display-reading", "account_2fa": "twostep", "settings_claude": "claude-limit", "forgot_password": "forgot-password", "reset_password": "forgot-password", "activate": "account-activation", "activate_resend": "account-activation", "settings_email": "email-permissions",
+                 "parent_content": "content", "parent_time": "time-idle", "jump": "test-ids", "parent_upload_preview": "upload-checks", "question_search": "question-search", "question_edit": "question-edit", "parent_upload_eval": "excel-round-trip", "notifications": "notices", "account": "display-reading", "account_2fa": "twostep", "settings_claude": "claude-limit", "forgot_password": "forgot-password", "reset_password": "forgot-password", "reset_assigned_password": "password-set-link","activate": "account-activation", "activate_resend": "account-activation", "settings_email": "email-permissions",
                  "admin_home": "admin-navigation", "admin_health": "health", "admin_errors": "error-review", "parent_audit": "admin-audit", "parent_backups": "delete-backups", "admin_offsite": "backup-plan",
                  "parent_security": "log-retention", "admin_users": "admin-navigation"}
     def page_help(endpoint):
@@ -167,7 +168,7 @@ def create_app(db_path=None):
         ip = g.get("ip", ""); c = clientinfo.describe(ip, security.is_private(ip)) if ip else {}
         return {"mac": c.get("mac", ""), "device": c.get("host", ""), "client": clientinfo.agent_summary(request.headers.get("User-Agent", "")),
                 "server": clientinfo.SERVER["name"], "port": request.environ.get("REMOTE_PORT", ""), "session": (g.sess["id"][:10] if g.get("sess") else ""),
-                "forwarded": request.headers.get("X-Forwarded-For", "")[:150], "referrer": request.headers.get("Referer", "")[:150]}
+                "forwarded": request.headers.get("X-Forwarded-For", "")[:150], "referrer": _v37.scrub_link_path(request.headers.get("Referer", ""))[:150]}
 
     def audit_event(category, action, detail="", status="", user=None):
         u = user if user is not None else (g.user["username"] if g.get("user") is not None else ("(recovery)" if session.get("rec") else ""))
@@ -350,10 +351,10 @@ def create_app(db_path=None):
         if g.user["auto_created"] and (not security.is_private(g.ip) or (g.user["expires_at"] and g.user["expires_at"] < db.now())):
             session.pop("sid", None); return blocked("Not available", "This temporary admin account works only on the home network and only for a limited time.", 403)
         # 9a. every account needs an email address (for notifications and sign-in codes) and a description
-        if g.user["role"] != "god" and (not (g.user["email"] or "").strip() or not (g.user["description"] or "").strip()) and ep not in ("account", "logout", "password", "media", "help_page", "forgot_password", "reset_password"):
+        if g.user["role"] != "god" and (not (g.user["email"] or "").strip() or not (g.user["description"] or "").strip()) and ep not in ("account", "logout", "password", "media", "help_page", "forgot_password", "reset_password", "reset_assigned_password"):
             flash("Please add your email address and a short description of yourself to continue.", "error"); return redirect(url_for("account"))
         # 9. required step: a new password
-        if g.user["must_change_pw"] and ep not in ("password", "logout", "media", "forgot_password", "reset_password", "help_page"):
+        if g.user["must_change_pw"] and ep not in ("password", "logout", "media", "forgot_password", "reset_password", "reset_assigned_password", "help_page"):
             flash("Please choose a new password to continue.", "ok"); return redirect(url_for("password"))
 
     def study_time_now(st):
@@ -364,9 +365,9 @@ def create_app(db_path=None):
     @app.after_request
     def headers(resp):
         if not g.get("skip_audit") and (request.endpoint != "static" or resp.status_code >= 400) and g.get("t0"):
-            AUD.write(category="request", action=f"{request.method} {request.endpoint or request.path[:60]}", detail=f"{int((time.time() - g.t0) * 1000)} ms",
+            AUD.write(category="request", action=f"{request.method} {request.endpoint or _v37.scrub_link_path(request.path)[:60]}", detail=f"{int((time.time() - g.t0) * 1000)} ms",
                       status=resp.status_code, user=g.user["username"] if g.get("user") is not None else ("(recovery)" if session.get("rec") else ""),
-                      role=g.user["role"] if g.get("user") is not None else "", ip=g.get("ip", ""), method=request.method, path=request.path[:200], agent=request.headers.get("User-Agent", ""), **req_details())
+                      role=g.user["role"] if g.get("user") is not None else "", ip=g.get("ip", ""), method=request.method, path=_v37.scrub_link_path(request.path)[:200], agent=request.headers.get("User-Agent", ""), **req_details())
         if 300 <= resp.status_code < 400 and resp.headers.get("Location"):
             from urllib.parse import urlparse
             loc = urlparse(resp.headers["Location"]); here = (request.host or "").lower()
@@ -661,17 +662,17 @@ def create_app(db_path=None):
                 if not methods and (user["totp_enabled"] or (ch and tgt)) and not internet: audit_event("auth", "2-step code not asked: home network", g.ip, user=u)
                 if methods:
                     session.clear(); session["csrf"] = secrets.token_hex(16)
-                    pre = {"uid": user["id"], "t": time.time(), "methods": methods, "internet": internet}
+                    pre = {"uid": user["id"], "t": time.time(), "methods": methods, "internet": internet, "pw": True}
                     if methods == ["sms"]:
                         code = f"{secrets.randbelow(1000000):06d}"; pre["sms"] = security.hash_token(code); pre["sms_t"] = time.time()
                         ok, info = otp.send(st, ch, tgt, f"{st.get('portal_name', 'Student Desk')} sign-in code: {code}. It expires in 5 minutes.")
                         audit_event("auth", "Text-message code sent" if ok else "Text-message code failed", info[:100], user=u)
                         if not ok:
                             flash("The text message with your code couldn't be sent, so you've been signed in with your password only. " + info, "error")
-                            session.pop("pre2fa", None); complete_login(user); return redirect(url_for("home"))
+                            session.pop("pre2fa", None); complete_login(user); _v37.mark_password_proven(user); return redirect(url_for("home"))
                     session["pre2fa"] = pre
                     return redirect(url_for("login_2fa"))
-                complete_login(user)
+                complete_login(user); _v37.mark_password_proven(user)        # a forced change right after this won't ask for the same password again
                 return redirect(url_for("home"))                 # always the person's own home page first
             audit_event("auth", "Sign-in failed", reason, 401, user=u)
             if user and not locked and user["active"]:
@@ -720,6 +721,7 @@ def create_app(db_path=None):
             if ok:
                 via = pre.get("via_code"); complete_login(user)
                 if via: session["via_code"] = time.time()
+                if pre.get("pw"): _v37.mark_password_proven(user)          # only when this sign-in began with the password (not an email code)
                 return redirect(url_for("home"))
             g.con.execute("INSERT INTO login_attempts(ts, username, ip, ok, reason) VALUES (?,?,?,?,?)", (db.now(), user["username"], g.ip, 0, "wrong 2-step code"))
             audit_event("auth", "Wrong 2-step code", "", 401, user=user["username"]); flash("That code isn't right. Use the current code from your authenticator app or message.", "error")
@@ -823,21 +825,26 @@ def create_app(db_path=None):
     @login_required()
     def password():
         if g.user["role"] == "god": flash("God mode has no password here. Use the recovery console.", "error"); return redirect(url_for("home"))
+        # Version 37: right after signing in with a password someone set for them ("Ask them to choose their own at the next sign-in"), the person
+        # chooses their own without typing that password a second time. Any other change (or after an email-code sign-in) still needs the current one.
+        just_proven = _v37.password_proven(g.user)
         if request.method == "POST":
             f = request.form; probs = security.password_problems(f.get("new", ""), g.user["username"], min_password(g.user["role"]))
-            if not f.get("current"): flash("Type your current password. Forgotten it? Use 'Reset my password by email' on this page.", "error")
-            elif not check_password_hash(g.user["pw_hash"], f.get("current", "")): flash("Your current password is wrong.", "error"); audit_event("security", "Password change refused: wrong current password", "", 401)
+            if not just_proven and not f.get("current"): flash("Type your current password. Forgotten it? Use 'Reset my password by email' on this page.", "error")
+            elif not just_proven and not check_password_hash(g.user["pw_hash"], f.get("current", "")): flash("Your current password is wrong.", "error"); audit_event("security", "Password change refused: wrong current password", "", 401)
             elif probs: flash("For the new password, please " + "; ".join(probs) + ".", "error")
             elif f.get("new") != f.get("confirm"): flash("The two new passwords don't match.", "error")
             elif check_password_hash(g.user["pw_hash"], f.get("new", "")): flash("Choose a password you haven't used here before.", "error")
             else:
                 v = (g.user["session_version"] or 1) + 1
-                g.con.execute("UPDATE users SET pw_hash = ?, session_version = ?, must_change_pw = 0, default_account = 0, pw_changed_at = ? WHERE id = ?", (generate_password_hash(f["new"]), v, db.now(), g.user["id"]))
+                g.con.execute("UPDATE users SET pw_hash = ?, session_version = ?, must_change_pw = 0, default_account = 0, pw_random = 0, pw_changed_at = ? WHERE id = ?", (generate_password_hash(f["new"]), v, db.now(), g.user["id"]))
                 g.con.execute("UPDATE sessions SET version = ? WHERE id = ?", (v, g.sess["id"]))
                 g.con.execute("UPDATE sessions SET revoked = 1 WHERE user_id = ? AND id != ?", (g.user["id"], g.sess["id"]))
-                log("Changed password"); audit_event("security", "Password changed", "other sessions signed out")
+                _v37.cancel_links(g.con, g.user["id"])                 # an older emailed link or code can't undo the new password
+                session.pop("pw_proven", None)
+                log("Changed password"); audit_event("security", "Password changed", "other sessions signed out" + ("; chosen at the forced change after signing in" if just_proven else ""))
                 flash("Password changed. Any other devices signed in to this account were signed out.", "ok"); return redirect(url_for("home"))
-        return render_template("password.html", min_len=min_password(g.user["role"]), by_code=False, forced=bool(g.user["must_change_pw"]))
+        return render_template("password.html", min_len=min_password(g.user["role"]), by_code=False, forced=bool(g.user["must_change_pw"]), ask_current=not just_proven)
 
     @app.route("/")
     @login_required()
@@ -2195,7 +2202,7 @@ def create_app(db_path=None):
             if nc: out.append((f"{nc} correction{'' if nc == 1 else 's'} to check (your child fixed an answer)", url_for("parent_corrections"), "important"))
             for r in c.execute(f"SELECT u.name, x.code, a.due_date FROM assignments a JOIN users u ON u.id = a.student_id JOIN assessments x ON x.id = a.assessment_id WHERE a.student_id IN ({ids}) "
                                "AND a.due_date IS NOT NULL AND substr(a.due_date, 1, 10) < ? AND NOT EXISTS (SELECT 1 FROM attempts t WHERE t.assessment_id = a.assessment_id AND t.student_id = a.student_id AND t.status != 'in_progress') LIMIT 5", (today,)):
-                out.append((f"{r['name']} hasn't handed in {r['code']} (due {r['due_date'][:10]})", url_for("parent_results"), "urgent"))
+                out.append((f"{r['name']} hasn't handed in {r['code']} (due {_v37.uk_date(r['due_date'])})", url_for("parent_results"), "urgent"))
         if "admin" in caps(u):
             for r in c.execute("SELECT username FROM users WHERE auto_created = 'upgrade' AND active = 1"): out.append((f"Delete the temporary failsafe admin {r['username']}", url_for("admin_users"), "urgent"))
             nb = c.execute("SELECT COUNT(*) FROM users WHERE blocked = 1").fetchone()[0]
@@ -2285,6 +2292,7 @@ def create_app(db_path=None):
             return redirect(url_for("admin_general"))
         return render_template("admin_general.html", tab="general")
 
+    _v37.register(app, dict(log=log, audit_event=audit_event))
     from . import routes_v36
     routes_v36.register(app, dict(login_required=login_required, log=log, audit_event=audit_event, caps=caps, alert=alert, error_rows=lambda a, open_only=False: app.config["ERROR_ROWS"](a, open_only, for_batch=True)))
     from . import routes_v35
@@ -2800,6 +2808,7 @@ def register_v12(app, h):
             if act not in what or g.settings.get("notify_account_changes", "1") != "1" or resp.status_code not in (200, 302): return resp
             fl = session.get("_flashes") or []
             if fl and fl[-1][0] == "error": return resp
+            if act == "reset" and g.get("pw_link_sent"): return resp      # version 37: they already have one email (the link and one-time code); no second one
             row = (g.con.execute("SELECT * FROM users WHERE username = ?", (request.form.get("username", "").strip().lower(),)).fetchone() if act == "create"
                    else g.con.execute("SELECT * FROM users WHERE id = ?", (request.form.get("uid", type=int) or request.form.get("sid", type=int) or 0,)).fetchone())
             if not row: return resp

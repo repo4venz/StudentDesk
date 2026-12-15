@@ -53,6 +53,7 @@ class AuditLog:
             for k in ("mac", "device", "client", "server", "port", "session", "forwarded", "referrer"): e[k] = str(e.get(k) or "")[:200]
             from .v36 import scrub
             e["detail"] = scrub(str(e["detail"]))[:500]; e["agent"] = str(e["agent"])[:160]
+            for k in ("action", "path", "referrer"): e[k] = scrub(str(e.get(k) or ""))                 # no single-use link ever reaches the log, whoever wrote the entry
             e["prev"] = self.prev; e["hash"] = self.digest(self.prev, e); self.prev = e["hash"]
             with open(os.path.join(self.folder, f"audit-{e['ts'][:10]}.jsonl"), "a", encoding="utf-8") as f:
                 f.write(json.dumps(e, ensure_ascii=False) + "\n")

@@ -1,6 +1,26 @@
-# Student Desk 36.0: student evaluation portal
+# Student Desk 37.0: student evaluation portal
 
 **Installing or upgrading?** See **INSTALL_GUIDE.md**: every installation and configuration script runs as administrator (PowerShell or CMD). **First sign-in:** see FIRST_SIGN_IN.md. **Who can do what:** see **ACCESS_GUIDE.md**.
+
+## What's new in version 37.0
+
+* **Setting someone's password: a password you type, or a random one nobody sees.** On Admin > Users (admins, for parents and students; the super admin for admins too) and My children (parents, for their own linked children):
+  * **Set this password** sets the one you type. Tell the person it in a safe way.
+  * **Set a random password** sets a strong one made by the computer. It is never shown, emailed, logged or stored except as a one-way hash, so nobody can see or recover it, including you and god mode. It needs the person's email address and the portal's email, and nothing changes without them.
+  * Either way, if the person has an email address, they get an email with a **link and a one-time code**, never a password. With them they choose their own password without knowing the current one. The link and code work once, for 24 hours, stop after 5 wrong codes, and stop working as soon as a new password is saved or someone sets another one. Only their hashes are stored.
+  * Without an email address (or the portal's email), a typed password still works and the page says to share it another secure way.
+  * **Ask them to choose their own at the next sign-in:** when ticked, signing in with the given password goes straight to choosing a new one, without typing the given one again. The flag is cleared once they do. When not ticked, they can keep using it. On Add an account, the box is now respected when there's no activation email (before, it was always forced).
+  * The old "temporary password shown once" is gone: no password is ever shown on a page.
+  * Changing your own password at any other time still needs the current one.
+* **Tidier pages:**
+  * Student desk: "Other work set by your parent" is a full-width list whose titles, due dates, "to do" / "done" badges and Start buttons line up, and long titles wrap. "Review today" and "Revision for exams" have compact empty states. The "Flashcards from my mistakes" link is never cut off at the bottom of the screen.
+  * Admin, Parent and Student overviews have tighter spacing.
+  * Admin > Users no longer scrolls sideways; on a phone each person is a card. Account types are in plain words ("Parent or guardian", "Auditor (read only)", "Relative (view only)"), and statuses are in sentence case. The header shows a short account type, and god mode no longer shows "God mode" twice.
+  * Parent overview, "Waiting for evaluation": the title, the child and attempt, the time, the status and Download Excel no longer run into each other.
+  * Question bank: Open · Excel · Hide · Delete sit on one line, and the Claude prompt box is easier to read.
+  * Resizable tables no longer scroll sideways by a few pixels.
+* **UK dates on pages,** for example "17 Dec 2026" or "17 Dec 2026, 16:00". Exports, file names and stored data keep their existing formats.
+* **Security:** single-use links (activation, password reset, set your password) are now removed from every log entry, including the address of pages refused or not found.
 
 ## What's new in version 36.0
 
