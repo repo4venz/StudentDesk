@@ -66,7 +66,7 @@ God mode is switched on only from the laptop, by a Windows administrator running
 | Settings (gear icon) | Every setting this person may change, in one place. |  | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
 | My account | Name, email, description, time zone, sign-in codes. |  | ✔ | ✔ | ✔ | ✔ | ✔ |  |
 | 2-step sign-in set-up | Authenticator app and recovery codes. |  | ✔ | ✔ | ✔ | ✔ | ✔ |  |
-| Change password | Change your own password: the current one is always needed (forgotten it? Reset it by email). |  | ✔ | ✔ | ✔ | ✔ | ✔ |  |
+| Change password | Change your own password: the current one is needed, except straight after signing in with a password someone set for you and asked you to change (forgotten it? Reset it by email). |  | ✔ | ✔ | ✔ | ✔ | ✔ |  |
 | My email account | Your own mailbox and app password. Parents: also their linked children's. Admins: parents' and students' settings, never their app password; other admins' are private. |  | ✔ | ✔ | ✔ | ✔ | ✔ |  |
 | Claude API keys | A parent's own key (or one per child); admins set parents' keys. Never shared between families. |  |  | ✔ |  | ✔ |  | ✔ |
 | Help | Searchable help written for each type of user; Ask Claude if switched on. |  | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
@@ -97,7 +97,7 @@ God mode is switched on only from the laptop, by a Windows administrator running
 | Results | Every attempt; open one to mark it, see rough work and drawings, close unfinished work. |  |  | ✔ | ✔ |  |  | ✔ |
 | Progress | Each child in a tab: where the work is, then one set of filters for strengths and gaps, marks over time, recent scores, mastery by section and a marks breakdown; topics, exam plans and more detail. |  |  | ✔ | ✔ |  |  | ✔ |
 | Activity | When each child signed in and what they did. |  |  | ✔ | ✔ |  |  | ✔ |
-| My children | Year, goals, practice or exam mode, missed questions coming back, passwords. |  |  | ✔ | ✔ |  |  | ✔ |
+| My children | Year, goals, practice or exam mode, missed questions coming back, passwords (typed, or random and never shown). |  |  | ✔ | ✔ |  |  | ✔ |
 | Set tests | Build a test for a child: kind, timer, practice or exam mode, opening and due dates. |  |  | ✔ |  |  |  | ✔ |
 | Test preview | Questions, marks and minutes of the test being chosen on Set a test. |  |  | ✔ |  |  |  | ✔ |
 | Surprise test | Pick topics or questions; the portal sets marks and timer. |  |  | ✔ |  |  |  | ✔ |
@@ -123,7 +123,7 @@ God mode is switched on only from the laptop, by a Windows administrator running
 | Page | What it's for | Signed out | Student | Parent or guardian | Relative (view only) | Administrator | Auditor | God mode |
 |---|---|---|---|---|---|---|---|---|
 | Admin dashboard | Status, notices, links to every admin page. |  |  |  |  | ✔ | ✔ | ✔ |
-| Users | Accounts, user types, links, passwords, renames (read-only for auditors). |  |  |  |  | ✔ | ✔ | ✔ |
+| Users | Accounts, user types, links, passwords (typed, or random and never shown), renames (read-only for auditors). |  |  |  |  | ✔ | ✔ | ✔ |
 | General settings | The portal's name, the colour scheme for everyone, notes about students, and the admin's own display and calendar settings. |  |  |  |  | ✔ |  | ✔ |
 | Shared email and Claude | Mail server (Gmail App Password) and the Claude key. The portal name is in General settings. |  |  |  |  | ✔ |  | ✔ |
 | Network | Port, address, HTTPS, internet access. |  |  |  |  | ✔ |  | ✔ |

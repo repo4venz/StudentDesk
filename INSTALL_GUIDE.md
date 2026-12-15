@@ -62,6 +62,14 @@ Every upgrade first saves the current program, along with a data backup made at 
 * **Program:** the folder you unzipped. When installed for all users, only administrators can change it.
 * **Guides:** `README.md` (what's new), `ACCESS_GUIDE.md` (who can open which page and do what), `FIRST_SIGN_IN.md` (default admin), and the private super-admin guide for god mode.
 
+## Upgrading to 37.0
+
+Run `upgrade_portal` as administrator as usual. Nothing new needs installing. The database moves to version 23 by additions only, after a backup (two new columns: whether a password was set at random, and who issued a set-your-password link). Afterwards:
+
+1. **Admin > Shared email and Claude:** a random password can only be set when the portal's email works, so check it's complete.
+2. Make sure parents and students have an **email address** (Admin > Users), so they can get the link and code to choose their own password.
+3. Nothing else changes: existing passwords, sign-ins, results, questions and exports are kept as they are.
+
 ## Upgrading to 36.0
 
 Run `upgrade_portal` as administrator as usual. Nothing new needs installing. The database moves to version 22 by additions only, after a backup. Afterwards:

@@ -1,4 +1,5 @@
 # For running the automated checks (not needed to run the portal)
 pytest>=8
 pytest-playwright>=0.5
+Pillow>=10       # the picture tests (tests/test_unit_pictures_and_bank.py) draw test images with it
 # then: python -m playwright install chromium firefox
