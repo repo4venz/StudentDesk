@@ -2415,6 +2415,7 @@ def create_app(db_path=None):
         if request.method != "POST" or g.get("user") is None: return None
         ep = request.endpoint or ""; aid = (request.view_args or {}).get("aid")
         if aid is None or ep not in LOCKED_ENDPOINTS: return None
+        if "content" not in caps(g.user): return None          # SD-008: no question-bank rights: the view's own check refuses it (403, counted)
         from . import scheduling as _sch
         why = _sch.in_use(g.con, aid)
         if why:
