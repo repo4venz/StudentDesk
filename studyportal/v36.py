@@ -44,6 +44,7 @@ _PATTERNS = [
     (re.compile(r"\b(?:EwB|M\.C\d|1//0)[A-Za-z0-9_\-*!.$]{20,}"), "[removed token]"),          # Microsoft and Google refresh-token shapes
     (re.compile(r"\bpep1\$scrypt:[^\s\"']+"), "[removed hash]"),                                 # a stored password hash, should one ever reach a message
     (re.compile(r"\bscrypt:\d+:\d+:\d+\$[^\s\"']+"), "[removed hash]"),
+    (re.compile(r"(/(?:activate|reset|set-password)/)[A-Za-z0-9_-]{8,}"), r"\1[link]"),         # single-use links (activation, reset, set-password) in a logged path or referrer
 ]
 
 
@@ -126,8 +127,8 @@ def email_access(con, actor, actor_caps, target):
 
 
 # =============================================================================================== one-time tokens
-PURPOSES = {"account_activation": 48 * 60, "email_signin": 10, "password_reset": 30}
-DIGITS = {"account_activation": 6, "email_signin": 5, "password_reset": 6}
+PURPOSES = {"account_activation": 48 * 60, "email_signin": 10, "password_reset": 30, "password_set": 24 * 60}     # password_set: version 37 (set by an admin, parent or god mode)
+DIGITS = {"account_activation": 6, "email_signin": 5, "password_reset": 6, "password_set": 6}
 MAX_TRIES = 5
 
 

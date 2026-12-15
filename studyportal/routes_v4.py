@@ -72,12 +72,6 @@ def run_issue(db_path, s):
     finally:
         con.commit(); con.close(); ISSUING["busy"] = False
 
-def temp_password():
-    """A strong one-time password: shown once to whoever reset it; the person must change it at the next sign-in."""
-    import secrets as _s
-    words = ["Maple", "River", "Cobalt", "Falcon", "Harbor", "Lantern", "Meadow", "Orbit", "Pepper", "Quartz", "Saffron", "Timber", "Velvet", "Willow", "Zephyr", "Ember"]
-    return f"{_s.choice(words)}-{_s.choice(words)}-{_s.randbelow(90) + 10}{_s.choice('!#%+?')}"
-
 EMAIL_RE = r"[^@\s]+@[^@\s]+\.[^@\s]+"
 
 def mailer_configured(s):
@@ -160,10 +154,10 @@ def register(app, h):
                         g.con.execute("UPDATE users SET must_change_pw = 0 WHERE id = ?", (new,))
                         flash(f"Created the {role} account '{un}'. An activation email with a link and a one-time code went to {nu['email']}. "
                               "They can't sign in until they activate it and choose their own password.", "ok")
-                    else:                                             # no portal email: share the username and password yourself; they change it at the first sign-in
-                        g.con.execute("UPDATE users SET must_change_pw = 1 WHERE id = ?", (new,))
+                    else:                                             # no portal email: share the username and password yourself (version 37: the checkbox decides the forced change)
                         flash(f"Created the {role} account '{un}'. The portal's email isn't set up, so give them the username and password yourself through a safe channel "
-                              "(in person or by phone). At the first sign-in they must type that password again and choose their own.", "ok")
+                              "(in person or by phone)." + (" At the first sign-in they'll be asked to choose their own." if f.get("must_change") else
+                                                            " They can keep using it: you didn't ask them to choose their own."), "ok")
             elif u is None: abort(404)
             elif act == "details":
                 if not re.fullmatch(EMAIL_RE, f.get("email", "").strip()) or not f.get("description", "").strip():
@@ -172,19 +166,10 @@ def register(app, h):
                 if u["role"] == "student" and re.fullmatch(r"[\w ]{1,20}", f.get("year", "").strip()): g.con.execute("UPDATE users SET year = ? WHERE id = ?", (f["year"].strip(), u["id"]))
                 log("Updated account details", u["username"]); flash("Saved.", "ok")
             elif act == "reset":
-                temp = bool(f.get("temp")); pw = temp_password() if temp else f.get("password", ""); probs = security.password_problems(pw, u["username"], 8 if u["role"] == "student" else 10)
-                if probs: flash("For the new password, please " + "; ".join(probs) + ".", "error")
-                else:
-                    g.con.execute("UPDATE users SET pw_hash = ?, session_version = session_version + 1, must_change_pw = ?, failed_logins = 0, locked_until = NULL, pw_changed_at = ? WHERE id = ?",
-                                  (generate_password_hash(pw), 1 if f.get("must_change") else 0, db.now(), u["id"]))
-                    g.con.execute("UPDATE sessions SET revoked = 1 WHERE user_id = ?", (u["id"],)); log("Reset password", u["username"] + (" (temporary)" if temp else ""))
-                    if temp: g.con.execute("UPDATE users SET must_change_pw = 1 WHERE id = ?", (u["id"],))
-                    if temp: g.reveal_once = {"username": u["username"], "name": u["name"], "password": pw}
-                    else: flash(f"New password set for {u['username']}; they were signed out everywhere.", "ok")
-                    if (u["email"] or "").strip() and mailer_configured(g.settings):
-                        from . import mailer
-                        mailer.send_in_background(g.settings, u["email"], "Your password was reset", f"Hello {u['name']},\n\n{g.user['name']} reset your password for {g.settings.get('portal_name', 'Student Desk')}. "
-                                                  "Use the new password you were given, or sign in with a code sent to this email address.\nIf you didn't expect this, tell an adult or the admin.")
+                # Version 37: 'temp' (the "Set a random password" button) makes a random password that nobody ever sees; otherwise the typed one is used.
+                # Either way the person is emailed a link and a one-time code (never the password) to choose their own: see routes_v37.assign_password.
+                ok, msg = app.config["ASSIGN_PASSWORD"](u, bool(f.get("temp")), f.get("password", ""), bool(f.get("must_change")), 8 if u["role"] == "student" else 10)
+                flash(msg, "ok" if ok else "error")
             elif act == "toggle":
                 if u["active"] and u["id"] == g.user["id"]: flash("You can't switch off your own account.", "error")
                 elif u["active"] and u["role"] != "student" and admin_count(exclude=u["id"]) == 0 and (u["role"] == "admin" or u["admin_rights"]): flash("This is the last admin account, so it stays on.", "error")
@@ -232,7 +217,7 @@ def register(app, h):
                     if u["role"] == "student": g.con.execute("DELETE FROM attempts WHERE student_id = ?", (u["id"],))
                     g.con.execute("DELETE FROM sessions WHERE user_id = ?", (u["id"],)); g.con.execute("DELETE FROM users WHERE id = ?", (u["id"],))
                     log("Deleted account", f"{u['role']} {u['username']}"); flash(f"Deleted {u['username']}. A backup was saved first.", "ok")
-            if not g.get("reveal_once"): return redirect(url_for("admin_users") + (f"#u{uid}" if uid else ""))
+            return redirect(url_for("admin_users") + (f"#u{uid}" if uid else ""))
         users = g.con.execute("SELECT * FROM users ORDER BY CASE role WHEN 'admin' THEN 0 WHEN 'parent' THEN 1 ELSE 2 END, name").fetchall()
         links = {}
         for r in g.con.execute("SELECT parent_id, student_id FROM parent_links"): links.setdefault(r["parent_id"], set()).add(r["student_id"])
@@ -243,7 +228,7 @@ def register(app, h):
         link_txt = {p: ", ".join(sorted(names[k] for k in kids if k in names)) for p, kids in links.items()}
         parent_txt = {k: ", ".join(sorted(names[p] for p in ps if p in names)) for k, ps in parents_of.items()}
         return render_template("admin_users.html", user_types=USER_TYPES, read_only="admin" not in caps(g.user), users=users, links=links, parents_of=parents_of, names=names, link_txt=link_txt, parent_txt=parent_txt, students=[u for u in users if u["role"] == "student"],
-                               parents=[u for u in users if u["role"] == "parent"], now=db.now(), reveal=g.get("reveal_once"), home_choices=__import__("studyportal.v36", fromlist=["HOME_CHOICES"]).HOME_CHOICES,
+                               parents=[u for u in users if u["role"] == "parent"], now=db.now(), home_choices=__import__("studyportal.v36", fromlist=["HOME_CHOICES"]).HOME_CHOICES,
                                home_default=__import__("studyportal.v36", fromlist=["portal_home_policy"]).portal_home_policy(g.settings), mail_ok=mailer_configured(g.settings))
 
     # ------------------------------------------------------------------ time: zones and time servers

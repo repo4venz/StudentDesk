@@ -3,9 +3,6 @@
 <h1>Admin</h1>{% include "admin_nav.html" %}
 {% if not read_only %}<form method="post" class="inline-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="notify_pref">
   <label class="check inline-check"><input type="checkbox" name="on" value="1" {{ 'checked' if S.notify_account_changes != '0' }}> Tell people by email and text when their account is created or changed (never their password)</label> <button class="btn small ghost">Save</button></form>{% endif %}{% set tab = 'users' %}
-{% if reveal %}<section class="reveal-once" role="status" aria-live="polite"><h2>Temporary password for {{ reveal.name }}</h2>
-  <p>Username <strong>{{ reveal.username }}</strong>, temporary password <code>{{ reveal.password }}</code></p>
-  <p class="small">Shown only this once and never stored: copy it now and give it to them yourself (in person or by phone). At the next sign-in they type it, then choose their own. Leaving or refreshing this page hides it for good.</p></section>{% endif %}
 <section class="sheet" id="mfa-home"><h2>2-step sign-in at home {{ tip('twostep-home', '2-step sign-in at home and away') }}</h2>
   <p class="muted small">Away from home (from the internet), anyone with 2-step sign-in on always needs the code. At home, the code is {{ 'asked for' if home_default == 'ask' else 'skipped' }} by default. Change it for one person in their section below, or for everyone here.</p>
   {% if not read_only %}<form method="post" action="{{ url_for('admin_mfa_home_all') }}" class="inline-form"><input type="hidden" name="csrf" value="{{ csrf }}">
@@ -13,23 +10,24 @@
     <label class="check inline-check"><input type="checkbox" name="everyone" value="1"> Apply to every account (clears individual choices)</label> <button class="btn small">Save</button></form>{% endif %}</section>
 <p>Admins look after settings and accounts but can't see children's work. Parents see only the children linked to them. A parent can also be given admin rights.</p>
 <section class="sheet">
-  <div class="tscroll"><table class="data"><thead><tr><th>Name</th><th>Username</th><th>Role</th><th>2-step</th><th>At home</th><th>Linked</th><th>Last sign-in</th><th>Status</th></tr></thead>
+  <div class="tscroll"><table class="data users"><thead><tr><th>Name</th><th>Username</th><th>Account type</th><th>2-step sign-in</th><th>Code at home</th><th>Linked to</th><th>Last sign-in</th><th>Status</th></tr></thead>
   <tbody>{% for u in users %}<tr>
-    <td><a href="#u{{ u.id }}">{{ u.name }}</a></td><td>{{ u.username }}</td><td>{{ u.role }}{% if u.role == 'parent' and u.admin_rights %} + admin{% endif %}<br><span class="muted small">{{ u.user_type }}{% if u.auto_created %}, {{ u.auto_created }} (temporary){% endif %}</span></td>
-    <td>{{ 'app' if u.totp_enabled else '' }}{{ ' + text' if u.sms_enabled else '' }}{{ 'none' if not u.totp_enabled and not u.sms_enabled }}</td>
-    <td class="small">{{ {'ask': 'asked', 'skip': 'skipped'}.get(u.mfa_home) or ('asked' if home_default == 'ask' else 'skipped') ~ ('' if u.mfa_home else ' (default)') }}</td>
-    <td class="small">{% if u.role == 'parent' %}{{ link_txt.get(u.id) or 'no children' }}{% elif u.role == 'student' %}{{ parent_txt.get(u.id) or 'no parent' }}{% endif %}</td>
-    <td class="nowrap small">{{ fmt_time(u.last_login_at) if u.last_login_at else 'never' }}</td>
-    <td>{% if u.blocked %}<span class="tag tag-wait" title="{{ u.blocked_reason }}">blocked</span>{% elif not u.active %}<span class="tag tag-wait">off</span>{% elif u.pending_activation %}<span class="tag tag-wait">waiting for activation</span>{% elif u.locked_until and u.locked_until > now %}<span class="tag tag-wait">locked</span>{% else %}<span class="tag tag-done">on</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+    <td data-label="Name"><a href="#u{{ u.id }}">{{ u.name }}</a></td><td data-label="Username">{{ u.username }}</td>
+    <td data-label="Account type">{{ role_label(u) }}{% if u.auto_created %}<br><span class="muted small">{{ u.auto_created }} (temporary)</span>{% endif %}</td>
+    <td data-label="2-step sign-in">{{ 'App and text' if u.totp_enabled and u.sms_enabled else ('App' if u.totp_enabled else ('Text' if u.sms_enabled else 'None')) }}</td>
+    <td data-label="Code at home" class="small">{{ {'ask': 'Asked', 'skip': 'Skipped'}.get(u.mfa_home) or ('Asked' if home_default == 'ask' else 'Skipped') ~ ('' if u.mfa_home else ' (default)') }}</td>
+    <td data-label="Linked to" class="small">{% if u.role == 'parent' %}{{ link_txt.get(u.id) or 'No children' }}{% elif u.role == 'student' %}{{ parent_txt.get(u.id) or 'No parent' }}{% else %}<span class="muted">Not needed</span>{% endif %}</td>
+    <td data-label="Last sign-in" class="when small">{{ fmt_time(u.last_login_at) if u.last_login_at else 'Never' }}</td>
+    <td data-label="Status">{% if u.blocked %}<span class="tag tag-wait" title="{{ u.blocked_reason }}">Blocked</span>{% elif not u.active %}<span class="tag tag-wait">Switched off</span>{% elif u.pending_activation %}<span class="tag tag-wait">Waiting for activation</span>{% elif u.locked_until and u.locked_until > now %}<span class="tag tag-wait">Locked</span>{% else %}<span class="tag tag-done">Active</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
 </section>
 {% if not read_only %}{% for u in users %}
 <section class="sheet" id="u{{ u.id }}">
-  <h2>{{ u.name }} <span class="muted small">{{ u.username }}, {{ u.role }}{% if u.description %}: {{ u.description }}{% endif %}</span>{% if not u.email or not u.description %} <span class="tag tag-wait">details missing</span>{% endif %}</h2>
+  <h2>{{ u.name }} <span class="muted small">{{ u.username }}, {{ role_label(u) }}{% if u.description %}: {{ u.description }}{% endif %}</span>{% if not u.email or not u.description %} <span class="tag tag-wait">details missing</span>{% endif %}</h2>
   <form method="post" action="{{ url_for('admin_mfa_home', uid=u.id) }}" class="inline-form"><input type="hidden" name="csrf" value="{{ csrf }}">
     <label>2-step sign-in at home <select name="mfa_home">{% for v, l in home_choices %}<option value="{{ v }}" {{ 'selected' if (u.mfa_home or '') == v }}>{{ l }}{{ (' (' ~ ('ask' if home_default == 'ask' else "don't ask") ~ ')') if not v }}</option>{% endfor %}</select></label> <button class="btn small ghost">Save</button></form>
   {% if u.pending_activation %}<div class="flash flash-ok small">Waiting for {{ u.name }} to activate the account (link and code by email).{% if mail_ok and (me.role == 'god' or not (u.role == 'admin' or u.admin_rights)) %}
     <form method="post" action="{{ url_for('admin_resend_activation', uid=u.id) }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small ghost">Send a new activation email</button></form>{% endif %}</div>{% endif %}
-  {% if (u.role == 'admin' or u.admin_rights) and me.role != 'god' %}<p class="muted">Admin accounts are managed by the super admin in god mode. {% if u.id == me.id %}Change your own details under <a href="{{ url_for('account') }}">My account</a>.{% endif %}</p>{% else %}
+  {% if (u.role == 'admin' or u.admin_rights) and me.role != 'god' %}<p class="muted">Only the super administrator can change accounts with admin rights. {% if u.id == me.id %}Change your own details under <a href="{{ url_for('account') }}">My account</a>.{% endif %}</p>{% else %}
   <div class="two">
     <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="details"><input type="hidden" name="uid" value="{{ u.id }}">
       <label>Name <input name="name" value="{{ u.name }}"></label>
@@ -51,7 +49,10 @@
       <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="reset"><input type="hidden" name="uid" value="{{ u.id }}">
         <label>New password <input type="password" name="password" autocomplete="new-password"></label>
         <label class="check"><input type="checkbox" name="must_change" value="1" checked> Ask them to choose their own at the next sign-in</label>
-        <button class="btn small">Set this password</button> <button class="btn small ghost" name="temp" value="1" formnovalidate>Make a temporary password</button></form>
+        {% set can_link = mail_ok and (u.email or '')|trim %}
+        <div class="buttons"><button class="btn small">Set this password</button> <button class="btn small ghost" name="temp" value="1" formnovalidate {{ '' if can_link else 'disabled' }}>Set a random password</button></div>
+        <p class="muted small">{% if can_link %}Either way, they get an email with a link and a one-time code to choose their own password. The email never contains a password, and nobody can see a random one, including you.{% else %}{{ "The portal's email isn't set up" if not mail_ok else "This account has no email address" }}, so no link can be sent: set a password and share it with them another secure way.{% endif %}</p>
+        {% if u.pw_random %}<p class="muted small">A random password is set: waiting for them to choose their own.</p>{% endif %}</form>
       <form method="post" class="inline-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="username"><input type="hidden" name="uid" value="{{ u.id }}"><label>Username <input name="new_username" value="{{ u.username }}" style="max-width: 12em"></label><button class="btn small ghost">Rename</button></form>
       <form method="post" class="inline-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="type"><input type="hidden" name="uid" value="{{ u.id }}"><label>User type <select name="user_type">{% for t, l in user_types.get(u.role, []) %}<option value="{{ t }}" {{ 'selected' if t == u.user_type }}>{{ l }}</option>{% endfor %}</select></label><button class="btn small ghost">Save type</button></form>
       <p class="actions">{% for act, label in [('toggle', 'Switch off' if u.active else 'Switch on'), ('unlock', 'Unlock'), ('no2fa', 'Turn off 2-step (lost phone)'), ('signout', 'Sign out everywhere')] %}

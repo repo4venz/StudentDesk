@@ -61,9 +61,10 @@ def register(app, h):
             if probs: flash("For the new password, please " + "; ".join(probs) + ".", "error")
             elif f.get("new") != f.get("confirm"): flash("The two new passwords don't match.", "error")
             else:
-                g.con.execute("UPDATE users SET pw_hash = ?, session_version = COALESCE(session_version, 1) + 1, must_change_pw = 0, pw_changed_at = ? WHERE id = ?",
+                g.con.execute("UPDATE users SET pw_hash = ?, session_version = COALESCE(session_version, 1) + 1, must_change_pw = 0, pw_random = 0, pw_changed_at = ? WHERE id = ?",
                               (generate_password_hash(f["new"]), db.now(), user["id"]))
                 g.con.execute("UPDATE sessions SET revoked = 1 WHERE user_id = ?", (user["id"],)); session.pop("pw_setup", None)
+                from .routes_v37 import cancel_links; cancel_links(g.con, user["id"])
                 audit_event("security", "Password set after activation", "", user=user["username"])
                 return render_template("message.html", title="You're all set", text="Your account is active and your password is saved. Sign in with your username and new password.", back=False, link=url_for("login"), link_label="Sign in")
             return render_template("activate.html", stage="password", token=token, min_len=min_len(user["role"]), who=user)
@@ -142,9 +143,10 @@ def register(app, h):
             else:
                 ok, why = V.check_code(g.con, DATA, row, f.get("code", ""))
                 if ok and user["active"] and not user["blocked"]:
-                    g.con.execute("UPDATE users SET pw_hash = ?, session_version = COALESCE(session_version, 1) + 1, must_change_pw = 0, failed_logins = 0, locked_until = NULL, pw_changed_at = ? WHERE id = ?",
+                    g.con.execute("UPDATE users SET pw_hash = ?, session_version = COALESCE(session_version, 1) + 1, must_change_pw = 0, pw_random = 0, failed_logins = 0, locked_until = NULL, pw_changed_at = ? WHERE id = ?",
                                   (generate_password_hash(f["new"]), db.now(), user["id"]))
                     g.con.execute("UPDATE sessions SET revoked = 1 WHERE user_id = ?", (user["id"],)); session.clear()
+                    from .routes_v37 import cancel_links; cancel_links(g.con, user["id"], ("password_set",))     # a link from a password set by an admin or parent can't undo this
                     audit_event("security", "Password reset with an emailed link and code", "other sessions signed out", user=user["username"])
                     mailer.send_in_background(g.settings, user["email"], "Your password was changed", f"Hello {user['name']},\n\nThe password for {user['username']} was just reset with a link and code sent to this address. "
                                               "If this wasn't you, tell the admin straight away.")

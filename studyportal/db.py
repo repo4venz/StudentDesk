@@ -4,7 +4,7 @@ new versions only ADD tables and columns, and a backup is taken before every upg
 import os, sqlite3, datetime
 from . import config, secure, backup, timekeeper
 
-LATEST = 22
+LATEST = 23
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, name TEXT, role TEXT NOT NULL, pw_hash TEXT NOT NULL, created_at TEXT);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
@@ -115,6 +115,10 @@ MIGRATIONS = {
          "CREATE INDEX IF NOT EXISTS ix_ott_user ON one_time_tokens(user_id, purpose, consumed_at)", "CREATE INDEX IF NOT EXISTS ix_ott_hash ON one_time_tokens(token_hash)",
          "CREATE TABLE IF NOT EXISTS error_reviews (entry_id TEXT PRIMARY KEY, code TEXT, status TEXT NOT NULL DEFAULT 'open', reviewed_at TEXT, reviewed_by_user_id INTEGER, reviewed_by TEXT)",
          "CREATE INDEX IF NOT EXISTS ix_err_rev_code ON error_reviews(code)"],
+    # version 23 (portal 37): passwords set for someone else by an admin, a parent or god mode. users.pw_random marks a random password that nobody
+    # knows (the person chooses their own through the emailed link and one-time code); one_time_tokens.issued_by records who set it. The link and
+    # code themselves stay hashed in one_time_tokens, as in version 22, and the forced change uses the existing users.must_change_pw. All additive.
+    23: [("users", "pw_random", "INTEGER DEFAULT 0"), ("one_time_tokens", "issued_by", "INTEGER")],
 }
 DEFAULTS = {"portal_name": "Student Desk", "claude_model": "claude-sonnet-5-5", "claude_auto": "0", "claude_key": "", "claude_key_source": "stored", "claude_daily_cap": "20",
             "show_results": "1", "smtp_host": "smtp.gmail.com", "smtp_port": "587", "smtp_security": "starttls", "smtp_verify": "1", "smtp_user": "", "smtp_password": "",
