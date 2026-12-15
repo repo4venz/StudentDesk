@@ -661,3 +661,4 @@ _more("backups-contents", "Downloading a backup from Admin > Backups always encr
 for _name, _ids in SECTIONS:
     if _name == "Getting started": _ids += ["forgot-password", "account-activation", "email-permissions"]
     if _name == "For admins": _ids += ["twostep-home", "password-security", "generic-email", "error-review", "log-search", "offsite-remove"]
+    if _name == "Getting started": _ids += ["password-set-link"]          # version 37: choosing your own password after someone set one for you

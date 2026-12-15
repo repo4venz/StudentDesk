@@ -106,6 +106,13 @@ def test_header_shows_a_short_account_type_and_never_god_mode_twice(portal, clie
     h = text(clients["viewer"].get("/parent")); assert '<span class="role">Relative</span>' in h
 
 
+# ============================================================================================== help
+def test_the_new_help_article_is_in_a_section_and_can_be_found(portal, clients):
+    from studyportal import help_content as HC
+    assert HC.section_of("password-set-link") == "Getting started" and all(HC.section_of(a["id"]) != "More help" for a in HC.A)
+    assert "Choosing your own password after someone set one for you" in text(clients["student"].get("/help?q=choose+your+own"))
+
+
 # ============================================================================================== exports and stored data are unchanged
 def test_exports_keep_iso_dates_and_their_columns(portal, clients):
     """Pages show UK dates; the Excel files keep the same sheets, headers and date values as before."""
