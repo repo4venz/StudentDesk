@@ -5,6 +5,7 @@ Claude's monthly limit per family, a calendar feed. Admins: Health, restore test
 import datetime, hashlib, json, os, re, secrets, shutil
 from flask import g, request, redirect, url_for, render_template, flash, abort, Response, jsonify
 from . import db, learning, timekeeper, problems, offsite, backup, mailer
+from .fieldrules import whole_number
 
 
 def register(app, h):
@@ -262,7 +263,7 @@ def register(app, h):
     def claude_limit():
         from . import evaluator
         v = (request.form.get("cap") or "").strip(); fam = evaluator.family_of(g.con, g.user["id"], "parent")
-        if not v.isdigit() or int(v) > 100000: flash("Use a whole number of Claude uses a month (0 means no limit).", "error")
+        if not whole_number(v) or int(v) > 100000: flash("Use a whole number of Claude uses a month (0 means no limit).", "error")
         else: setv(f"claude_month_cap_{fam}", str(int(v))); log("Set the family's monthly Claude limit", v); flash("Saved." + (f" Claude can be used {int(v)} times a month by your family." if int(v) else " No monthly limit."), "ok")
         return redirect(url_for("settings_claude"))
 

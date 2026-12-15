@@ -4,6 +4,7 @@ the technical detail of any failure goes to Admin > Error log. Copies can be enc
 so a lost NAS disk or cloud account doesn't expose the family's data."""
 import datetime, subprocess, base64, glob, json, math, os, shutil, threading, time, traceback, urllib.error, urllib.parse, urllib.request, uuid
 from . import db, backup, timekeeper, problems
+from .fieldrules import whole_number
 from .friendly import Problem, why, details
 
 OAUTH = "https://oauth2.googleapis.com"
@@ -164,7 +165,7 @@ def box_client(s):
 def to_box(src, s, keep, name):
     """Uploads the backup into the chosen Box folder (shared with the app's service account) and keeps the newest copies."""
     folder = (s.get("offsite_box_folder_id") or "").strip()
-    if not folder.isdigit(): raise Problem("Box isn't fully set up: it needs the folder ID (the number at the end of the folder's web address).")
+    if not whole_number(folder): raise Problem("Box isn't fully set up: it needs the folder ID (the number at the end of the folder's web address).")
     bx, client = box_client(s)
     with open(src, "rb") as fh:
         client.uploads.upload_file(bx.UploadFileAttributes(name=name, parent=bx.UploadFileAttributesParentField(id=folder)), fh)
@@ -247,8 +248,8 @@ def missing(s, x):
     if x == "box":
         if not g("offsite_box_client_id"): out.append("the Client ID")
         if not g("offsite_box_client_secret"): out.append("the Client Secret")
-        if not (g("offsite_box_enterprise_id").isdigit() or g("offsite_box_user_id").isdigit()): out.append("the Enterprise ID")
-        if not g("offsite_box_folder_id").isdigit(): out.append("the folder ID")
+        if not (whole_number(g("offsite_box_enterprise_id")) or whole_number(g("offsite_box_user_id"))): out.append("the Enterprise ID")
+        if not whole_number(g("offsite_box_folder_id")): out.append("the folder ID")
     elif x == "remote":
         if not g("offsite_remote_host"): out.append("the server name or address")
         if not g("offsite_remote_user"): out.append("the username")

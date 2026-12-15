@@ -3,6 +3,7 @@ import hashlib, traceback
 import os, io, re, json, random, secrets, shutil, functools, datetime, time
 from flask import Flask, g, session, request, redirect, url_for, render_template, abort, flash, send_file, jsonify
 from .passwords import generate_password_hash, check_password_hash
+from .fieldrules import whole_number
 from . import db, content, excel_io, evaluator, mailer, config, backup, netsetup, security, audit, recovery, tracking, timekeeper, sms, otp, clientinfo, journal, versions
 from . import v36 as _v36
 from . import routes_v37 as _v37
@@ -1370,7 +1371,7 @@ def create_app(db_path=None):
         if not k: return None
         v = (g.settings.get(f"timer_{k}") or TIMER_DEFAULTS[k]).strip()
         if v == "marks": return max(5, round((marks or 0) + nq * 0.25))
-        return int(v) if v.isdigit() and int(v) > 0 else None             # 0 or 'none': no time limit
+        return int(v) if whole_number(v) and int(v) > 0 else None             # 0 or 'none': no time limit
 
     def make_generated(subject_id, title, kind, qids, minutes=None):
         if minutes is None and qids:
@@ -1556,7 +1557,7 @@ def create_app(db_path=None):
         args = [d1, d2]
         if g.user["role"] != "god": sql += " AND (a.user_id = " + str(int(g.user["id"])) + in_kids("a.user_id").replace(" AND", " OR") + ")"
         if who in ("student", "parent"): sql += " AND u.role = ?"; args.append(who)
-        elif who.isdigit(): sql += " AND u.id = ?"; args.append(int(who))
+        elif whole_number(who): sql += " AND u.id = ?"; args.append(int(who))
         rows = g.con.execute(sql + " ORDER BY a.id DESC LIMIT 1000", args).fetchall()
         people = [p for p in g.con.execute("SELECT id, name, role FROM users ORDER BY role, name").fetchall() if p["id"] in kid_ids() or p["id"] == g.user["id"]]
         return render_template("parent_activity.html", rows=rows, d1=d1, d2=d2, who=who, people=people)
@@ -1815,7 +1816,7 @@ def create_app(db_path=None):
     @login_required("content")
     def parent_delete_questions(aid):
         x = g.con.execute("SELECT x.*, s.name AS subject FROM assessments x JOIN subjects s ON s.id = x.subject_id WHERE x.id = ?", (aid,)).fetchone() or abort(404)
-        ids = [int(i) for i in request.form.getlist("qid") if i.isdigit()]
+        ids = [int(i) for i in request.form.getlist("qid") if whole_number(i)]
         n = g.con.execute(f"SELECT COUNT(*) FROM questions WHERE assessment_id = ? AND id IN ({','.join('?' * len(ids)) or 'NULL'})", (aid, *ids)).fetchone()[0]
         if not n: flash("Tick the questions you want to delete.", "error"); return redirect(url_for("parent_preview", aid=aid))
         if n == g.con.execute("SELECT COUNT(*) FROM questions WHERE assessment_id = ?", (aid,)).fetchone()[0]:
@@ -1854,8 +1855,8 @@ def create_app(db_path=None):
     def parent_set_time(aid):
         v = request.form.get("minutes", "").strip()
         J("Changed a time limit", journal.values(g.con, "assessments", "time_limit", "id = ?", (aid,)))
-        g.con.execute("UPDATE assessments SET time_limit = ? WHERE id = ?", (int(v) if v.isdigit() and int(v) > 0 else None, aid))
-        flash("Time limit saved." if v.isdigit() and int(v) > 0 else "Time limit removed.", "ok"); return redirect(request.referrer or url_for("parent_content"))
+        g.con.execute("UPDATE assessments SET time_limit = ? WHERE id = ?", (int(v) if whole_number(v) and int(v) > 0 else None, aid))
+        flash("Time limit saved." if whole_number(v) and int(v) > 0 else "Time limit removed.", "ok"); return redirect(request.referrer or url_for("parent_content"))
 
     @app.route("/parent/content/load-banks", methods=["POST"])
     @login_required("content")
@@ -1934,7 +1935,7 @@ def create_app(db_path=None):
                 host_ = f.get("smtp_host", "").strip(); sec_ = f.get("smtp_security") if f.get("smtp_security") in ("ssl", "starttls", "none") else "starttls"; port_ = f.get("smtp_port", "").strip()
                 if not _v36.security_ok(sec_, host_):
                     flash("Nothing was saved: choose SSL/TLS or STARTTLS. Email without encryption is allowed only to a mail relay on this laptop (127.0.0.1).", "error"); return redirect(url_for("parent_settings"))
-                if port_ and not (port_.isdigit() and 0 < int(port_) < 65536):
+                if port_ and not (whole_number(port_) and 0 < int(port_) < 65536):
                     flash("Nothing was saved: the port must be a number from 1 to 65535 (usually 465 for SSL/TLS or 587 for STARTTLS).", "error"); return redirect(url_for("parent_settings"))
                 if f.get("smtp_from", "").strip() and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+|[^@\s]+@localhost", f.get("smtp_from", "").strip()):
                     flash("Nothing was saved: the sender address must be a full email address.", "error"); return redirect(url_for("parent_settings"))
@@ -1960,10 +1961,10 @@ def create_app(db_path=None):
                 if f.get("claude_key"): setv("claude_key", f["claude_key"].strip())
                 if f.get("clear_key"): setv("claude_key", "")
                 setv("claude_model", f.get("claude_model", "claude-sonnet-5-5"))
-                cap = f.get("claude_daily_cap", "20").strip(); setv("claude_daily_cap", cap if cap.isdigit() else "20")
+                cap = f.get("claude_daily_cap", "20").strip(); setv("claude_daily_cap", cap if whole_number(cap) else "20")
                 setv("claude_auto", "1" if f.get("claude_auto") else "0"); setv("show_results", "1" if f.get("show_results") else "0")
                 setv("help_claude", "1" if f.get("help_claude") else "0")
-                if f.get("help_claude_daily", "").isdigit(): setv("help_claude_daily", f["help_claude_daily"])
+                if whole_number(f.get("help_claude_daily", "")): setv("help_claude_daily", f["help_claude_daily"])
                 flash("Claude settings saved.", "ok")
             elif part == "student" and stu:
                 name = f.get("name", "").strip() or stu["name"]; g.con.execute("UPDATE users SET name = ? WHERE id = ?", (name, stu["id"]))
@@ -1996,7 +1997,7 @@ def create_app(db_path=None):
             if part == "local":
                 host = f.get("bind_host", "0.0.0.0").strip(); port = f.get("port", "5000").strip()
                 if host not in ["0.0.0.0", "127.0.0.1"] + netsetup.local_ips(): flash("Choose one of the listed addresses.", "error")
-                elif not port.isdigit() or not (1024 <= int(port) <= 65535): flash("The port must be a number from 1024 to 65535.", "error")
+                elif not whole_number(port) or not (1024 <= int(port) <= 65535): flash("The port must be a number from 1024 to 65535.", "error")
                 else: setv("bind_host", host); setv("port", port); flash("Address and port saved. Press Restart to use them.", "ok")
             elif part == "https":
                 if f.get("make_selfsigned"):
@@ -2239,7 +2240,7 @@ def create_app(db_path=None):
     @login_required("parent")
     def parent_claude_mark():
         """Marks work with Claude straight away (a real-time call) with the key the parent chose; marks are saved and progress updates."""
-        ids = [int(i) for i in request.form.getlist("ids") if i.isdigit()] or ([request.form.get("tid", type=int)] if request.form.get("tid") else [])
+        ids = [int(i) for i in request.form.getlist("ids") if whole_number(i)] or ([request.form.get("tid", type=int)] if request.form.get("tid") else [])
         ref = request.form.get("keyref", "auto"); done, failed = [], []
         def stored(owner, sid):
             r = g.con.execute("SELECT key FROM claude_keys WHERE owner_id = ? AND COALESCE(student_id, 0) = COALESCE(?, 0)", (owner, sid)).fetchone()
@@ -2248,7 +2249,7 @@ def create_app(db_path=None):
             a = kid_attempt(tid)
             if a["status"] == "in_progress": failed.append(f"{a['code']}: not handed in yet"); continue
             if ref == "own": key = stored(g.user["id"], None)
-            elif ref.startswith("child:") and ref[6:].isdigit() and int(ref[6:]) in kid_ids(): key = stored(g.user["id"], int(ref[6:]))
+            elif ref.startswith("child:") and whole_number(ref[6:]) and int(ref[6:]) in kid_ids(): key = stored(g.user["id"], int(ref[6:]))
             elif ref == "shared": key = g.settings.get("claude_key", "") if g.settings.get("claude_shared_fallback") == "1" else ""
             else: key = claude_key_for(a["student_id"])
             if not key: failed.append(f"{a['code']}: there's no Claude key to use (Settings > Claude API key)"); continue
@@ -2657,7 +2658,7 @@ def register_v12(app, h):
             if ia in ("30", "60", "90", "120", "180", "300"): db.set_setting(g.con, "idle_after", ia, app.config["DB_PATH"])
             for k, label, kind in kinds:
                 v = request.form.get(f"timer_{k}", "").strip()
-                v = "marks" if v == "marks" else ("0" if v in ("0", "none") else (str(int(v)) if v.isdigit() and 0 < int(v) <= 300 else None))
+                v = "marks" if v == "marks" else ("0" if v in ("0", "none") else (str(int(v)) if whole_number(v) and 0 < int(v) <= 300 else None))
                 if v is None: flash(f"{label}: use minutes from 1 to 300, 'marks' or 'none'.", "error"); continue
                 old = g.settings.get(f"timer_{k}") or h["TIMER_DEFAULTS"][k]
                 if v != old:
@@ -2834,7 +2835,7 @@ def register_v12(app, h):
         """Box (Server-to-Server, Client Credentials Grant): Client ID, Client Secret (encrypted), Enterprise ID and the folder ID."""
         f = request.form; folder = f.get("folder_id", "").strip(); eid = f.get("enterprise_id", "").strip(); cid = f.get("client_id", "").strip()
         need = [n for n, ok in (("the Client ID", cid), ("the Client Secret", f.get("client_secret", "").strip() or g.settings.get("offsite_box_client_secret")),
-                                ("the Enterprise ID (a number)", eid.isdigit() or f.get("user_id", "").strip().isdigit()), ("the Box folder ID (a number)", folder.isdigit())) if not ok]
+                                ("the Enterprise ID (a number)", whole_number(eid) or whole_number(f.get("user_id", "").strip())), ("the Box folder ID (a number)", whole_number(folder))) if not ok]
         if need:
             from . import offsite as _off
             flash(f"Nothing was saved: Box needs {_off.and_list(need)}. The folder ID is the number at the end of the folder's web address in Box.", "error"); return redirect(url_for("admin_offsite") + "#box")
@@ -2850,7 +2851,7 @@ def register_v12(app, h):
     def admin_offsite_remote():
         """A NAS or server reached by SFTP or FTP: host, port, username, password (stored encrypted) and folder."""
         f = request.form; kind = f.get("kind") if f.get("kind") in ("sftp", "ftp") else "sftp"
-        host = f.get("host", "").strip(); port_txt = f.get("port", "").strip(); port = int(port_txt) if port_txt.isdigit() else (22 if kind == "sftp" else 21) if not port_txt else -1
+        host = f.get("host", "").strip(); port_txt = f.get("port", "").strip(); port = int(port_txt) if whole_number(port_txt) else (22 if kind == "sftp" else 21) if not port_txt else -1
         need = [n for n, ok in (("the server name or address (letters, numbers, dots and dashes only)", re.fullmatch(r"[A-Za-z0-9.\-]+", host or "-") and host),
                                 ("a port from 1 to 65535", 0 < port < 65536), ("the username", f.get("user", "").strip()),
                                 ("the password", f.get("password") or g.settings.get("offsite_remote_password"))) if not ok]

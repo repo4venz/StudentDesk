@@ -3,6 +3,7 @@ due-date reminders on the student's desk."""
 import datetime, re
 from flask import g, request, redirect, url_for, render_template, flash, abort
 from . import db, scheduling, timekeeper
+from .fieldrules import whole_number
 
 
 def register(app, h):
@@ -114,10 +115,10 @@ def register(app, h):
     # ------------------------------------------------------------------ notices clear themselves once what they're about is done
     def resolved(n):
         ref, link = (n["ref"] or "") if "ref" in n.keys() else "", n["link"] or ""
-        if ref.startswith("asg:") and ref[4:].isdigit():
+        if ref.startswith("asg:") and whole_number(ref[4:]):
             a = g.con.execute("SELECT * FROM assignments WHERE id = ?", (int(ref[4:]),)).fetchone()
             return a is None or scheduling.status(g.con, a)["state"] in ("waiting for evaluation", "marked")
-        if ref.startswith("corrfor:") and ref[8:].isdigit():
+        if ref.startswith("corrfor:") and whole_number(ref[8:]):
             return not g.con.execute("SELECT 1 FROM corrections WHERE student_id = ? AND state = 'waiting'", (int(ref[8:]),)).fetchone()
         if ref.startswith("err:"):
             from . import problems

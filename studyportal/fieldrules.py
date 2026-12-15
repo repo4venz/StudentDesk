@@ -35,6 +35,12 @@ TICK_NAMES = {"email"}          # fields that are also tick boxes on some forms 
 SKIP_ENDPOINTS = {"login", "login_code", "login_2fa", "setup", "help_ask", "save_answers", "autosave"}
 
 
+def whole_number(v):
+    """True for a non-empty run of ASCII digits 0-9, so int(v) always works. (str.isdigit() is also true for "²", "³" and other
+    digits that int() refuses, which turned crafted values into errors, SD-004.)"""
+    return isinstance(v, str) and v.isascii() and v.isdigit()
+
+
 def limit(name, typ="text", tag="input"):
     if FREE.match(name or ""): return None
     if name in LIMITS: return LIMITS[name]
