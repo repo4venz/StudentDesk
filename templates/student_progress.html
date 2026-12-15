@@ -15,7 +15,7 @@
 </div>
 <section class="card" id="pending"><h2>What's waiting for me</h2>
   {% if pd.pending %}<div class="chips filterbar2" role="group" aria-label="Show">{% for k, l in [('all', 'All'), ('todo', 'To do'), ('inprog', 'In progress'), ('scheduled', 'Scheduled')] %}<button type="button" class="chip{{ ' on' if k == 'all' }}" data-filter="{{ k }}" data-target="pending-list">{{ l }}</button>{% endfor %}</div>
-  <ul class="rows" id="pending-list">{% for w in pd.pending %}<li data-state="{{ w.state }}"><span><strong>{{ w.title }}</strong> <span class="muted small">{{ w.kind|kindname }}{% if w.due %} &middot; due {{ w.due[:10] }}{% endif %}</span></span>
+  <ul class="rows" id="pending-list">{% for w in pd.pending %}<li data-state="{{ w.state }}"><span><strong>{{ w.title }}</strong> <span class="muted small">{{ w.kind|kindname }}{% if w.due %} &middot; due {{ w.due|ukdate }}{% endif %}</span></span>
     <span>{% if w.state == 'inprog' %}<a class="btn small" href="{{ url_for('take', tid=w.tid) }}">Continue</a>{% elif w.state == 'todo' %}<form method="post" action="{{ url_for('start', aid=w.aid) }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small">Start</button></form>{% else %}<span class="tag tag-wait">Opens {{ (w.opens or '')[:16] }}</span>{% endif %}</span></li>{% endfor %}</ul>
   {% else %}<p class="empty">Nothing waiting. Well done! Pick a subject on <a href="{{ url_for('student_home') }}">My desk</a> to practise.</p>{% endif %}</section>
 <section class="card"><h2>Needs more work</h2>

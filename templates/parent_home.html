@@ -1,4 +1,5 @@
 {% extends "base.html" %}{% from "macros.html" import chart, bar, status, calendar, switcher, tip %}
+{% block bodyclass %}overview{% endblock %}
 {% block content %}
 <h1>Overview{% if stu %}: {{ stu.name }}{% endif %}</h1>
 {% include "attention.html" %}
@@ -25,9 +26,10 @@
 <section class="sheet">
   <h2>Waiting for evaluation</h2>
   <p class="muted">Download the answers, ask Claude to evaluate them, then upload Claude's file.</p>
-  <ul class="rows">{% for a in waiting %}
-    <li><a href="{{ url_for('parent_attempt', tid=a.id) }}"><strong>{{ a.subject }}: {{ a.code }}</strong> {{ a.title }} ({{ a.student }}, attempt {{ a.attempt_no }})</a>
-      <span><span class="muted small">{{ fmt_time(a.submitted_at) }}</span> {{ status(a) }} <a class="btn small ghost" href="{{ url_for('parent_download_one', tid=a.id) }}">Download Excel</a></span></li>
+  <ul class="rows evallist">{% for a in waiting %}
+    <li><span class="ev-title"><a href="{{ url_for('parent_attempt', tid=a.id) }}"><strong>{{ a.subject }}: {{ a.code }}</strong> {{ a.title }}</a>
+        <span class="ev-who muted small">{{ a.student }}, attempt {{ a.attempt_no }}</span></span>
+      <span class="ev-meta"><span class="when muted small">{{ fmt_time(a.submitted_at) }}</span> {{ status(a) }} <a class="btn small ghost" href="{{ url_for('parent_download_one', tid=a.id) }}">Download Excel</a></span></li>
   {% endfor %}</ul>
   <form method="post" action="{{ url_for('parent_download_many') }}" class="inline-form">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="which" value="waiting">
@@ -55,7 +57,7 @@
 </section>
 <section class="sheet two">
   <div><h2>Scheduled work</h2>
-    {% if assign %}<ul class="rows">{% for a in assign[:8] %}<li><span>{{ a.subject }}: {{ a.code }}{% if a.due_date %} <span class="muted small">due {{ a.due_date }}</span>{% endif %}</span><span class="tag {{ 'tag-done' if a.state == 'done' else ('tag-wait' if a.state == 'overdue' else 'tag-open') }}">{{ {'done': 'done', 'overdue': 'overdue', 'due': 'to do', 'scheduled': 'scheduled'}[a.state] }}</span></li>{% endfor %}</ul>
+    {% if assign %}<ul class="rows">{% for a in assign[:8] %}<li><span>{{ a.subject }}: {{ a.code }}{% if a.due_date %} <span class="muted small">due {{ a.due_date|ukdate }}</span>{% endif %}</span><span class="tag {{ 'tag-done' if a.state == 'done' else ('tag-wait' if a.state == 'overdue' else 'tag-open') }}">{{ {'done': 'done', 'overdue': 'overdue', 'due': 'to do', 'scheduled': 'scheduled'}[a.state] }}</span></li>{% endfor %}</ul>
     {% else %}<p class="empty">No work set. Scheduled work on the <a href="{{ url_for('parent_students') }}">My children</a> page.</p>{% endif %}</div>
   <div><h2>This week</h2>{% if goals %}
     <p>{{ goals.count }} finished{% if goals.goal_count %} of {{ goals.goal_count }}{% endif %}; {{ goals.minutes|plural('minute', 'minutes') }}{% if goals.goal_minutes %} of {{ goals.goal_minutes }}{% endif %}.</p>

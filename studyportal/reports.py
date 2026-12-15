@@ -13,9 +13,10 @@ def build(con, s):
         lines.append(f"{st['name']}")
         lines.append(f"  Finished: {len(rows)}" + (f" (goal {g['goal_count']})" if g["goal_count"] else "") + f";  time: {g['minutes']} min" + (f" (goal {g['goal_minutes']})" if g["goal_minutes"] else ""))
         if marked: lines.append(f"  Average mark: {round(sum(100 * r['score'] / r['max_score'] for r in marked) / len(marked))}% over {len(marked)} marked")
-        for r in rows: lines.append(f"    {r['submitted_at'][:10]}  {r['subject']}: {r['code']}" + (f"  {round(100 * r['score'] / r['max_score'])}%" if r in marked else "  (waiting for evaluation)"))
+        from .routes_v37 import uk_date
+        for r in rows: lines.append(f"    {uk_date(r['submitted_at'])}  {r['subject']}: {r['code']}" + (f"  {round(100 * r['score'] / r['max_score'])}%" if r in marked else "  (waiting for evaluation)"))
         over = [a for a in tracking.assignments(con, st["id"]) if a["state"] == "overdue"]
-        if over: lines.append("  Overdue: " + ", ".join(f"{a['subject']} {a['code']} (due {a['due_date']})" for a in over))
+        if over: lines.append("  Overdue: " + ", ".join(f"{a['subject']} {a['code']} (due {uk_date(a['due_date'])})" for a in over))
         waiting = con.execute("SELECT COUNT(*) FROM attempts WHERE student_id = ? AND status = 'submitted'", (st["id"],)).fetchone()[0]
         if waiting: lines.append(f"  Waiting for evaluation: {waiting} (download them from Results)")
         lines.append("")

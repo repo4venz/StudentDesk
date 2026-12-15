@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='ui.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='themes.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='v37.css') }}">
 <meta name="theme-color" content="#F7F8FA">
 <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}"><link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
 </head>
@@ -52,7 +53,7 @@
       <a href="{{ url_for('notifications_page') }}" class="bell {{ 'on' if request.endpoint == 'notifications_page' }}" title="Notifications" aria-label="Notifications{% if unread %}, {{ unread }} unread{% endif %}"><span aria-hidden="true">🔔</span>{% if unread %} <span class="count">{{ unread }}</span>{% endif %}</a>
       <a href="{{ url_for('settings_hub') }}" class="gear {{ 'on' if request.endpoint in ('settings_hub', 'settings_email', 'settings_claude', 'account', 'account_2fa', 'password', 'admin_time') }}" title="Settings"><span aria-hidden="true">⚙</span> Settings</a>
       <a href="{{ url_for('help_page') }}" target="_blank" rel="noopener" title="Help opens in a new tab">Help</a>
-      <span class="whoami" title="Signed in">{{ me.name }} <span class="role">{{ {'god': 'God mode', 'admin': 'Admin', 'parent': 'Parent', 'student': 'Student'}[me.role] }}</span></span>
+      <span class="whoami" title="Signed in as {{ role_label(me) }}">{% if me.role == 'god' %}Super administrator <span class="role">God mode</span>{% else %}{{ me.name }} <span class="role">{{ role_short(me) }}</span>{% endif %}</span>
       <a href="{{ url_for('logout') }}">Sign out</a></div>
     </nav>
     {% endif %}

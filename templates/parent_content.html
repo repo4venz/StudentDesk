@@ -26,7 +26,7 @@
       <li>Copy the prompt below, change the words in {curly brackets}, and send it.</li>
       <li>Upload the Excel file Claude gives back, using the form on this page.</li>
     </ol>
-    <label class="block">Prompt to copy <textarea id="claude-prompt" rows="7" readonly>{{ prompt }}</textarea></label>
+    <label class="block">Prompt to copy <textarea id="claude-prompt" rows="10" readonly spellcheck="false">{{ prompt }}</textarea></label>
     <button type="button" class="btn small ghost" data-copy="claude-prompt">Copy the prompt</button>
   </div>
 </section>
@@ -38,13 +38,11 @@
 <section class="sheet">
   <h2>{{ name }} <span class="muted small">{{ rows|selectattr('active')|list|length }} in use</span></h2>
   <div class="tscroll"><table class="data">
-    <thead><tr><th>Topic</th><th>Work</th><th>Type</th><th class="num">Questions</th><th class="num">Marks</th><th class="num">Timer</th><th class="num">Attempts</th><th></th></tr></thead>
+    <thead><tr><th>Topic</th><th>Work</th><th>Type</th><th class="num">Questions</th><th class="num">Marks</th><th class="num">Timer</th><th class="num">Attempts</th><th><span class="sr-only">Actions</span></th></tr></thead>
     <tbody>{% for r in rows %}<tr class="{{ '' if r.active else 'off' }}">
       <td>{{ r.topic or '' }}</td><td><a href="{{ url_for('parent_preview', aid=r.id) }}">{{ r.code }}</a> <span class="muted small">{{ r.title }}</span></td><td>{{ r.kind|kindname }}</td>
       <td class="num">{{ r.nq }}</td><td class="num">{{ '%g'|format(r.total_marks) }}</td><td class="nowrap">{{ (r.time_limit ~ ' min') if r.time_limit else 'counts up' }}</td><td class="num">{{ r.tries }}</td>
-      <td class="nowrap"><a href="{{ url_for('parent_preview', aid=r.id) }}">Open</a> · <a href="{{ url_for('parent_export_assessment', aid=r.id) }}">Excel</a>
-        <form method="post" action="{{ url_for('parent_toggle', aid=r.id) }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="linkbtn">{{ 'Hide' if r.active else 'Show' }}</button></form>
-        <form method="post" action="{{ url_for('parent_delete_assessment', aid=r.id) }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="linkbtn danger-link" data-confirm="Delete {{ r.code }}{% if r.tries %} and the student's {{ r.tries }} attempt(s) at it{% endif %}? A backup is saved first.">Delete</button></form></td>
+      <td><div class="rowacts"><a href="{{ url_for('parent_preview', aid=r.id) }}">Open</a><span class="sep" aria-hidden="true">·</span><a href="{{ url_for('parent_export_assessment', aid=r.id) }}">Excel</a><span class="sep" aria-hidden="true">·</span><form method="post" action="{{ url_for('parent_toggle', aid=r.id) }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="linkbtn">{{ 'Hide' if r.active else 'Show' }}</button></form><span class="sep" aria-hidden="true">·</span><form method="post" action="{{ url_for('parent_delete_assessment', aid=r.id) }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="linkbtn danger-link" data-confirm="Delete {{ r.code }}{% if r.tries %} and the student's {{ r.tries }} attempt(s) at it{% endif %}? A backup is saved first.">Delete</button></form></div></td>
     </tr>{% endfor %}</tbody>
   </table></div>
   <details class="danger-zone-left"><summary>Delete the whole subject</summary>

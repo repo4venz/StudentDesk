@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block bodyclass %}overview{% endblock %}
 {% block content %}
 <h1>Admin</h1>
 {% set ast = admin_stats() %}
@@ -11,7 +12,7 @@
   <a class="stat {{ '' if ast.db_ok else 'stat-bad' }}" href="{{ url_for('admin_database') }}"><span class="num">{{ 'OK' if ast.db_ok else '!' }}</span><span class="lbl2">Database check</span></a>
 </div>
 <p><a class="btn small ghost" href="{{ url_for('admin_database') }}">Database check</a> <a class="btn small ghost" href="{{ url_for('admin_versions') }}">Versions and rollback</a> <a class="btn small ghost" href="{{ url_for('admin_errors') }}">Error log</a></p>{% set tab = 'home' %}{% include "admin_nav.html" %}
-{% if me.role == 'god' %}<p class="flash flash-error">You are in god mode. Every action is recorded. Parent pages: <a href="{{ url_for('parent_home') }}">Overview</a>, <a href="{{ url_for('parent_results') }}">Results</a>.</p>{% endif %}
+{% if me.role == 'god' %}<p class="flash flash-error">You're signed in as the super administrator (god mode). Every action is recorded. Parent pages: <a href="{{ url_for('parent_home') }}">Overview</a>, <a href="{{ url_for('parent_results') }}">Results</a>.</p>{% endif %}
 <section class="sheet two">
   <div><h2>Accounts</h2>
     <p class="stats-line"><span><strong>{{ counts.get('admin', 0) }}</strong> admin</span><span><strong>{{ counts.get('parent', 0) }}</strong> parents</span><span><strong>{{ counts.get('student', 0) }}</strong> students</span></p>
@@ -20,7 +21,7 @@
     <p><a class="btn small" href="{{ url_for('admin_users') }}">Manage users</a></p></div>
   <div><h2>Status</h2>
     <table class="data small">
-      <tr><td>Portal time</td><td>{{ now.strftime('%a %d %b %Y, %H:%M:%S') }} {{ S.time_tz }}{% if S.ntp_last %}<br><span class="muted">checked {{ S.ntp_last }}, offset {{ S.ntp_offset }} s</span>{% endif %}</td></tr>
+      <tr><td>Portal time</td><td>{{ now.strftime('%a %d %b %Y, %H:%M:%S') }} {{ S.time_tz }}{% if S.ntp_last %}<br><span class="muted">checked {{ S.ntp_last|ukdatetime }}, offset {{ S.ntp_offset }} s</span>{% endif %}</td></tr>
       <tr><td>Sign-ins</td><td>{{ fails }} failed in the last 24 hours; {{ bans }} blocked addresses</td></tr>
       <tr><td>HTTPS</td><td>{% if S.https == '1' %}on{% if cert_left is not none %}, certificate has {{ cert_left|plural('day', 'days') }} left{% endif %}{% else %}off{% endif %}</td></tr>
       <tr><td>Last backup</td><td>{{ backups[0].when if backups else 'none yet' }}</td></tr>
@@ -28,7 +29,7 @@
 </section>
 {% include "attention.html" %}
 {% set bs = backup_status() %}<section class="card"><h2>Backups and disaster recovery</h2>
-  <p>Local backups: {{ bs.count }}{% if bs.last %} (latest {{ bs.last }}){% endif %}. Off-site copies: <strong>{{ 'none switched on' if bs.offsite == 'off' else bs.offsite }}</strong>{% if bs.offsite_last %}, last run {{ bs.offsite_last }}{% endif %}.</p>
+  <p>Local backups: {{ bs.count }}{% if bs.last %} (latest {{ bs.last|ukdatetime }}){% endif %}. Off-site copies: <strong>{{ 'none switched on' if bs.offsite == 'off' else bs.offsite }}</strong>{% if bs.offsite_last %}, last run {{ bs.offsite_last|ukdatetime }}{% endif %}.</p>
   {% if bs.offsite_failed %}<p class="flash flash-error small">The last off-site backup didn't reach {{ bs.offsite_failed|join(', ') }}. Off-site backups shows what to do.</p>{% endif %}
   {% set hs = health_summary() %}{% if hs %}<p class="health-overall lvl-{{ hs }} small">{{ {'green': 'Health: everything looks fine.', 'amber': 'Health: a few things are worth a look.', 'red': 'Health: something needs attention now.'}[hs] }} <a href="{{ url_for('admin_health') }}">Open Health</a></p>{% endif %}
   <p class="buttons"><a class="btn small" href="{{ url_for('admin_offsite') }}">Off-site backups</a> <a class="btn small ghost" href="{{ url_for('parent_backups') }}">Backups and restore</a> <a class="btn small ghost" href="{{ url_for('admin_versions') }}">Versions, upgrades and rollback</a></p>

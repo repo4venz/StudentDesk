@@ -9,7 +9,7 @@
   <div><h2>Time servers</h2>
     {% if rows and tech %}<table class="data small"><thead><tr><th>Server</th><th class="num">Offset</th><th class="num">Round trip</th><th>Level</th></tr></thead>
       <tbody>{% for r in rows %}<tr><td>{{ r.server }}</td>{% if r.ok %}<td class="num">{{ '%+.3f'|format(r.offset) }} s</td><td class="num">{{ (r.delay * 1000)|round|int }} ms</td><td>stratum {{ r.stratum }}</td>{% else %}<td colspan="3" class="muted">no answer: {{ r.error }}</td>{% endif %}</tr>{% endfor %}</tbody></table>
-      <p class="muted small">Last check: {{ S.ntp_last }}</p>{% elif rows %}<p>{{ rows|selectattr('ok')|list|length }} of {{ rows|length }} time servers answered at the last check ({{ S.ntp_last }}).</p>{% else %}<p class="muted">Not checked yet.</p>{% endif %}
+      <p class="muted small">Last check: {{ S.ntp_last|ukdatetime }}</p>{% elif rows %}<p>{{ rows|selectattr('ok')|list|length }} of {{ rows|length }} time servers answered at the last check ({{ S.ntp_last|ukdatetime }}).</p>{% else %}<p class="muted">Not checked yet.</p>{% endif %}
     <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="sync"><button class="btn small">Check the time now</button></form>
   </div>
 </section>

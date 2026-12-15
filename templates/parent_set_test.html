@@ -28,7 +28,7 @@
 <section class="sheet"><h2>Tests set for {{ kid.name }}</h2>
   {% if rows %}<div class="tscroll"><table class="data"><thead><tr><th>Set</th><th>Test</th><th>Opens</th><th>Due</th><th>Status</th></tr></thead><tbody>
   {% for a in rows %}<tr><td class="nowrap">{{ fmt_time(a.created_at) }}</td><td>{{ a.code }} {{ a.title or '' }}{% if a.kind == 'surprise' %} <span class="tag tag-open">surprise</span>{% endif %}</td>
-    <td class="nowrap">{{ fmt_time(a.available_from) if a.available_from else 'now' }}</td><td class="nowrap">{{ a.due_date or '' }}</td>
+    <td class="nowrap">{{ fmt_time(a.available_from) if a.available_from else 'now' }}</td><td class="nowrap">{{ a.due_date|ukdate }}</td>
     <td><span class="tag {{ 'tag-done' if a.state == 'done' else ('tag-wait' if a.state == 'overdue' else 'tag-open') }}">{{ {'done': 'completed', 'overdue': 'overdue', 'due': 'to do', 'scheduled': 'scheduled'}[a.state] }}</span></td></tr>{% endfor %}
   </tbody></table></div>{% else %}<p class="muted">None yet.</p>{% endif %}
   <p class="muted small">Find everything {{ kid.name }} has done or still has to do on <a href="{{ url_for('find_tests', student=kid.id) }}">Find tests</a>.</p>

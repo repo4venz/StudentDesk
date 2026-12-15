@@ -106,7 +106,7 @@
 
 {% macro calendar(cal) %}
 {% if cal %}<div class="cal-wrap"><table class="cal" aria-label="Minutes of work per day, last 12 weeks">
-  {% for d in range(7) %}<tr><th>{{ ['Mon', '', 'Wed', '', 'Fri', '', 'Sun'][d] }}</th>{% for col in cal.cols %}{% set x = col[d] %}<td class="lv{{ x.lvl }}{{ ' fut' if x.future }}" title="{{ x.date }}: {{ x.min }} min"></td>{% endfor %}</tr>{% endfor %}
+  {% for d in range(7) %}<tr><th>{{ ['Mon', '', 'Wed', '', 'Fri', '', 'Sun'][d] }}</th>{% for col in cal.cols %}{% set x = col[d] %}<td class="lv{{ x.lvl }}{{ ' fut' if x.future }}" title="{{ x.date|ukdate }}: {{ x.min }} min"></td>{% endfor %}</tr>{% endfor %}
 </table>
 <p class="muted small">Last 12 weeks: {{ cal.active_days|plural('day', 'days') }} with work, {{ cal.total_min|plural('minute', 'minutes') }} in all. <span class="cal-key"><span class="lv0"></span> none <span class="lv1"></span> under 15 min <span class="lv2"></span> 15 to 40 <span class="lv3"></span> 40+</span></p></div>{% endif %}
 {% endmacro %}
