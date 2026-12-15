@@ -28,4 +28,8 @@ def main():
     open(os.path.join(HERE, "theme-report.md"), "w").write("\n".join(rep)); print("\n".join(rep[-2:]))
     return 0 if not fails else 1
 
-if __name__ == "__main__": sys.exit(main())
+if __name__ == "__main__":
+    guard = R.NoInternet()      # nothing may leave this laptop while it runs (V37-11)
+    try: code = main()
+    finally: guard.restore(); print("Refused while it ran (no internet): " + (", ".join(guard.tried) or "nothing tried to leave this laptop"))
+    sys.exit(code)
