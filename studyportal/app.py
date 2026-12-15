@@ -1802,10 +1802,22 @@ def create_app(db_path=None):
     def parent_blank_template():
         return xlsx_response(excel_io.blank_template(), "Blank_template_for_Claude.xlsx")
 
+    def other_families_work(where, args):
+        """SD-007: the question bank is shared by every family, so a delete that would also remove attempts or answers of children outside this
+        account's family is refused (god mode excepted). `where` filters attempts t (and responses r, joined when it names them)."""
+        if g.user["role"] == "god": return 0
+        mine = sorted(kid_ids()) or [-1]
+        join = " JOIN responses r ON r.attempt_id = t.id" if "r." in where else ""
+        return g.con.execute(f"SELECT COUNT(*) FROM attempts t{join} WHERE ({where}) AND t.student_id NOT IN ({','.join('?' * len(mine))})", (*args, *mine)).fetchone()[0]
+    OTHER_FAMILY = ("Children in another family have work on {what}, so it can't be deleted: their answers and marks would go too. "
+                    "{instead} keeps everyone's work.")
+
     @app.route("/parent/content/<int:aid>/delete", methods=["POST"])
     @login_required("content")
     def parent_delete_assessment(aid):
         x = g.con.execute("SELECT x.*, s.name AS subject, (SELECT COUNT(*) FROM attempts t WHERE t.assessment_id = x.id) AS tries FROM assessments x JOIN subjects s ON s.id = x.subject_id WHERE x.id = ?", (aid,)).fetchone() or abort(404)
+        if other_families_work("t.assessment_id = ?", (aid,)):
+            flash(OTHER_FAMILY.format(what=f"{x['subject']}: {x['code']}", instead="Hiding it (Hide on the Questions page)"), "error"); return redirect(url_for("parent_content"))
         busy = g.con.execute("SELECT u.name FROM attempts t JOIN users u ON u.id = t.student_id WHERE t.assessment_id = ? AND t.status = 'in_progress'", (aid,)).fetchall()
         if busy:
             flash(f"{', '.join(sorted({b['name'] for b in busy}))} is doing this test right now, so it can't be deleted. Wait until it's handed in, or close it on the attempt page first.", "error")
@@ -1825,6 +1837,8 @@ def create_app(db_path=None):
         ids = [int(i) for i in request.form.getlist("qid") if whole_number(i)]
         n = g.con.execute(f"SELECT COUNT(*) FROM questions WHERE assessment_id = ? AND id IN ({','.join('?' * len(ids)) or 'NULL'})", (aid, *ids)).fetchone()[0]
         if not n: flash("Tick the questions you want to delete.", "error"); return redirect(url_for("parent_preview", aid=aid))
+        if other_families_work(f"r.question_id IN ({','.join('?' * len(ids))})", tuple(ids)):
+            flash(OTHER_FAMILY.format(what="these questions", instead="Leaving them in (or hiding the whole test)"), "error"); return redirect(url_for("parent_preview", aid=aid))
         if n == g.con.execute("SELECT COUNT(*) FROM questions WHERE assessment_id = ?", (aid,)).fetchone()[0]:
             flash("That would delete every question. To remove the whole assessment, use Delete on the Questions page.", "error"); return redirect(url_for("parent_preview", aid=aid))
         safety_backup("before-delete")
@@ -1845,6 +1859,8 @@ def create_app(db_path=None):
         subj = g.con.execute("SELECT * FROM subjects WHERE id = ?", (sid,)).fetchone() or abort(404)
         if request.form.get("confirm_name", "").strip().lower() != subj["name"].lower():
             flash(f"To delete {subj['name']}, type its name in the box exactly.", "error"); return redirect(url_for("parent_content"))
+        if other_families_work("t.assessment_id IN (SELECT id FROM assessments WHERE subject_id = ?)", (sid,)):
+            flash(OTHER_FAMILY.format(what=f"{subj['name']} ({subj['year']})", instead="Switching it off on Years"), "error"); return redirect(url_for("parent_content"))
         safety_backup("before-delete")
         if g.con.execute("SELECT 1 FROM attempts t JOIN assessments x ON x.id = t.assessment_id WHERE x.subject_id = ? AND t.status = 'in_progress'", (sid,)).fetchone():
             flash("A child is doing a test in this subject right now, so it can't be deleted. Wait until it's handed in.", "error"); return redirect(url_for("parent_content"))
