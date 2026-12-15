@@ -59,6 +59,8 @@ def main(argv):
         if cmd0 == "stop-server": sys.exit(launcher.stop_server(confirm="--yes" not in argv))
         p0, port, scheme, _ = launcher.settings(); info = launcher.read_pid(); up = launcher.answering(port, scheme)
         print((f"Running at {scheme}://localhost:{port}" + (f" (background, process {info['pid']})" if info and launcher.alive(info.get('pid')) else "")) if up else "Not running.")
+        old = launcher.outdated(info) if up else None
+        if old is not None: print("\n".join(launcher.outdated_lines(old)))        # SD-001: an older program left running after an upgrade
         sys.exit(0 if up else 1)
     if cmd0 in ("snapshot-program", "versions"):
         from studyportal import versions, backup as _b

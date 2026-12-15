@@ -176,9 +176,12 @@ art("admin-install", "Installing and configuring (administrator mode)", "admin",
     "See INSTALL_GUIDE.md for step by step instructions.")
 art("admin-upgrade", "Upgrading to a new version (admins only)", "admin", "upgrade_portal (as administrator) asks for a portal admin's sign-in, backs up, upgrades and checks nothing was lost.",
     "Download the new version's zip, then in PowerShell as administrator run .\\upgrade_portal.ps1 -Zip <path to zip> (or right-click upgrade_portal.bat > Run as administrator and give the path). "
-    "It asks for a portal admin's username and password (auditors, temporary and default admins are refused) before changing anything, stops the portal, saves a backup, replaces the program "
+    "It asks for a portal admin's username and password (auditors, temporary and default admins are refused) before changing anything, then stops the portal however it was started "
+    "(the background task, or start_portal.bat; if the portal is still running after that, nothing is changed and it tells you how to stop it), saves a backup, replaces the program "
     "(the data folder is never touched), installs any new packages, upgrades the data by adding only, checks every table still has all its records (otherwise it puts the backup back), "
-    "restarts the portal and shows the temporary failsafe admin. The program can't be upgraded from the web pages on purpose: whoever can upload program code can take over the laptop.")
+    "restarts the background task (or tells you to start the portal again with start_portal.bat) and shows the temporary failsafe admin. "
+    "If pages fail after an upgrade and Admin > Error log says the program files were replaced while the portal kept running, restart the portal: stop_portal.bat, then start_portal.bat. "
+    "The program can't be upgraded from the web pages on purpose: whoever can upload program code can take over the laptop.")
 
 art("error-log", "The error log", "admin", "Every error anyone saw, and every failure in the background, with a code, the message shown and the technical error.",
     "Admin > Error log lists every error message shown to anyone (students, parents, admins, and people signing in), every page someone wasn't allowed to open, every blocked request, "
@@ -459,7 +462,8 @@ art("progress-parent", "Your child's progress in detail", "parent", "Progress sh
     "every topic, the questions where most marks were lost and every section. Overview shows the essentials at a glance.")
 art("admin-server", "Starting and stopping the portal", "admin", "start_portal runs the portal in the background; stop_portal stops it (after confirming).",
     "Double-click start_portal.bat. The portal starts in the background, as a web server that phones, tablets and laptops at home can reach. A window shows the addresses for 90 seconds and then closes by itself: "
-    "closing it does NOT stop the portal, so nobody can stop it by accident. Starting it again doesn't start a second copy; it just shows the addresses. To stop the portal, double-click stop_portal.bat and type yes. "
+    "closing it does NOT stop the portal, so nobody can stop it by accident. Starting it again doesn't start a second copy; it just shows the addresses, or says when the portal running is still an older version "
+    "than the one installed (then stop it and start it again). To stop the portal, double-click stop_portal.bat and type yes. "
     "If the portal was installed to start at boot for every Windows user (install_autostart), it runs as a Windows task instead: stop that task as administrator. The server's messages go to logs/server.log in the data folder.")
 
 art("settings", "Settings (the gear icon)", "student parent admin", "The gear icon at the top opens one page with every setting you can change.",

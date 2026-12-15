@@ -31,6 +31,21 @@ def answering(port, scheme="http", host="127.0.0.1"):
     except urllib.error.HTTPError: return True
     except Exception: return False
 
+def outdated(info=None):
+    """When the portal started with start_portal.bat is still an older program than the one installed now (its files were replaced while it kept
+    running, SD-001): the version it runs, or "" if its portal.pid comes from a version that didn't record one. None otherwise."""
+    info = read_pid() if info is None else info
+    if not info or not alive(info.get("pid")): return None
+    v = info.get("version") or ""
+    return None if v == config.VERSION else v
+
+def outdated_lines(v):
+    was = f"version {v}" if v else "an older version"
+    return ["=" * 66, f" The portal that's running is still {was} of the program, but version {config.VERSION} is installed.",
+            " Pages that are new or changed in this version won't open until it restarts.",
+            " Double-click stop_portal.bat and type yes, then double-click start_portal.bat.",
+            " (If the portal was started as administrator, run stop_portal.bat as administrator.)", "=" * 66]
+
 def banner_lines(background=True):
     p, port, scheme, host = settings()
     L = ["=" * 66, f" Study portal {config.VERSION} is running" + (" in the background." if background else ". Keep this window open."),
@@ -47,11 +62,12 @@ def show_banner(seconds=90):
         time.sleep(0.5)
     else:
         print(f"The portal didn't start. See {os.path.join(p['data'], 'logs', 'server.log')}"); return 1
-    print("\n".join(banner_lines(True)))
+    old = outdated()
+    print("\n".join(banner_lines(True) if old is None else outdated_lines(old)))
     if seconds > 0:
         print(f"\n This window closes by itself in {seconds} seconds. The portal keeps running.")
         time.sleep(seconds)
-    return 0
+    return 0 if old is None else 2
 
 def background(run_supervisor):
     """Runs the supervisor (run.py's main) without a window: output goes to logs/server.log, and a second start does nothing."""
@@ -62,7 +78,8 @@ def background(run_supervisor):
     os.makedirs(os.path.join(p["data"], "logs"), exist_ok=True)
     log = open(os.path.join(p["data"], "logs", "server.log"), "a", buffering=1, encoding="utf-8")
     log.write(f"\n--- started in the background {datetime.datetime.now():%Y-%m-%d %H:%M:%S} ---\n")
-    json.dump({"pid": os.getpid(), "port": port, "started": datetime.datetime.now().isoformat(timespec="seconds")}, open(pid_file(), "w"))
+    with open(pid_file(), "w") as f:       # the version lets start_portal and server-status spot an old program left running after an upgrade (SD-001)
+        json.dump({"pid": os.getpid(), "port": port, "started": datetime.datetime.now().isoformat(timespec="seconds"), "version": config.VERSION}, f)
     os.environ["STUDYDESK_BACKGROUND"] = "1"
     child = {}
     def stop(*_):

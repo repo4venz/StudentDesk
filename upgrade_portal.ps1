@@ -14,8 +14,14 @@ $Pw = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropService
 $Pw | & $Py manage.py verify-admin --user $User --password-stdin
 if ($LASTEXITCODE -ne 0) { exit 1 }
 # 2. stop the portal, back up, replace the program (the data folder is never touched), install anything new
+# Stop it however it was started: the background task, or start_portal.bat. A portal left running would keep the old program in memory
+# and meet the new pages on disk, so some pages would fail until it restarts (SD-001). If it can't be stopped, nothing is changed.
 $Task = Get-ScheduledTask -TaskName "Study Desk portal" -ErrorAction SilentlyContinue
 if ($Task) { Stop-ScheduledTask -TaskName "Study Desk portal" }
+& $Py manage.py stop-server --yes
+$Running = $true
+for ($i = 0; $i -lt 15; $i++) { & $Py manage.py server-status | Out-Null; if ($LASTEXITCODE -ne 0) { $Running = $false; break }; Start-Sleep -Seconds 2 }
+if ($Running) { Write-Host "The portal is still running, so it can't be upgraded now. Nothing has been changed. Stop it (stop_portal.bat as administrator, or close the window it runs in), then run the upgrade again." -ForegroundColor Red; exit 1 }
 & $Py manage.py backup-now
 & $Py manage.py snapshot-program          # keep this version of the program, so an admin can roll back
 $Zip = (Resolve-Path $Zip).Path

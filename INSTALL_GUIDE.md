@@ -41,11 +41,14 @@ These don't need administrator rights:
 2. Run **upgrade_portal** as administrator with the path of the new zip.
 3. Type a **portal admin's username and password** when asked. Auditors, temporary admins and the unchanged default admin are refused, and nothing is changed until this check passes.
 4. The script then:
-   * stops the portal and saves a backup;
+   * stops the portal however it was started (the background task, or `start_portal.bat`). If the portal is still running after that, the script stops and nothing is changed: stop it with `stop_portal.bat` (as administrator if it was started that way), then run the upgrade again;
+   * saves a backup;
    * replaces the program files (your data folder is never touched);
    * installs any new packages;
    * upgrades the data (only adding, never removing) and checks every table still has all its records, putting the backup back if not;
-   * restarts the portal.
+   * restarts the background task, or tells you to start the portal again with `start_portal.bat`.
+
+   If pages fail after an upgrade and **Admin > Error log** says the program files were replaced while the portal kept running, restart the portal: `stop_portal.bat`, then `start_portal.bat`. `start_portal.bat` also warns you when the portal running is still an older version than the one installed.
 5. When the portal first starts after the upgrade, admins get a notice if anything needs a look. For example, from version 24.0, off-site destinations that were switched on but not fully set up are switched off, and the notice says which.
 6. At the end it shows a **temporary failsafe admin**, which works from home only and expires after 7 days. Keep it private. Once you've signed in normally, every admin sees a banner with a **Delete** button: delete it.
 

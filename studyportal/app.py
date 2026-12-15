@@ -1251,12 +1251,18 @@ def create_app(db_path=None):
     @app.errorhandler(500)
     def server_error(e):
         fn = ""; ecode = "SY-500"
+        disk = config.version_on_disk(); stale = bool(disk) and disk != config.VERSION     # SD-001: the program was replaced under this process
+        restart = (f"The program files were replaced while the portal kept running: it is still running version {config.VERSION}, but version {disk} is installed. "
+                   "Restart the portal: double-click stop_portal.bat (as administrator if it was started that way) and type yes, then double-click start_portal.bat. "
+                   "If it starts at boot for every Windows user, restart the 'Study Desk portal' task as administrator.") if stale else ""
         try:
-            g.con.rollback(); fn = report_error(f"Server error on {request.path}", traceback.format_exc(), told="Something went wrong on the portal's side (the page shown depends on who it was).")
+            g.con.rollback(); fn = report_error(f"Server error on {request.path}", traceback.format_exc() + (f"\n{restart}" if stale else ""), told="Something went wrong on the portal's side (the page shown depends on who it was).")
             from . import problems
             ecode = (problems.get(P["data"], fn) or {}).get("code") or ecode
         except Exception: pass
         who = who_am_i()
+        if stale and who == "admin":
+            return error_page("Something went wrong", f"This page couldn't open because the portal needs a restart. {restart} The details are in Admin > Error log{f' ({fn})' if fn else ''}.", 500, ecode=ecode)
         text = {"admin": f"Something went wrong on the portal's side and what you were doing wasn't finished. Try again. The technical details are in Admin > Error log{f' ({fn})' if fn else ''}.",
                 "parent": "Something went wrong on the portal's side and what you were doing wasn't finished. Please try again. The admin has been told.",
                 "student": "Something went wrong on the portal's side. It isn't your fault. Go back and try again; if it keeps happening, tell a parent."}.get(who, "Something went wrong on the portal's side. Please try again in a moment.")
