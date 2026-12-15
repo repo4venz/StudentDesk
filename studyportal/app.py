@@ -243,7 +243,10 @@ def create_app(db_path=None):
            "user_type": "god", "expires_at": None, "auto_created": None, "exam_strict": 1, "repeat_mistakes": 1, "self_mode": "practice",
            "email": "", "phone": "", "tz": "", "sms_enabled": 0, "pw_hash": "", "last_login_at": "", "last_login_ip": "", "locked_until": None, "recovery_codes": None, "totp_secret": None}
 
-    VIEWER_POST_OK = {"logout", "password", "account", "account_codes", "account_2fa", "help_ask", "notes_seen", "settings_email"}
+    VIEWER_POST_OK = {"logout", "password", "account", "account_codes", "account_2fa", "help_ask", "notes_seen", "settings_email",
+                      "account_display", "account_calendar", "theme_switch",                          # SD-006: the relative's own display and calendar choices
+                      "login", "login_code", "login_2fa", "forgot_password", "activate_resend", "activate", "reset_password", "reset_assigned_password",
+                      "setup", "setup_restore", "recovery_console"}                                   # SD-006: sign-in and password-link pages answer as for anyone
     VIEWER_NO = {"parent_set_test", "parent_surprise", "parent_upload_eval", "parent_timetables", "parent_timetable_edit", "admin_time", "undo_page", "parent_timers", "parent_marking", "parent_corrections", "parent_quick_mark", "parent_assignment_edit"}
     STUDENT_ANYTIME = {"take", "save", "summary", "status", "logout", "password", "account_2fa", "media", "static", "home"}
 

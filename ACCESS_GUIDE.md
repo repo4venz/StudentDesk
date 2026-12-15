@@ -21,7 +21,7 @@ Signed-out visitors can only open the sign-in pages (and, on a brand-new portal,
 |---|---|---|---|---|---|---|
 | Take tests: type, choose options, rough work, draw, flag, hand in, end early | ✔ |  |  |  |  |  |
 | See own results, progress and timetable | ✔ |  |  |  |  |  |
-| Change own password, email, description, 2-step sign-in | ✔ | ✔ | ✔ | ✔ | ✔ |  |
+| Change own password, email, description, display and calendar choices, 2-step sign-in | ✔ | ✔ | ✔ | ✔ | ✔ |  |
 | See children's results, progress, activity and timetable |  | ✔ | ✔ |  |  | ✔ |
 | Evaluate work (spreadsheet, on screen or with Claude); close unfinished work |  | ✔ |  |  |  | ✔ |
 | Set tests and surprise tests; choose timer and practice or exam mode |  | ✔ |  |  |  | ✔ |

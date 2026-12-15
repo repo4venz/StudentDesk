@@ -162,7 +162,7 @@ art("undo", "Undoing a change", "parent", "Made a mistake? Undo puts things back
     "Only you can undo your own changes. Deleting also saves a full backup first.")
 art("user-types", "Types of account", "parent admin", "Each person gets the lowest level of access that's enough for them.",
     "Admins: Administrator (settings, security and parents' and students' accounts) or Auditor (can only look at security, the audit log and the list of users). "
-    "Parents: Parent or guardian (everything for their own linked children) or Relative, view only (sees progress and timetables of the children linked to them, can't change anything). "
+    "Parents: Parent or guardian (everything for their own linked children) or Relative, view only (sees progress and timetables of the children linked to them and can't change anything about them; they can still change their own password, details, display and calendar choices). "
     "Students: their own work only. The type is chosen when the account is made (Admin > Users) and can be changed there; the person is signed out so the change takes effect at once.")
 art("admin-accounts", "Admin accounts, default and temporary admins", "admin", "Several admins share the same rights; only god mode manages admin accounts; temporary admins are created as a safety net.",
     "A portal can have several admins with exactly the same rights. Only the super admin in god mode can create, rename, reset or remove admin accounts or give admin rights "
