@@ -108,10 +108,17 @@ def stop_server(confirm=True):
     if confirm and input("Stop the study portal for everyone at home? Type yes to stop: ").strip().lower() != "yes":
         print("Not stopped."); return 1
     if os.name == "nt": subprocess.run(["taskkill", "/PID", str(info["pid"]), "/T", "/F"], capture_output=True)
-    else: os.kill(info["pid"], signal.SIGTERM)
+    else:
+        try: os.kill(info["pid"], signal.SIGTERM)
+        except PermissionError: pass                      # reported below: the process is still there
     for _ in range(40):
         if not alive(info["pid"]) and not answering(port, scheme): break
         time.sleep(0.5)
+    if alive(info["pid"]):
+        # SD-002: keep portal.pid, so stop_portal.bat can find the portal again, and say why it didn't stop (usually: started as administrator)
+        print("The portal is still running: Windows didn't let this window stop it. If it was started as administrator, right-click stop_portal.bat, "
+              "choose Run as administrator and type yes. Otherwise wait a minute and try again."); return 1
     try: os.remove(pid_file())
     except OSError: pass
-    print("The portal has stopped." if not answering(port, scheme) else "The portal may still be stopping; try again in a minute."); return 0
+    if answering(port, scheme): print("The portal may still be stopping; try again in a minute."); return 1
+    print("The portal has stopped."); return 0
