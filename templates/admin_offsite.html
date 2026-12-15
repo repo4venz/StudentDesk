@@ -1,0 +1,133 @@
+{% extends "base.html" %}{% from "macros.html" import tip %}
+{% macro dest_status(d) %}{% set r = d.result %}
+  <div class="dest-status" id="status-{{ d.key }}">
+    {% if d.last_error %}<div class="persist-alert" role="alert" id="error-{{ d.key }}"><span><strong>{{ d.name }}: the last sign-in or check didn't work.</strong> {{ d.last_error }}<span class="when">Since {{ fmt_time(d.last_error_at) }}. This message stays until a sign-in or connection test works, or you dismiss it. The technical details are in the Error log.</span></span>
+      <form method="post" action="{{ url_for('admin_offsite_dismiss_error', x=d.key) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small ghost" aria-label="Dismiss the {{ d.name }} message">Dismiss</button></form></div>{% endif %}
+    <p>{% if d.ready %}<span class="tag tag-done">Ready</span> <span class="muted small">Switched on and fully set up.</span>{% elif d.complete %}<span class="tag tag-wait">Not set up</span> <span class="muted small">Its details are saved but it's switched off: tick it in <a href="#plan">Destinations and schedule</a>.</span>{% else %}<span class="tag tag-wait">Not set up</span> <span class="small">{{ d.needs_short }}</span>{% endif %}</p>
+    {% if r %}<div class="flash {{ 'flash-ok' if r.ok else 'flash-error' }} closable"><span><strong>Last backup here, {{ fmt_time(r.when) }}:</strong> {{ r.text }}{% if not r.ok and r.report %} <a href="{{ url_for('admin_errors', f=r.report) }}">Technical details</a>{% endif %}</span>
+      <form method="post" action="{{ url_for('admin_offsite_dismiss') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="what" value="{{ d.key }}"><button class="flash-x" aria-label="Close this message" title="Close (it stays in the Error log)">×</button></form></div>
+    {% elif d.on and d.ready %}<p class="empty">No backup has been made here yet. Press <em>Back up off-site now</em> under Destinations and schedule to test it.</p>{% endif %}
+    {% if d.ready %}<form method="post" action="{{ url_for('admin_offsite_test') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="dest" value="{{ d.key }}"><button class="btn small ghost">Test connection</button></form>{% endif %}
+    <details class="remove-dest"><summary>Remove {{ d.name }} and clear its settings</summary>
+      <form method="post" action="{{ url_for('admin_offsite_remove', x=d.key) }}" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <p class="muted small">Switches it off and deletes everything the portal stored for it: IDs, encrypted secrets, sign-ins and tokens, folder, account, passphrase and messages. Copies already made there are left alone; keep their passphrase if they're encrypted.</p>
+        <label class="check"><input type="checkbox" name="confirm" value="1" required> Yes, remove it</label><button class="btn small danger">Remove and clear</button></form></details>
+  </div>{% endmacro %}
+{% block content %}
+<h1>Off-site backups</h1>
+{% include "admin_nav.html" %}
+<nav class="pagetabs" aria-label="Sections"><a href="#plan">Destinations and schedule</a><a href="#box">Box</a><a href="#sftp">SFTP / FTP</a><a href="#smb">NAS (SMB)</a><a href="#gdrive">Google Drive</a><a href="#onedrive">OneDrive</a><a href="#copies">Copies off-site</a><a href="#recover">Recovering</a></nav>
+<section class="card" id="plan"><h2>Destinations and schedule {{ tip('backup-plan', 'Backup destinations and schedule') }}</h2>
+  <p class="muted small">Backups on this laptop are always on. Off-site, set up a destination in its own section first; once it's fully set up it can be switched on here. Unticking a destination that's on and saving switches it off <strong>and removes its settings, secrets and sign-ins</strong>. Every backup goes to all the destinations that are switched on, each encrypted with its own passphrase if you give one.</p>
+  {% if last %}<div class="flash {{ 'flash-ok' if last.ok else 'flash-error' }} small closable"><span>Last off-site run, {{ fmt_time(last.when) }}: {{ last.text }}{% if not last.ok %} <a href="{{ url_for('admin_errors', code='OP-OFFSITE') }}">See it in the Error log</a>{% endif %}</span>
+    <form method="post" action="{{ url_for('admin_offsite_dismiss') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="what" value="status"><button class="flash-x" aria-label="Close this message" title="Close (it stays in the Error log)">×</button></form></div>{% endif %}
+  <form method="post" action="{{ url_for('admin_offsite_plan') }}" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="tscroll"><table class="data"><thead><tr><th>Destination</th><th>Set up?</th><th>On</th><th>Passphrase (optional, at least 12 characters, encrypts this copy)</th></tr></thead><tbody>
+      <tr><td><strong>This laptop</strong></td><td class="small">Always ready</td><td><input type="checkbox" checked disabled aria-label="This laptop: always on"></td><td class="muted small">Copies here aren't encrypted; the laptop's data folder is protected by Windows.</td></tr>
+      {% for d in rows %}
+      <tr><td><strong>{{ d.name }}</strong></td>
+        <td class="small" id="need-{{ d.key }}">{% if d.ready %}Ready{% elif d.complete %}Not set up: switched off. Tick On and save to use it.{% else %}{{ d.needs }} {% if d.section != 'plan' %}<a href="#{{ d.section }}">Set it up</a>{% endif %}{% endif %}{% if d.key == 'folder' %} <span class="muted">This option was removed in version 22: it can be switched off, but not back on. Use the NAS (SMB) instead.</span>{% endif %}</td>
+        <td><input type="checkbox" name="on_{{ d.key }}" value="1" {{ 'checked' if d.on }} {{ 'disabled' if not d.complete }} aria-describedby="need-{{ d.key }}" aria-label="{{ d.name }} on"></td>
+        <td><div class="passpair"><input type="password" name="pass_{{ d.key }}" autocomplete="new-password" minlength="12" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="{{ 'set: type a new one to change it' if d.encrypted else 'none' }}" aria-label="{{ d.name }}: new passphrase">
+          <input type="password" name="pass2_{{ d.key }}" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="type it again" aria-label="{{ d.name }}: type the new passphrase again"></div>
+          {% if d.encrypted %}<label class="check inline-check"><input type="checkbox" name="clear_pass_{{ d.key }}" value="1"> stop encrypting</label>{% endif %}</td></tr>{% endfor %}
+    </tbody></table></div>
+    <label>Folder for backups on this laptop <input name="backup_dir" value="{{ S.backup_dir or '' }}" placeholder="Default: the backups folder inside the data folder ({{ data_dir }}\backups)"></label>
+    <div class="pair"><label>Back up on this laptop every (days) <input name="backup_every_days" inputmode="numeric" value="{{ S.backup_every_days or 1 }}" required></label><label>Delete laptop backups after (days) <input name="backup_keep_days" inputmode="numeric" value="{{ S.backup_keep_days or 90 }}" required></label></div>
+    <div class="pair"><label>Back up off-site every (days) <input name="offsite_every_days" inputmode="numeric" value="{{ S.offsite_every_days or 1 }}" required></label><label>Delete off-site backups after (days) <input name="offsite_keep_days" inputmode="numeric" value="{{ S.offsite_keep_days or 182 }}" required></label></div>
+    <label>Off-site backups start at (time of day) <input type="time" name="offsite_at" value="{{ time_of_day }}" required></label>
+    <p class="muted small">Defaults: daily on the laptop, kept 90 days (about 3 months); daily off-site from 02:00, kept 182 days (about 6 months). Manual backups and the newest three are never deleted automatically. Keep every passphrase safe: without it an encrypted backup can't be restored.</p>
+    <button class="btn">Save settings</button></form>
+  <div class="actions-row"><form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="now"><button class="btn small" {{ 'disabled' if not any_on }}>Back up off-site now</button></form>
+    <span class="muted small">{% if any_on %}Backs up now to every destination that's switched on. Each section below shows its own result.{% else %}Switch on at least one destination that's set up to use this.{% endif %}</span></div></section>
+
+<section class="card" id="box"><h2>Box (Server-to-Server app) {{ tip('offsite-box', 'Off-site backups to Box') }}</h2>
+  <p class="muted small">Backups go into a Box folder through a Box app that uses Server-to-Server authentication (Client Credentials Grant). Share the folder with the app's service account first (see Help: Off-site backups to Box). The Client Secret is stored encrypted.</p>
+  {{ dest_status(dests.box) }}
+  <form method="post" action="{{ url_for('admin_offsite_box') }}" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="pair"><label>Client ID <input name="client_id" value="{{ S.offsite_box_client_id or '' }}" required autocomplete="off"></label>
+      <label>Client Secret <input type="password" name="client_secret" autocomplete="new-password" {{ 'required' if not S.offsite_box_client_secret }} placeholder="{{ 'saved: leave empty to keep it' if S.offsite_box_client_secret else '' }}"></label></div>
+    <div class="pair"><label>Enterprise ID <input name="enterprise_id" value="{{ S.offsite_box_enterprise_id or '' }}" inputmode="numeric" required></label>
+      <label>Box folder ID <input name="folder_id" value="{{ S.offsite_box_folder_id or '' }}" inputmode="numeric" placeholder="e.g. 123456789" required></label></div>
+    <button class="btn small">Save settings</button></form></section>
+
+<section class="card" id="sftp"><h2>NAS or server by SFTP or FTP (username, password, any port) {{ tip('offsite-remote', 'Off-site backups by SFTP or FTP') }}</h2>
+  <p class="muted small">For a NAS or server that offers SFTP (secure, recommended) or FTP. The password is stored encrypted.</p>
+  {{ dest_status(dests.remote) }}
+  <form method="post" action="{{ url_for('admin_offsite_remote') }}" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Type <select name="kind"><option value="sftp" {{ 'selected' if S.offsite_remote_kind != 'ftp' }}>SFTP (over SSH, secure)</option><option value="ftp" {{ 'selected' if S.offsite_remote_kind == 'ftp' }}>FTP</option></select></label>
+    <div class="pair"><label>Server name or address <input name="host" value="{{ S.offsite_remote_host or '' }}" placeholder="nas.local or 192.168.1.20" required></label><label>Port <input name="port" inputmode="numeric" value="{{ S.offsite_remote_port or '' }}" placeholder="22 for SFTP, 21 for FTP"></label></div>
+    <div class="pair"><label>Username <input name="user" value="{{ S.offsite_remote_user or '' }}" required autocomplete="off"></label><label>Password <input type="password" name="password" autocomplete="new-password" {{ 'required' if not S.offsite_remote_password }} placeholder="{{ 'saved: leave empty to keep it' if S.offsite_remote_password else '' }}"></label></div>
+    <label>Folder on the server <input name="folder" value="{{ S.offsite_remote_dir or '/StudyDesk' }}"></label>
+    <label class="check"><input type="checkbox" name="tls" value="1" {{ 'checked' if S.offsite_ftp_tls == '1' }}> FTP only: use FTP over TLS (encrypted), if the server supports it</label>
+    <button class="btn small">Save settings</button></form></section>
+
+<section class="card" id="smb"><h2>Home NAS (SMB username and password) {{ tip('admin-offsite', 'Off-site backups: which destination to choose') }}</h2>
+  <p class="muted small">Copies go to a shared folder on your NAS. The portal signs in to the share with this username and password (stored encrypted) only while copying.</p>
+  {{ dest_status(dests.smb) }}
+  <form method="post" action="{{ url_for('admin_offsite_smb') }}" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>NAS folder <input name="smb_path" value="{{ S.offsite_smb_path or '' }}" placeholder="//nas/share/StudyDesk" required></label>
+    <div class="pair"><label>NAS username <input name="smb_user" value="{{ S.offsite_smb_user or '' }}" required autocomplete="off"></label>
+      <label>NAS password <input type="password" name="smb_password" autocomplete="new-password" {{ 'required' if not S.offsite_smb_password }} placeholder="{{ 'saved: leave empty to keep it' if S.offsite_smb_password else '' }}"></label></div>
+    <button class="btn small">Save settings</button></form></section>
+
+<section class="card" id="gdrive"><h2>Google Drive {{ tip('offsite-gdrive', 'Off-site backups to Google Drive') }}</h2>
+  <p class="muted small">Google Drive uses <strong>user-authorized uploads (OAuth 2.0)</strong>: you sign in to your own Google account and allow the portal to add files to one folder it creates. Your Google password is never given to the portal, and the portal can only see files it created.</p>
+  {{ dest_status(dests.gdrive) }}
+  <h3>1. The Google OAuth client</h3>
+  <p class="muted small">One-time set-up in Google Cloud Console: create a project, switch on the Google Drive API, set up the OAuth consent screen, and create an OAuth client of type <em>TVs and Limited Input devices</em>. Enter its ID and secret here.</p>
+  <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="save">
+    <div class="pair"><label>OAuth client ID <input name="gdrive_client_id" value="{{ S.gdrive_client_id }}" required autocomplete="off"></label>
+      <label>Client secret <input type="password" name="gdrive_client_secret" autocomplete="new-password" {{ 'required' if not S.gdrive_client_secret }} placeholder="{{ 'saved: leave empty to keep it' if S.gdrive_client_secret else '' }}"></label></div>
+    <label>Folder name in Google Drive <input name="gdrive_folder" value="{{ S.gdrive_folder }}"></label>
+    <button class="btn small">Save settings</button></form>
+  <h3>2. Sign in to Google</h3>
+  {% if connected %}<p><span class="tag tag-done">Signed in</span> Backups go to the Drive folder "{{ S.gdrive_folder }}".</p>
+    <form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="disconnect"><button class="btn small ghost" data-confirm="Sign out of Google Drive and switch it off?">Sign out and switch off</button></form>
+  {% elif device %}<ol class="steps"><li>On your phone or another computer, open <strong>{{ device.url }}</strong></li><li>Enter the code <code class="bigcode">{{ device.user }}</code> and allow access for the portal.</li><li>Then press the button below.</li></ol>
+    <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="poll"><button class="btn">I've approved it</button></form>
+  {% else %}{% if not (S.gdrive_client_id and S.gdrive_client_secret) %}<p class="muted small">Save the OAuth client ID and secret above first; then this button works.</p>{% endif %}
+    <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="connect"><button class="btn small" {{ 'disabled' if not (S.gdrive_client_id and S.gdrive_client_secret) }}>Sign in to Google Drive</button></form>{% endif %}
+</section>
+
+<section class="card" id="onedrive"><h2>Microsoft OneDrive {{ tip('offsite-onedrive', 'Off-site backups to OneDrive') }}</h2>
+  <p class="muted small">Backups are uploaded straight to your OneDrive with Microsoft Graph (user-authorized uploads, OAuth 2.0): you sign in once with a code, and your Microsoft password is never given to the portal. Register a free app first (see Help: Off-site backups to OneDrive).</p>
+  {{ dest_status(dests.onedrive) }}
+  <form method="post" action="{{ url_for('admin_offsite_onedrive') }}" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="save">
+    <div class="pair"><label>Application (client) ID <input name="client_id" value="{{ S.offsite_onedrive_client_id or '' }}" required autocomplete="off" placeholder="12345678-abcd-1234-abcd-1234567890ab"></label>
+      <label>Account type <select name="tenant">{% for v, l in [('consumers', 'Personal Microsoft account'), ('organizations', 'Work or school account'), ('common', 'Either')] %}<option value="{{ v }}" {{ 'selected' if (S.offsite_onedrive_tenant or 'consumers') == v }}>{{ l }}</option>{% endfor %}</select></label></div>
+    <label>Folder in OneDrive <input name="folder" value="{{ S.offsite_onedrive_folder or 'StudyDesk backups' }}"></label>
+    <button class="btn small">Save settings</button></form>
+  <div class="actions-row">
+    {% if S.offsite_onedrive_refresh %}<span class="tag tag-done">Signed in</span>
+      <form method="post" action="{{ url_for('admin_offsite_onedrive') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="disconnect"><button class="btn small ghost" data-confirm="Sign out of OneDrive and switch it off?">Sign out and switch off</button></form>
+    {% else %}
+      {% if S.offsite_onedrive_code %}<p>Go to <strong>{{ S.offsite_onedrive_uri }}</strong>, enter the code <strong>{{ S.offsite_onedrive_code }}</strong> and sign in. Then:</p>
+      <form method="post" action="{{ url_for('admin_offsite_onedrive') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="poll"><button class="btn">I've signed in</button></form>{% endif %}
+      <form method="post" action="{{ url_for('admin_offsite_onedrive') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="connect"><button class="btn small {{ 'ghost' if S.offsite_onedrive_code }}" {{ 'disabled' if not S.offsite_onedrive_client_id }}>{{ 'Get a new code' if S.offsite_onedrive_code else 'Sign in to Microsoft' }}</button></form>
+      {% if not S.offsite_onedrive_client_id %}<span class="muted small">Save the Application (client) ID first; then this button works.</span>{% endif %}
+    {% endif %}
+  </div></section>
+
+<section class="card" id="copies"><h2>Copies off-site</h2>
+  <p class="muted small">See the backups kept at a destination, and delete the ones you don't need. Only files the portal made (named StudyDesk-offsite-…) are listed or deleted; nothing else in that folder is touched. Old copies are also deleted automatically after your retention period.</p>
+  {% set readyrows = rows|selectattr('ready')|list %}
+  {% if readyrows %}<form method="get" class="inline" action="{{ url_for('admin_offsite') }}#copies"><label>Destination <select name="copies" required><option value="" {{ 'selected' if not cx }} disabled>Choose a destination</option>{% for d in readyrows %}<option value="{{ d.key }}" {{ 'selected' if cx == d.key }}>{{ d.name }}</option>{% endfor %}</select></label><button class="btn small">Show its copies</button></form>
+  {% else %}<p class="empty">No off-site destination is switched on and set up, so there are no copies to show. Set one up above and switch it on in Destinations and schedule.</p>{% endif %}
+  {% if list_error %}<p class="flash flash-error">{{ list_error }}</p>{% endif %}
+  {% if listing is not none %}
+    {% if listing %}<form method="post" action="{{ url_for('admin_offsite_copies') }}" id="delete-copies"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="dest" value="{{ cx }}"></form>
+    <div class="tscroll"><table class="data"><thead><tr><th><input type="checkbox" data-check-all="pick" aria-label="Tick every copy"></th><th>Made</th><th>File</th><th>Encrypted</th><th class="num">Size</th></tr></thead><tbody>
+      {% for c in listing %}<tr><td><input type="checkbox" name="pick" value="{{ c.name }}" form="delete-copies" aria-label="Tick {{ c.name }}"></td><td class="nowrap" data-sort="{{ c.when }}">{{ grid_time(c.when) }}</td><td class="small">{{ c.name }}</td><td>{{ 'Yes' if c.encrypted else 'No' }}</td><td class="num">{{ ((c.size or 0) / 1024 / 1024)|round(1) ~ ' MB' if c.size else '' }}</td></tr>{% endfor %}
+    </tbody></table></div>
+    <div class="actions-row"><label class="check inline-check"><input type="checkbox" name="confirm" value="1" form="delete-copies"> Yes, delete the ticked copies</label>
+      <button class="btn small danger" form="delete-copies" data-confirm="Delete the ticked copies from this destination? They can't be brought back.">Delete ticked copies</button></div>
+    {% else %}<p class="empty">There are no portal backups at this destination yet.</p>{% endif %}
+  {% endif %}
+</section>
+
+<section class="sheet" id="recover"><h2>Recovering from a disaster</h2><ol class="steps">
+  <li>On a new or repaired laptop, install Python and the portal (see INSTALL_GUIDE.md).</li>
+  <li>Start the portal. On the set-up page choose <strong>Restore from a backup</strong>, pick the newest copy from any off-site destination (Box, your NAS, Google Drive or OneDrive), and type that destination's passphrase if the copy is encrypted (.sdbk).</li>
+  <li>The portal restarts with everyone's accounts, questions, answers, marks and settings as they were at the last backup.</li></ol></section>
+{% endblock %}

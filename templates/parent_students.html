@@ -1,0 +1,45 @@
+{% extends "base.html" %}{% from "macros.html" import tip %}
+{% block content %}
+<h1>My children {{ tip('children', 'Year, goals, test settings and passwords for each child') }}</h1>
+{% if reveal %}<section class="reveal-once" role="status" aria-live="polite"><h2>Temporary password for {{ reveal.name }}</h2>
+  <p>Username <strong>{{ reveal.username }}</strong>, temporary password <code>{{ reveal.password }}</code></p>
+  <p class="small">Shown only this once and never stored: copy it now and give it to them yourself (in person or by phone). At the next sign-in they type it, then choose their own. Leaving or refreshing this page hides it for good.</p></section>{% endif %}
+<p class="lead">Everything about each child's account. To give a child a test, use <a href="{{ url_for('parent_set_test') }}">Tests</a>.</p>
+{% for s in rows %}
+<section class="card child" id="c{{ s.id }}">
+  <div class="card-head">
+    <div><h2>{{ s.name }}</h2><p class="muted small">Username {{ s.username }} &middot; {{ s.year or 'Year not set' }} &middot; {{ s.attempts or 0|plural('test', 'tests') }} done{% if s.last_login_at %} &middot; last signed in {{ fmt_time(s.last_login_at) }}{% endif %}</p></div>
+    <div class="chips">{% if not s.active %}<span class="tag tag-wait">Switched off</span>{% endif %}{% if s.locked %}<span class="tag tag-wait">Locked</span>{% endif %}{% if s.must_change_pw %}<span class="tag tag-open">New password due</span>{% endif %}
+      <a class="btn small ghost" href="{{ url_for('parent_home', student=s.id) }}">Overview</a> <a class="btn small ghost" href="{{ url_for('parent_progress', student=s.id) }}">Progress</a> <a class="btn small ghost" href="{{ url_for('parent_set_test', student=s.id) }}">Set a test</a></div>
+  </div>
+  <div class="panels">
+    <form method="post" class="panel form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="update"><input type="hidden" name="sid" value="{{ s.id }}">
+      <h3>Details and weekly goals</h3>
+      <label>Name <input name="name" value="{{ s.name }}" required maxlength="60"></label>
+      <label>Email <input type="email" name="email" value="{{ s.email or '' }}" required></label>
+      <div class="pair"><label>Tests a week <input type="number" name="goal_count" min="0" max="50" value="{{ S.get('goal_count_%d'|format(s.id)) or '' }}"></label>
+        <label>Minutes a week <input type="number" name="goal_minutes" min="0" max="3000" value="{{ S.get('goal_minutes_%d'|format(s.id)) or '' }}"></label></div>
+      <button class="btn small">Save details</button></form>
+    <form method="post" class="panel form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="year"><input type="hidden" name="sid" value="{{ s.id }}">
+      <h3>School year</h3>
+      <label>Year <select name="year" required><option value="" {{ 'selected' if not s.year }} disabled>Choose a year</option>{% for y in years %}<option {{ 'selected' if y == s.year }}>{{ y }}</option>{% endfor %}</select></label>
+      <label>Or a new year <input name="year_custom" placeholder="e.g. Year 9"></label>
+      <label class="check"><input type="checkbox" name="earlier" value="1" {{ 'checked' if s.show_earlier_years }}> Keep earlier years for revision</label>
+      <button class="btn small">Save year</button></form>
+    <form method="post" class="panel form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="exam_prefs"><input type="hidden" name="sid" value="{{ s.id }}">
+      <h3>Tests {{ s.name }} starts</h3>
+      <label>Mode <select name="self_mode"><option value="practice" {{ 'selected' if s.self_mode != 'exam' }}>Practice (relaxed)</option><option value="exam" {{ 'selected' if s.self_mode == 'exam' }}>Exam (like school)</option></select></label>
+      <label class="check"><input type="checkbox" name="repeat_mistakes" value="1" {{ 'checked' if s.repeat_mistakes }}> Bring back questions {{ s.name }} got wrong</label>
+      <p class="muted small">Tests you set have their own mode and timer, chosen on <a href="{{ url_for('parent_set_test', student=s.id) }}">Tests</a>.</p>
+      <button class="btn small">Save</button></form>
+    <form method="post" class="panel form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="reset"><input type="hidden" name="sid" value="{{ s.id }}">
+      <h3>Password</h3>
+      <label>New password <input type="password" name="password" minlength="{{ min_len }}" autocomplete="new-password" required></label>
+      <label class="check"><input type="checkbox" name="must_change" value="1" checked> Ask {{ s.name }} to choose their own at the next sign-in</label>
+      <div class="buttons"><button class="btn small">Set this password</button> <button class="btn small ghost" name="temp" value="1" formnovalidate>Make a temporary password</button></div>
+      {% if s.locked %}<p class="muted small">Locked after too many wrong passwords.</p>{% endif %}</form>
+    {% if s.locked %}<form method="post" class="panel form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="unlock"><input type="hidden" name="sid" value="{{ s.id }}"><h3>Locked</h3><button class="btn small">Unlock {{ s.name }}</button></form>{% endif %}
+  </div>
+</section>
+{% else %}<section class="card"><p>No children are linked to your account yet. Ask the admin to link them.</p></section>{% endfor %}
+{% endblock %}

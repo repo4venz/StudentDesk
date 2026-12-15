@@ -1,0 +1,40 @@
+{% extends "base.html" %}{% block bodyclass %}auth{% endblock %}
+{% block content %}
+<section class="sheet narrow-ish">
+  <h1>Set up the study portal</h1>
+<section class="sheet choice">
+  <h2>Two ways to start</h2>
+  <div class="two">
+    <div><h3>1. Sign in with the default admin</h3><p>Username <code>admin</code>; the password is in <strong>FIRST_SIGN_IN.md</strong> (in the portal folder). You'll be asked to choose your own password straight away, then you can add parents and children under Admin &gt; Users.</p>
+      <p><a class="btn" href="{{ url_for('login') }}?u=admin">Sign in with the default admin</a></p></div>
+    <div><h3>2. Create your own accounts here</h3><p>Fill in the form below to create the admin, a parent and a child in one go (this replaces the default admin), and load the question banks.</p></div>
+  </div>
+</section>
+  <p>Create the <strong>admin</strong> account, which looks after settings and accounts. You can also create the first parent and student now; they are linked together. More parents and students can be added later under Admin > Users.</p>
+  <form method="post" class="form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Portal name <input name="portal_name" value="{{ f.get('portal_name', 'Student Desk') }}"></label>
+    <label>Time zone <select name="time_tz">{% for z in zones or [] %}<option {{ 'selected' if z == (f.get('time_tz') or 'Europe/London') }}>{{ z }}</option>{% endfor %}</select></label>
+    {% for who, n, req in [('admin', 10, true), ('parent', 10, false), ('student', 8, false)] %}
+    <fieldset><legend>{{ who|title }}{% if not req %} (optional){% endif %}</legend>
+      <div class="grid2">
+        <label>Name <input name="{{ who }}_name" value="{{ f.get(who ~ '_name', '') }}"></label>
+        <label>Username <input name="{{ who }}_username" value="{{ f.get(who ~ '_username', '') }}" autocapitalize="none" {{ 'required' if req }}></label>
+        <label>Password (at least {{ n }} characters) <input type="password" name="{{ who }}_password" autocomplete="new-password" {{ 'required' if req }}></label>
+        <label>Email (notifications and sign-in codes) <input type="email" name="{{ who }}_email" value="{{ f.get(who ~ '_email', '') }}" {{ 'required' if req }}></label>
+        <label>Description <input name="{{ who }}_description" value="{{ f.get(who ~ '_description', '') }}" placeholder="{{ {'admin': 'e.g. Portal administrator', 'parent': 'e.g. Father', 'student': 'e.g. Year 7 student'}[who] }}" {{ 'required' if req }}></label>
+      </div></fieldset>
+    {% endfor %}
+    <label class="check"><input type="checkbox" name="load_banks" value="1" checked> Load the Year 7 Biology and Chemistry question banks</label>
+    <button class="btn">Create the portal</button>
+  </form>
+</section>
+<section class="sheet narrow-ish">
+  <h2>Or restore from a backup</h2>
+  <p>Moving to a new laptop, or recovering after a disaster? Choose a backup made by the portal (a .zip, or an encrypted .sdbk from an off-site destination such as Box, a NAS, Google Drive or OneDrive).</p>
+  <form method="post" action="{{ url_for('setup_restore') }}" enctype="multipart/form-data" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Backup file <input type="file" name="file" accept=".zip,.sdbk" required></label>
+    <label>Passphrase (only for encrypted backups) <input type="password" name="passphrase" autocomplete="off"></label>
+    <button class="btn">Restore</button></form>
+</section>
+{% endblock %}

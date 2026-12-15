@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>My recent changes</h1>
+<p>Anything you changed can be put back. Undo puts things exactly as they were before that change.</p>
+<section class="sheet">{% if rows %}<div class="tscroll"><table class="data"><thead><tr><th>When</th><th>Change</th><th></th></tr></thead><tbody>
+  {% for r in rows %}<tr><td class="nowrap">{{ fmt_time(r.ts) }}</td><td>{{ r.label }}</td><td class="nowrap">{% if r.undone %}<span class="muted small">undone {{ fmt_time(r.undone_at) }}</span>{% else %}
+    <form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ r.id }}"><button class="btn small ghost" data-confirm="Undo: {{ r.label }}?">Undo</button></form>{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div>{% else %}<p class="empty">No changes yet.</p>{% endif %}</section>
+{% endblock %}

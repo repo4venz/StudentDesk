@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Admin</h1>{% set tab = 'network' %}{% include "admin_nav.html" %}
+<p>You are using the portal at <strong>{{ running }}</strong>. Only the parent account can change these settings.</p>
+
+<section class="sheet">
+  <h2>On your home network</h2>
+  <form method="post" class="form">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="part" value="local">
+    <p class="lbl">Listen on</p>
+    <label class="check"><input type="radio" name="bind_host" value="0.0.0.0" {{ 'checked' if S.bind_host == '0.0.0.0' }}> All of this laptop's connections (recommended)</label>
+    {% for ip in ips %}<label class="check"><input type="radio" name="bind_host" value="{{ ip }}" {{ 'checked' if S.bind_host == ip }}> Only {{ ip }}</label>{% endfor %}
+    <label class="check"><input type="radio" name="bind_host" value="127.0.0.1" {{ 'checked' if S.bind_host == '127.0.0.1' }}> This laptop only (other devices can't connect, except through a Cloudflare Tunnel)</label>
+    <label>Port (1024 to 65535) <input name="port" value="{{ S.port }}" inputmode="numeric" style="max-width: 9em"></label>
+    <button class="btn">Save address and port</button>
+  </form>
+  <p class="muted small">Addresses for phones and tablets at home: {% for ip in ips %}<code>{{ 'https' if S.https == '1' else 'http' }}://{{ ip }}:{{ S.port }}</code>{{ ', ' if not loop.last }}{% else %}not found{% endfor %}.
+    If you change the port, run the firewall file once as administrator: <a href="{{ url_for('parent_firewall_bat') }}">download allow_port_{{ S.port }}.bat</a>.
+    To keep the same address every day, give the laptop a fixed address (a "DHCP reservation") in your router.</p>
+</section>
+
+<section class="sheet">
+  <h2>Portal name (FQDN)</h2>
+  <p>Give the portal a name such as <code>study.home.arpa</code> (for home use) or <code>study.yourdomain.co.uk</code>, and use it instead of the IP address. It is used in email links, in HTTPS certificates and to check requests are really meant for this portal.</p>
+  <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="part" value="fqdn">
+    <label>Portal name <input name="portal_fqdn" value="{{ S.portal_fqdn }}" placeholder="study.home.arpa" autocapitalize="none"></label>
+    <button class="btn">Save portal name</button></form>
+  {% if S.portal_fqdn %}
+    <p>{% if resolve is none %}<a href="{{ url_for('parent_network', check='name') }}">Check that {{ S.portal_fqdn }} points to this laptop</a>{% elif resolve[0] %}<span class="tag tag-done">OK</span> {{ S.portal_fqdn }} points to {{ resolve[1] }} (this laptop).{% else %}<span class="tag tag-wait">Not yet</span> {{ S.portal_fqdn }} {{ ('points to ' ~ resolve[1] ~ ', not this laptop.') if resolve[1] else "can't be found yet." }}{% endif %}</p>
+    <details><summary>How to make the name work on your devices</summary><ol class="steps">
+      <li><strong>Best:</strong> in your router's settings, find "Local DNS", "DNS host names" or "Static DNS" and add <code>{{ S.portal_fqdn }}</code> pointing to {{ ips[0] if ips else "this laptop's address" }}. Every device at home then uses the name.</li>
+      <li><strong>Or, on each Windows PC:</strong> add this line to <code>C:\Windows\System32\drivers\etc\hosts</code> (open Notepad as administrator):<pre>{{ ips[0] if ips else '192.168.1.20' }}    {{ S.portal_fqdn }}</pre></li>
+      <li><strong>For your own domain:</strong> add an A record for <code>{{ S.portal_fqdn }}</code> at your DNS provider pointing to the laptop's home address (some routers block this; the router option above always works).</li>
+      <li>Then open <code>{{ 'https' if S.https == '1' else 'http' }}://{{ S.portal_fqdn }}:{{ S.port }}</code>. If HTTPS uses a self-signed certificate, make a new one after setting the name so it includes it.</li></ol></details>
+  {% endif %}
+</section>
+
+<section class="sheet">
+  <h2>HTTPS (optional)</h2>
+  <p>HTTPS encrypts everything between the browser and the portal. It matters most if the portal is used over the internet.</p>
+  <p>Certificate: {% if cert_ok %}<span class="tag tag-done">ready</span>{% else %}<span class="tag tag-wait">none</span>{% endif %} <span class="muted small">{{ cert_info }}</span></p>
+  <form method="post" enctype="multipart/form-data" class="form">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="part" value="https">
+    <label class="check"><input type="checkbox" name="make_selfsigned" value="1"> Make a self-signed certificate (quick; browsers warn the first time, and you choose to continue)</label>
+    <p class="lbl">Or upload a certificate and its private key (PEM files, e.g. from Let's Encrypt using win-acme)</p>
+    <div class="grid2"><label>Certificate (.pem or .crt) <input type="file" name="cert" accept=".pem,.crt,.cer"></label><label>Private key (.pem or .key) <input type="file" name="key" accept=".pem,.key"></label></div>
+    <label class="check"><input type="checkbox" name="https" value="1" {{ 'checked' if S.https == '1' }}> Use HTTPS (addresses then start with https://)</label>
+    <button class="btn">Save HTTPS settings</button>
+  </form>
+  <p class="muted small">With a Cloudflare Tunnel you don't need a certificate here: Cloudflare provides HTTPS for you.</p>
+</section>
+
+<section class="sheet">
+  <h2>Use the portal over the internet (optional)</h2>
+  <form method="post" class="form">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="part" value="internet">
+    <label class="check"><input type="radio" name="internet_mode" value="off" {{ 'checked' if S.internet_mode == 'off' }}> Off: home network only (safest)</label>
+    <label class="check"><input type="radio" name="internet_mode" value="tunnel" {{ 'checked' if S.internet_mode == 'tunnel' }}> Cloudflare Tunnel (recommended for internet use): no router changes, no open ports, HTTPS included</label>
+    <label class="check"><input type="radio" name="internet_mode" value="forward" {{ 'checked' if S.internet_mode == 'forward' }}> Router port forwarding with a DuckDNS address (needs HTTPS above)</label>
+    <div class="grid2">
+      <label>Public address (domain name) <input name="public_host" value="{{ S.public_host }}" placeholder="study.yourdomain.co.uk or name.duckdns.org"></label>
+      <label>Public port (port forwarding only) <input name="public_port" value="{{ S.public_port }}" inputmode="numeric" placeholder="e.g. 8443"></label>
+      <label>DuckDNS domain (port forwarding only) <input name="duckdns_domain" value="{{ S.duckdns_domain }}" placeholder="yourname.duckdns.org"></label>
+      <label>DuckDNS token {% if S.duckdns_token %}(saved; type a new one to change it){% endif %} <input type="password" name="duckdns_token" autocomplete="off"></label>
+    </div>
+    <label class="check"><input type="checkbox" name="trust_proxy" value="1" {{ 'checked' if S.trust_proxy == '1' or S.internet_mode == 'tunnel' }}> The portal sits behind a tunnel or proxy (always on for Cloudflare Tunnel)</label>
+    <button class="btn">Save internet settings</button>
+  </form>
+  {% if S.internet_mode == 'forward' and S.duckdns_domain %}<p class="muted small">DuckDNS: {{ S.duckdns_status or 'not updated yet' }}. The portal updates it every 5 minutes.
+    <form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="part" value="duckdns_now"><button class="linkbtn">Update now</button></form></p>{% endif %}
+  <p class="muted small">{% if pub %}Your home's public IP address is <strong>{{ pub }}</strong>.{% else %}<a href="{{ url_for('parent_network', check='ip') }}">Check this home's public IP address</a>{% endif %}</p>
+
+  <details {{ 'open' if S.internet_mode == 'tunnel' }}><summary>How to set up a Cloudflare Tunnel</summary>
+    <ol class="steps">
+      <li>You need a free Cloudflare account and a domain name that uses Cloudflare for its DNS.</li>
+      <li>Simplest way: in the Cloudflare dashboard, open Zero Trust > Networks > Tunnels, create a tunnel, choose Windows, and run the install command it shows (as administrator) on this laptop.</li>
+      <li>Add a public hostname, e.g. <code>{{ S.public_host or 'study.yourdomain.co.uk' }}</code>, with service <code>http://localhost:{{ S.port }}</code>.</li>
+      <li>Or with the command line: <code>cloudflared tunnel login</code>, then <code>cloudflared tunnel create studydesk</code>, then <code>cloudflared tunnel route dns studydesk {{ S.public_host or 'study.yourdomain.co.uk' }}</code>, and a <code>config.yml</code> in your .cloudflared folder:
+<pre>tunnel: &lt;tunnel ID&gt;
+credentials-file: C:\Users\&lt;you&gt;\.cloudflared\&lt;tunnel ID&gt;.json
+ingress:
+  - hostname: {{ S.public_host or 'study.yourdomain.co.uk' }}
+    service: http://localhost:{{ S.port }}
+  - service: http_status:404</pre>
+        Then run <code>cloudflared tunnel run studydesk</code>. Cloudflare's guide explains running it as a Windows service: developers.cloudflare.com, section Tunnel.</li>
+      <li>Keep this portal on HTTP (HTTPS off above); "Listen on: This laptop only" is the most private choice with a tunnel.</li>
+    </ol>
+  </details>
+  <details {{ 'open' if S.internet_mode == 'forward' }}><summary>How to set up port forwarding with DuckDNS</summary>
+    <ol class="steps">
+      <li>Create a free address at duckdns.org (e.g. <code>yourname.duckdns.org</code>) and copy the token into the boxes above. The portal keeps the address pointing at your home.</li>
+      <li>Turn on HTTPS above. A self-signed certificate works, but browsers warn; a free Let's Encrypt certificate (for example using win-acme) avoids the warning.</li>
+      <li>In your router, forward an outside port (e.g. 8443) to this laptop's address and port {{ S.port }}. Router menus call this "port forwarding" or "virtual server".</li>
+      <li>Open <code>https://{{ S.public_host or 'yourname.duckdns.org' }}{{ ':' ~ S.public_port if S.public_port }}</code> from a phone using mobile data to test.</li>
+    </ol>
+  </details>
+  <div class="note"><p><strong>Before going online:</strong> both accounts need strong passwords (at least 10 characters is required once internet access is on); use HTTPS; keep Windows updated; and switch internet access off when you don't need it.</p></div>
+</section>
+
+<section class="sheet">
+  <h2>Apply the changes</h2>
+  {% if supervised %}<p>Address, port, HTTPS and internet changes take effect after a restart, which takes a few seconds.</p>
+  <form method="post" action="{{ url_for('parent_restart') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn" data-confirm="Restart the portal now? Anyone using it will need to reload the page.">Restart the portal</button></form>
+  {% else %}<p>Close the portal window and start it again with start_portal.bat to use the new settings.</p>{% endif %}
+</section>
+{% endblock %}

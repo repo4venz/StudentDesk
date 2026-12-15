@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% from "_macros.html" import jump_form %}{% from "macros.html" import tip %}
+{% block content %}
+<h1>Evaluate work {{ tip('evaluate', 'Download handed-in work for Claude, then upload the marked file') }}</h1>
+{{ jump_form() }}
+<p class="lead">Marking with Claude takes three steps. Quizzes and multiple-choice questions are marked automatically; this is for everything else.</p>
+<p class="actions"><a class="btn small" href="{{ url_for('parent_quick_mark') }}">Evaluate one answer at a time (good on a phone)</a> <a class="btn small ghost" href="{{ url_for('parent_corrections') }}">Corrections to check</a></p>
+<section class="card step"><h2><span class="stepno">1</span> Download the work</h2>
+  {% if waiting %}<form method="post" action="{{ url_for('parent_download_many') }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="tscroll"><table class="data"><thead><tr><th><input type="checkbox" checked data-checkall="ids" aria-label="Select all"></th><th>Child</th><th>Test</th><th>Test and attempt ID</th><th>Kind</th><th>Handed in</th><th></th></tr></thead><tbody>
+    {% for r in waiting %}<tr><td><input type="checkbox" name="ids" value="{{ r.id }}" checked aria-label="Include {{ r.code }}"></td><td>{{ r.student }}</td><td>{{ r.subject }}: {{ r.code }}{% if r.ended_early %} <span class="tag tag-open">ended early</span>{% endif %}</td><td class="ids">{% set i_ = att_ids(r.id) %}<code>{{ i_.test }}</code><br><code>{{ i_.attempt }}</code></td><td>{{ r.kind|kindname }}</td><td class="nowrap">{{ fmt_time(r.submitted_at) }}</td>
+      <td><a href="{{ url_for('parent_attempt', tid=r.id) }}">Open</a></td></tr>{% endfor %}</tbody></table></div>
+    <button class="btn">Download the ticked work (Excel)</button>
+    {% set kc = claude_key_choices() %}{% if kc %}<span class="or">or mark it straight away:</span> <label class="inline">Claude key <select name="keyref">{% for v, l in kc %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></label>
+    <button class="btn ghost" formaction="{{ url_for('parent_claude_mark') }}">Mark the ticked work with Claude now</button>{% endif %}</form>
+  {% else %}<p class="empty">Nothing is waiting to be marked.</p>{% endif %}</section>
+<section class="card step"><h2><span class="stepno">2</span> Ask Claude to mark it</h2>
+  <p>Upload the Excel file to Claude with this prompt:</p>
+  <pre class="prompt" id="mark-prompt">This Excel file has my child's answers. For every row, fill in 'Marks Awarded' (never more than 'Max Marks', following the 'Mark Scheme'), 'Feedback' (short and kind, written to my child) and 'Model Answer'. Rough work and drawings are mentioned in the answer. Don't change any other column, and don't add or remove rows. Give me back the same Excel file.</pre>
+  <button class="btn small ghost" type="button" data-copy="mark-prompt">Copy the prompt</button></section>
+<section class="card step"><h2><span class="stepno">3</span> Upload the marked file</h2>
+  <form method="post" action="{{ url_for('parent_upload_eval') }}" enctype="multipart/form-data" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Marked Excel file from Claude <input type="file" name="file" accept=".xlsx" required></label>
+    <button class="btn">Upload marks</button></form>
+  <p class="muted small">Your child then sees the marks and feedback, and Progress is updated. Nothing else is changed: the upload is checked and cancelled if anything looks wrong.</p></section>
+{% if done %}<section class="card"><h2>Recently marked</h2><ul class="rows">{% for r in done %}<li><span>{{ r.student }}: {{ r.subject }} {{ r.code }}</span><span>{{ '%g'|format(r.score or 0) }} / {{ '%g'|format(r.max_score or 0) }} &middot; <a href="{{ url_for('parent_attempt', tid=r.id) }}">Open</a></span></li>{% endfor %}</ul>
+  <p class="muted small">To mark again, tick nothing above, open the test and download it from its page.</p></section>{% endif %}
+{% endblock %}

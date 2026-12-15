@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block bodyclass %}auth{% endblock %}
+{% block content %}
+<section class="sheet narrow">
+  <h1>2-step sign-in</h1>
+  {% if 'app' in methods %}<p>Enter the 6-digit code from your authenticator app{% if 'sms' in methods %}, or a code sent by text message{% endif %}. Without your phone, enter one of your recovery codes.</p>
+  {% else %}<p>{% if sms_sent %}We sent a 6-digit code by {{ channel|lower }} ({{ phone }}).{% else %}Press "Send me a code" to get a code by {{ channel|lower }} ({{ phone }}).{% endif %} It expires in 5 minutes.</p>{% endif %}
+  <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Code <input name="code" inputmode="numeric" autocomplete="one-time-code" autofocus required></label>
+    <button class="btn">Sign in</button></form>
+  {% if 'sms' in methods %}<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="send_sms"><button class="btn small ghost">{{ 'Send another code' if sms_sent else 'Send me a code' }}</button></form>{% endif %}
+</section>
+{% endblock %}

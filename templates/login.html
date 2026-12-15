@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% block bodyclass %}auth{% endblock %}
+{% block content %}
+<section class="sheet narrow">
+  <img class="auth-logo" src="{{ url_for('static', filename='logo.png') }}" alt="{{ S.portal_name or 'Student Desk' }}" width="300" height="75">
+  <h1>Sign in</h1>
+  {% if request.args.get('expired') %}<p class="flash flash-error" role="alert">Your session has expired, so you've been signed out. Please sign in again.</p>{% endif %}
+  <form method="post" class="form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Username <input name="username" autocomplete="username" autocapitalize="none" required autofocus value="{{ request.args.get('u', '') }}"></label>
+    <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
+    <button class="btn">Sign in</button>
+  </form>
+  {% if setup_open %}<p><a href="{{ url_for('setup') }}">New portal? Set it up here</a> (or sign in with the default admin from FIRST_SIGN_IN.md).</p>{% endif %}
+  <p class="auth-links"><a href="{{ url_for('forgot_password') }}">Forgot your password? Reset it by email</a>{% if S.email_login == '1' %}<br><a href="{{ url_for('login_code') }}">Forgot your password? Email me a sign-in code</a>{% endif %}<br>
+    <a href="{{ url_for('activate_resend') }}">New account? Get a new activation email</a></p>
+  <p class="muted small">Students: a parent can also set a new password for you on My children.</p>
+</section>
+{% endblock %}

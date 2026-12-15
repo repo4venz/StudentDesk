@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Versions</h1>
+<section class="sheet"><h2>Program versions</h2>
+  <p>Each upgrade saves the program it replaces, with a data backup from that moment. To go back, run <strong>rollback_portal</strong> as administrator on the laptop (see INSTALL_GUIDE.md); it needs a portal admin's sign-in.</p>
+  {% if snaps %}<table class="data small"><tr><th>Saved version</th><th>Program version</th><th>Saved</th><th>Data backup</th></tr>{% for v in snaps %}<tr><td><code>{{ v.name }}</code></td><td>{{ v.version }}</td><td>{{ v.saved }}</td><td>{{ v.data_backup or 'none' }}</td></tr>{% endfor %}</table>
+  {% else %}<p class="empty">No saved versions yet: the first is saved at the next upgrade.</p>{% endif %}</section>
+<section class="sheet"><h2>Question versions</h2>
+  <p>Uploading a test with an existing code makes a new version and keeps the old one with all its results. If a new version has mistakes, switch back here: nothing is deleted, results don't change, and you can switch again.</p>
+  {% for (year, subject, base), vs in fam.items() %}<h3 class="h3">{{ year }} {{ subject }}: {{ base }}</h3>
+  <table class="data small">{% for v in vs %}<tr><td>{{ (v.created_at or '')[:16] }}</td><td><code>{{ v.uid }}</code></td><td>{{ v.nq|plural('question', 'questions') }}, {{ '%g'|format(v.total_marks or 0)|plural('mark', 'marks') }}</td><td>{{ v.na|plural('attempt', 'attempts') }}</td>
+    <td>{% if v.active %}<span class="tag tag-done">in use</span>{% elif not read_only %}<form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="aid" value="{{ v.id }}"><button class="btn small ghost" data-confirm="Use this version of {{ base }} again?">Use this version</button></form>{% else %}<span class="muted">earlier</span>{% endif %}</td></tr>{% endfor %}</table>
+  {% else %}<p class="empty">No test has more than one version yet.</p>{% endfor %}</section>
+{% endblock %}

@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Admin</h1>{% set tab = 'firewall' %}{% include "admin_nav.html" %}
+<p>You're connected from <strong>{{ my_ip }}</strong>. The laptop itself (localhost) is always allowed, so you can never be locked out completely.</p>
+<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="settings">
+<section class="sheet">
+  <h2>Portal firewall</h2>
+  <label class="check"><input type="checkbox" name="fw_enabled" value="1" {{ 'checked' if S.fw_enabled == '1' }}> Firewall on</label>
+  <p class="lbl">Who may connect</p>
+  <label class="check"><input type="radio" name="fw_mode" value="open" {{ 'checked' if S.fw_mode == 'open' }}> Anyone, except blocked addresses (needed for internet use)</label>
+  <label class="check"><input type="radio" name="fw_mode" value="home" {{ 'checked' if S.fw_mode == 'home' }}> Home network only (private addresses such as 192.168.x.x)</label>
+  <label class="check"><input type="radio" name="fw_mode" value="allowlist" {{ 'checked' if S.fw_mode == 'allowlist' }}> Only addresses on the allow list below</label>
+  <div class="grid2">
+    <label>Block an address after this many failed sign-ins in 15 minutes <input name="fw_login_max_fail" value="{{ S.fw_login_max_fail }}" inputmode="numeric"></label>
+    <label>Block for this many minutes <input name="fw_ban_minutes" value="{{ S.fw_ban_minutes }}" inputmode="numeric"></label>
+    <label>Most requests per minute from one device <input name="fw_rate_per_min" value="{{ S.fw_rate_per_min }}" inputmode="numeric"></label>
+    <label>Other names this portal may be reached by (comma-separated) <input name="allowed_hosts_extra" value="{{ S.allowed_hosts_extra }}"></label>
+  </div>
+  <label class="check"><input type="checkbox" name="fw_traps" value="1" {{ 'checked' if S.fw_traps == '1' }}> Block devices that probe for weaknesses (requests for /wp-admin, /.env, .php files and similar)</label>
+  <label class="check"><input type="checkbox" name="fw_host_check" value="1" {{ 'checked' if S.fw_host_check == '1' }}> Only answer to this portal's own names and addresses (stops DNS-rebinding tricks)</label>
+  <label class="check"><input type="checkbox" name="fw_block_until_admin" value="1" {{ 'checked' if S.fw_block_until_admin == '1' }}> Fail-safe: blocks stay until an admin removes them (parents and admins are emailed)</label>
+  <div class="grid2"><label>Block an account after this many attempts to open pages it isn't allowed to (10 minutes) <input name="susp_forbidden_max" value="{{ S.susp_forbidden_max }}" inputmode="numeric"></label>
+    <label>Block an account after this many wrong 2-step codes (15 minutes) <input name="susp_2fa_max" value="{{ S.susp_2fa_max }}" inputmode="numeric"></label></div>
+</section>
+<section class="sheet">
+  <h2>Who may use what, and when</h2>
+  <label class="check"><input type="checkbox" name="fw_parent_home_only" value="1" {{ 'checked' if S.fw_parent_home_only == '1' }}> Parent pages only from the home network</label>
+  <label class="check"><input type="checkbox" name="student_internet" value="1" {{ 'checked' if S.student_internet == '1' }}> Students may use the portal from outside the home</label>
+  <div class="grid2"><label>Students may use the portal from <input type="time" name="student_from" value="{{ S.student_from }}"></label><label>until <input type="time" name="student_to" value="{{ S.student_to }}"></label></div>
+  <p class="lbl">On these days</p>
+  <p class="days">{% for d, n in [('0', 'Mon'), ('1', 'Tue'), ('2', 'Wed'), ('3', 'Thu'), ('4', 'Fri'), ('5', 'Sat'), ('6', 'Sun')] %}<label class="check inline-check"><input type="checkbox" name="day{{ d }}" value="1" {{ 'checked' if d in S.student_days }}> {{ n }}</label>{% endfor %}</p>
+  <p class="muted small">Outside study hours, work that has already been started can still be handed in.</p>
+  <button class="btn">Save firewall settings</button>
+</section>
+</form>
+<section class="sheet two">
+  <div><h2>Allow list</h2>
+    {% if allow %}<table class="data small">{% for r in allow %}<tr><td><code>{{ r.cidr }}</code></td><td class="muted">{{ r.note }}</td><td><form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="remove"><input type="hidden" name="id" value="{{ r.id }}"><button class="linkbtn">Remove</button></form></td></tr>{% endfor %}</table>{% else %}<p class="muted">Empty.</p>{% endif %}</div>
+  <div><h2>Blocked</h2>
+    {% if block %}<table class="data small">{% for r in block %}<tr><td><code>{{ r.cidr }}</code></td><td class="muted">{{ r.note }}{% if r.expires_at %}, until {{ r.expires_at[5:16] }}{% elif r.until_admin %}, until an admin unblocks it{% endif %}</td><td><form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="remove"><input type="hidden" name="id" value="{{ r.id }}"><button class="linkbtn">Unblock</button></form></td></tr>{% endfor %}</table>
+    <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="unban_all"><button class="btn small ghost">Remove all automatic blocks</button></form>{% else %}<p class="empty">Nothing blocked.</p>{% endif %}</div>
+  <form method="post" class="inline-form full"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="add">
+    <label>Address or network <input name="cidr" placeholder="203.0.113.7 or 192.168.1.0/24"></label><label>Note <input name="note" maxlength="80"></label>
+    <label>List <select name="action"><option value="block">Block</option><option value="allow">Allow</option></select></label><button class="btn small">Add</button></form>
+</section>
+<section class="sheet">
+  <h2>Windows Firewall on the laptop</h2>
+  <p>{{ status }}</p>
+  <p>The portal's own firewall checks every request. Windows Firewall adds a second layer by only opening the portal's port. For your settings, the rule is:</p>
+  <pre>{% for r in win_rules %}{{ r }}
+{% endfor %}</pre>
+  <p><a class="btn small ghost" href="{{ url_for('parent_firewall_windows') }}">Download the rule as a .bat file</a> <span class="muted small">Then right-click it > Run as administrator.</span></p>
+</section>
+<section class="sheet">
+  <h2>Blocked today</h2>
+  {% if recent %}<div class="tscroll"><table class="data small"><thead><tr><th>Time</th><th>What</th><th>Details</th><th>Address</th><th>Page</th></tr></thead>
+    <tbody>{% for e in recent %}<tr><td class="nowrap">{{ e.ts[11:16] }}</td><td>{{ e.action }}</td><td>{{ e.detail }}</td><td>{{ e.ip }}</td><td class="muted small">{{ e.path }}</td></tr>{% endfor %}</tbody></table></div>
+  {% else %}<p class="empty">Nothing blocked today.</p>{% endif %}
+</section>
+{% endblock %}

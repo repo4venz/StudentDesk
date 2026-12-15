@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block content %}
+<meta http-equiv="refresh" content="8; url={{ new_url }}">
+<section class="sheet narrow"><h1>Restarting</h1>
+  <p>The portal is restarting with the new settings. This page moves on by itself in a few seconds.</p>
+  <p>If it doesn't, open <a href="{{ new_url }}">{{ new_url }}</a>.</p></section>
+{% endblock %}

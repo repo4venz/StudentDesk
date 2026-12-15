@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="sheet narrow-ish">
+  <h1>Download a backup</h1>
+  <p><strong>{{ name }}</strong></p>
+  <p>A backup holds everyone's accounts, answers and settings, including the protected password data and the keys that guard it. So a download is always encrypted with a passphrase you choose. Keep the passphrase safe: without it the file can't be restored.</p>
+  <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Passphrase (at least 12 characters) <input type="password" name="passphrase" minlength="12" autocomplete="new-password" required data-lpignore="true"></label>
+    <label>Passphrase again <input type="password" name="passphrase2" autocomplete="new-password" required data-lpignore="true"></label>
+    <button class="btn">Download encrypted (.sdbk)</button></form>
+  <p class="muted small">To restore it: Admin > Backups > Restore, choose the .sdbk file and type the passphrase (on a new laptop, the set-up page offers the same).</p>
+  <p><a href="{{ url_for('parent_backups') }}">Back to Backups</a></p>
+</section>
+{% endblock %}

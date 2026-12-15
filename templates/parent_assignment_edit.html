@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="crumbs"><a href="{{ url_for('parent_assignments') }}">Scheduled work</a></p>
+<h1>Reschedule or cancel: {{ r.subject }} {{ r.code }}</h1>
+<p class="lead">For {{ r.child }}. {% if st.editable %}Not started yet, so you can change when it opens or is due, its conditions or your note, or cancel it. The questions stay the same.{% else %}{{ r.child }} has started it, so it can't be changed.{% endif %}</p>
+{% if st.editable %}
+<form method="post" class="sheet form settings-form"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="pair"><label>Opens on (optional) <input type="date" name="open_date" value="{{ (r.available_from or '')[:10] }}" min="{{ today_iso() }}"><span class="hint">Leave empty to make it available straight away.</span></label>
+    <label>at <input type="time" name="open_time" value="{{ (r.available_from or '')[11:16] }}"></label></div>
+  <div class="pair"><label>Due by (optional) <input type="date" name="due" value="{{ (r.due_date or '')[:10] }}" min="{{ today_iso() }}"><span class="hint">Your child gets reminders two days before, and it shows as overdue after.</span></label>
+    <label>How it's done <select name="mode"><option value="practice" {{ 'selected' if r.mode != 'exam' }}>Practice (answers save as they go)</option><option value="exam" {{ 'selected' if r.mode == 'exam' }}>Exam conditions</option></select></label></div>
+  <label>Note for your child (optional) <input name="note" maxlength="120" value="{{ r.note or '' }}"></label>
+  <div class="form-actions"><button class="btn">Save changes</button></div></form>
+<form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="cancel"><button class="btn small danger" data-confirm="Cancel this for {{ r.child }}? It disappears from their desk.">Cancel this work</button></form>
+{% endif %}
+{% endblock %}

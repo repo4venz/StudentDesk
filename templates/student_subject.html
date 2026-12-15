@@ -1,0 +1,32 @@
+{% extends "base.html" %}{% from "macros.html" import bar, maketest, tip %}
+{% block content %}
+<p class="crumbs"><a href="{{ url_for('student_home') }}">My desk</a> / {{ subj.name }}</p>
+<h1>{{ subj.name }} <span class="muted small">{{ subj.year }}</span></h1>
+<section class="sheet"><h2>Test yourself on everything {{ tip('maketest', 'Make your own quiz or test; the portal sets the timer') }}</h2>{{ maketest(subj.id) }}</section>
+<p class="filters">Show:
+  <a class="{{ 'on' if not kind }}" href="{{ url_for('student_subject', sid=subj.id) }}">Everything</a>
+  {% for k in kinds %}<a class="{{ 'on' if kind == k }}" href="{{ url_for('student_subject', sid=subj.id, kind=k) }}">{{ k }}</a>{% endfor %}
+</p>
+{% for topic, rows in topics.items() %}{% set shown = rows|selectattr('kind', 'equalto', kind)|list if kind else rows %}
+{% if shown %}
+<section class="sheet">
+  <h2>{{ topic }}</h2>
+  {% if counts.get(topic) and counts[topic].tid %}{{ maketest(subj.id, counts[topic].tid, counts[topic]) }}{% endif %}
+  <ul class="tasks">
+  {% for x in shown %}
+    <li class="task">
+      <div class="task-main"><span class="kind kind-{{ x.kind|lower|replace(' ', '-') }}">{{ x.kind|kindname }}</span>
+        <strong>{{ x.code }}</strong> {{ x.title }}
+        <span class="muted small">{{ x.nq|plural('question', 'questions') }}, {{ '%g'|format(x.total_marks)|plural('mark', 'marks') }}{% if x.time_limit %}, {{ x.time_limit|plural('minute', 'minutes') }}{% endif %}</span></div>
+      <div class="task-side">
+        {% if x.best is not none and S.show_results == '1' %}<span class="best">Best {{ x.best|round|int }}%</span>{% elif x.tries %}<span class="muted small">Tried {{ x.tries }}×</span>{% endif %}
+        {% if x.open_id %}<a class="btn small" href="{{ url_for('take', tid=x.open_id) }}">Continue</a>
+        {% else %}<form method="post" action="{{ url_for('start', aid=x.id) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small {{ 'ghost' if x.tries }}">{{ 'Try again' if x.tries else 'Start' }}</button></form>{% endif %}
+      </div>
+    </li>
+  {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,62 @@
+{% extends "base.html" %}{% from "_macros.html" import pagination %}
+{% block content %}
+<h1>Error log</h1>
+{% include "admin_nav.html" %}
+<p>Every error anyone saw on the portal (students, parents, admins, and people who weren't signed in), and every failure in jobs that run by themselves, such as off-site backups. Each entry has the message the person was shown, an error code they can quote, and the technical error.</p>
+<div class="logstatus {{ 'ok' if log_status.ok else 'bad' }}"><span>{% if log_status.ok %}<strong>Recording: working.</strong> Written to <code>{{ log_status.folder }}</code>{% if log_status.newest %}; newest entry {{ grid_time(log_status.newest) }}{% else %}; no entries yet{% endif %}. Version {{ portal_version }}.
+  {% else %}<strong>The error log can't be written.</strong> {{ log_status.why }} (folder <code>{{ log_status.folder }}</code>). Check the folder exists and the portal's Windows account may write to it.{% endif %}</span>
+  {% if 'admin' in caps %}<form method="post" action="{{ url_for('admin_errors_test') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small ghost">Add a test entry</button></form>{% endif %}</div>
+<p class="muted small">Kept for {{ keep|plural('day', 'days') }}, then deleted automatically{% if 'admin' in caps %} (change this on <a href="{{ url_for('parent_security') }}#retention">Security</a>){% endif %}. Backups include the error log. Click a column heading to sort, drag its edge to resize.</p>
+<div class="batchbar" id="review"><a class="btn small {{ '' if f.get('scope') == 'queue' else 'ghost' }}" href="{{ url_for('admin_errors', scope='queue') }}">Review queue: {{ queue_n|plural('open problem', 'open problems') }} this week</a>
+  {% if 'admin' in caps and batch_n %}<form method="post" action="{{ url_for('admin_errors_resolve_all') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">{% for k, v in f.items() if k not in ('page', 'f', 'csrf') %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+    <button class="btn small">Resolve all {{ batch_n }} {{ 'matching these filters' if filtered and f.get('scope') != 'queue' else 'in the review queue' }}…</button></form>{% endif %}
+  <span class="muted small">The review queue is failed operations and system errors from the last 7 days that nobody has resolved yet. Resolve one with <em>Mark resolved</em>, or all of them at once (you'll see the exact number first).</span></div>
+{% if entry %}<section class="sheet" id="entry"><h2>{{ entry.title }}</h2>
+  <dl class="facts">
+    <dt>When</dt><dd>{{ grid_time(entry.ts, entry.utc) }}{% if entry.utc %} <span class="muted small">(UTC {{ entry.utc }})</span>{% endif %}</dd>
+    <dt>Error code</dt><dd><code>{{ entry.code }}</code></dd>
+    <dt>Type</dt><dd>{{ kinds.get(entry.kind, ('', entry.kind))[1] }}</dd>
+    <dt>Account</dt><dd>{{ entry.user or '-' }}{% if entry.role %} <span class="muted">({{ entry.role }})</span>{% endif %}</dd>
+    <dt>Where</dt><dd>{{ entry.method }} {{ entry.path or entry.area }}{% if entry.status %} <span class="muted">(answer {{ entry.status }})</span>{% endif %}</dd>
+    <dt>IP address</dt><dd>{{ entry.ip or '-' }}</dd>
+    <dt>Shown to the person</dt><dd>{{ entry.shown or '-' }}</dd>
+    {% for k, v in (entry.extra or {}).items() %}<dt>{{ k|capitalize }}</dt><dd>{{ v }}</dd>{% endfor %}
+    <dt>Reference</dt><dd><code>{{ entry.id }}</code></dd>
+  </dl>
+  <h3>Technical error</h3><pre class="report">{{ entry.technical or '(none: what was sent wasn\'t accepted)' }}</pre>
+  <p><a href="{{ url_for('admin_errors', **{'from': d1, 'to': d2}) }}">Back to the error log</a></p></section>{% endif %}
+<form class="filterbar" method="get">
+  <label>From <input type="date" name="from" value="{{ d1 }}"></label><label>To <input type="date" name="to" value="{{ d2 }}"></label>
+  <label>Account <select name="user"><option value="">Everyone</option>{% for u in users %}<option {{ 'selected' if f.get('user') == u }}>{{ u }}</option>{% endfor %}</select></label>
+  <label>Type <select name="kind"><option value="">All types ({{ total }})</option><option value="serious" {{ 'selected' if f.get('kind') == 'serious' }}>Failed operations and system errors ({{ counts.serious }})</option>{% for k, v in kinds.items() %}<option value="{{ k }}" {{ 'selected' if f.get('kind') == k }}>{{ v[1] }} ({{ counts[k] }})</option>{% endfor %}</select></label>
+  <label>Code starts with <input name="code" value="{{ f.get('code', '') }}" style="max-width: 10em"></label>
+  <label>Review <select name="status"><option value="">Open and resolved</option><option value="open" {{ 'selected' if f.get('status') == 'open' }}>Open</option><option value="resolved" {{ 'selected' if f.get('status') == 'resolved' }}>Resolved</option></select></label>
+  <label>Search <input type="search" name="q" value="{{ f.get('q', '') }}" maxlength="200" placeholder="message, page, account, code"></label>
+  <input type="hidden" name="view" value="{{ view }}">{% if f.get('scope') == 'queue' %}<input type="hidden" name="scope" value="queue">{% endif %}<button class="btn small">Show</button>
+  {% if filtered %}<a class="btn small ghost" href="{{ url_for('admin_errors', view=view) }}">Clear filters</a>{% endif %}
+</form>
+<p class="viewtabs"><a class="{{ 'on' if view == 'list' }}" href="{{ url_for('admin_errors', **dict(f, view='list')) }}">Every entry</a> <a class="{{ 'on' if view == 'grouped' }}" href="{{ url_for('admin_errors', **dict(f, view='grouped')) }}">Grouped by error code</a></p>
+<p class="actions"><a class="btn small ghost" href="{{ url_for('admin_errors_download', **{'from': d1, 'to': d2, 'user': f.get('user', ''), 'kind': f.get('kind', ''), 'code': f.get('code', ''), 'q': f.get('q', ''), 'status': f.get('status', ''), 'scope': f.get('scope', '')}) }}">Download these as CSV (Excel)</a></p>
+{% if view == 'grouped' %}<section class="sheet"><p class="muted small">{{ groups|length }} error code{{ 's' if groups|length != 1 }} for {{ rows|length|plural('entry', 'entries') }}. Acknowledge a code you know about (it stops counting as new); Resolve it once fixed: every entry with that code is marked resolved, and it shows as back again if it happens again.</p>
+  {% if groups %}<div class="tscroll"><table class="data small errlog grouped"><thead><tr><th>Code</th><th>State</th><th class="num">Times</th><th class="num">Open</th><th>First</th><th>Last</th><th>Latest: what went wrong</th><th>Shown to the person</th><th></th></tr></thead><tbody>
+    {% for x in groups %}<tr class="{{ 'warnrow' if x.state in ('new', 'back') and ('system' in x.kinds or 'operation' in x.kinds) }}"><td class="nowrap"><code>{{ x.code }}</code></td>
+      <td><span class="tag st-{{ x.state }}">{{ {'new': 'New', 'acknowledged': 'Acknowledged', 'resolved': 'Resolved', 'back': 'Back again'}[x.state] }}</span></td><td class="num">{{ x.count }}</td><td class="num">{{ x.open }}</td>
+      <td class="nowrap" data-sort="{{ x.first }}">{{ grid_time(x.first) }}</td><td class="nowrap" data-sort="{{ x.last }}">{{ grid_time(x.last, x.latest.utc) }}</td><td>{{ x.latest.title[:140] }}</td><td>{{ x.latest.shown[:160] }}</td>
+      <td class="nowrap"><a href="{{ url_for('admin_errors', code=x.code, **{'from': d1, 'to': d2}) }}">Entries</a>{% if 'admin' in caps %}{% for stn, lbl in [('acknowledged', 'Acknowledge'), ('resolved', 'Resolve'), ('new', 'Mark new')] if stn != x.state and not (stn == 'new' and x.state in ('new', 'back')) %}
+        <form method="post" action="{{ url_for('admin_errors_state') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="code" value="{{ x.code }}"><input type="hidden" name="state" value="{{ stn }}"><input type="hidden" name="from" value="{{ d1 }}"><input type="hidden" name="to" value="{{ d2 }}"><input type="hidden" name="kind" value="{{ f.get('kind', '') }}"><button class="linkbtn">{{ lbl }}</button></form>{% endfor %}{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+  {% else %}<p class="empty">No errors match.</p>{% endif %}</section>{% else %}
+<section class="sheet">
+  {% set page = (request.args.get('page', '1')|int) if (request.args.get('page', '1')|string).isdigit() else 1 %}{% set page = [page, 1]|max %}{% set per = 100 %}
+  <p class="muted small">Showing {{ rows|length|plural('entry', 'entries') }}, newest first{% if rows|length > per %}: {{ (page - 1) * per + 1 }} to {{ [page * per, rows|length]|min }} on this page{% endif %}.</p>
+  {% if rows %}<div class="tscroll"><table class="data small errlog"><thead><tr><th>Time</th><th>Code</th><th>Type</th><th>Account</th><th>Where</th><th>What went wrong</th><th>Shown to the person</th><th>Technical error</th><th>IP address</th><th>Review</th><th></th></tr></thead>
+    <tbody>{% for e in rows[(page - 1) * per: page * per] %}<tr class="{{ 'warnrow' if e.kind in ('system', 'operation', 'security') }}">
+      <td class="nowrap" data-sort="{{ e.utc or e.ts }}">{{ grid_time(e.ts, e.utc) }}</td><td class="nowrap"><code>{{ e.code }}</code></td><td>{{ kinds.get(e.kind, ('', e.kind))[1] }}</td>
+      <td>{{ e.user }}{% if e.role %} <span class="muted">({{ e.role }})</span>{% endif %}{% if e.extra and e.extra.get('attempted username') %}<br><span class="muted small">tried “{{ e.extra.get('attempted username') }}”</span>{% endif %}</td><td class="small">{{ e.method }} {{ (e.path or e.area)[:80] }}</td><td>{{ e.title[:160] }}</td>
+      <td>{{ e.shown[:200] }}</td><td class="small mono">{{ err_summary(e.technical) }}</td><td>{{ e.ip }}</td>
+      <td class="small">{% if e.review == 'resolved' %}<span class="tag st-resolved review-tag">Resolved</span>{% if e.reviewed %}<br><span class="muted">{{ e.reviewed.reviewed_by }}, {{ grid_time(e.reviewed.reviewed_at) }}</span>{% endif %}
+        {% else %}<span class="tag st-new review-tag">Open</span>{% if 'admin' in caps %}<form method="post" action="{{ url_for('admin_error_resolve', eid=e.id) }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">{% for k, v in f.items() if k not in ('page', 'f', 'csrf') %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}<button class="linkbtn">Mark resolved</button></form>{% endif %}{% endif %}</td>
+      <td><a href="{{ url_for('admin_errors', f=e.id, **{'from': d1, 'to': d2}) }}#entry">Details</a></td></tr>{% endfor %}</tbody></table></div>
+  {{ pagination(rows|length, per, page, 'admin_errors', dict(request.args.items())) }}
+  {% elif total %}<p>No entries match these filters, but there {{ 'is' if total == 1 else 'are' }} {{ total }} in these dates{% if f.get('kind') %} of other types (failed off-site backups are listed as <em>Failed operation</em>){% endif %}. <a href="{{ url_for('admin_errors', **{'from': d1, 'to': d2, 'view': view}) }}">Show every type</a></p>
+  {% else %}<p class="empty">No errors in these dates. All good.</p>{% endif %}</section>{% endif %}
+{% endblock %}

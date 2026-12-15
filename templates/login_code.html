@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% block bodyclass %}auth{% endblock %}
+{% block content %}
+<section class="sheet narrow">
+  <h1>Sign in with an email code</h1>
+  {% if unavailable %}<div class="persist-alert" role="alert"><span><strong>Not available right now.</strong> {{ unavailable }}</span></div>
+  <p><a href="{{ url_for('login') }}">Back to sign in</a></p>
+  {% else %}
+  {% if stage and stage.uid %}
+  <p>Type the 5-digit code from the email. It expires 10 minutes after it was sent.</p>
+  <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="verify">
+    <label>Code <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" autofocus required></label><button class="btn">Sign in</button></form>
+  <p class="muted small">From outside the home you'll also need the code from your authenticator app.</p>
+  {% endif %}
+  <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="send">
+    <label>Username or email address <input name="who" autocapitalize="none" autocomplete="username" {{ 'autofocus' if not (stage and stage.uid) }} required></label>
+    <button class="btn {{ 'ghost' if stage and stage.uid }}">{{ 'Send a new code' if stage and stage.uid else 'Email me a code' }}</button></form>
+  <p><a href="{{ url_for('login') }}">Sign in with your password instead</a> &middot; <a href="{{ url_for('forgot_password') }}">Reset my password by email</a></p>{% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,22 @@
+{% extends "base.html" %}{% from "macros.html" import tip %}
+{% block content %}
+<h1>Edit {{ q.qno }} of {{ q.code }} {{ tip('question-edit', 'Changing a question safely') }}</h1>
+<p class="lead">{{ q.subject }} ({{ q.year }}) · {{ q.kind|kindname }} · <code>{{ q.uid or '' }}</code></p>
+{% if busy %}<p class="flash flash-error alert alert-warning" role="alert"><span class="alert-icon" aria-hidden="true"></span><span class="alert-text">This test can't be changed right now: {{ busy }}. You can look, and edit it once that work has been evaluated.</span></p>
+{% elif attempted %}<p class="muted">This test has been taken before. Saving makes a new version: past attempts keep the wording they answered.</p>{% endif %}
+<form method="post" enctype="multipart/form-data" class="sheet form settings-form"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <fieldset {{ 'disabled' if busy }} class="plain">
+  <label>Section <input name="section" value="{{ q.section or '' }}" maxlength="80"></label>
+  <label>Information shared with other questions (optional) <textarea name="shared" rows="4">{{ q.shared or '' }}</textarea><span class="hint">An investigation, story or data that several questions use. It's shown with every question that has it.</span></label>
+  <label>Question <textarea name="text" rows="4" required>{{ q.text }}</textarea><span class="hint">Make it clear on its own: never "in Q1" or "the investigation above". Use **two** for bold.</span></label>
+  {% if q.qtype == 'MCQ' %}<div class="pair">{% for k in 'ABCD' %}<label>Option {{ k }} <input name="opt{{ k }}" value="{{ opts[loop.index0] if opts|length > loop.index0 else '' }}"></label>{% endfor %}</div>{% endif %}
+  <label>{{ 'Correct letter' if q.qtype == 'MCQ' else 'Answer or mark scheme' }} <textarea name="answer" rows="3" required>{{ q.answer or '' }}</textarea></label>
+  <label>Marks <input name="marks" value="{{ '%g'|format(q.marks or 0) }}" inputmode="decimal" required style="max-width: 8em"></label>
+  <fieldset class="group"><legend>Pictures with the question</legend>
+    {% for im in (q.images or '').split(';') if im.strip() %}<label class="check"><input type="checkbox" name="remove_img" value="{{ im }}"> Remove <img class="thumb" src="{{ url_for('media', fn=im) }}" alt="Picture {{ loop.index }}"></label>{% else %}<p class="muted small">No pictures yet.</p>{% endfor %}
+    <label>Add pictures <input type="file" name="add_images" accept=".png,.jpg,.jpeg,.gif,.webp" multiple><span class="hint">PNG, JPG, GIF or WebP, up to 5 MB each. To replace a picture, tick Remove and add the new one.</span></label></fieldset>
+  <fieldset class="group"><legend>Pictures with the answer</legend>
+    {% for im in (q.answer_images or '').split(';') if im.strip() %}<label class="check"><input type="checkbox" name="remove_aimg" value="{{ im }}"> Remove <img class="thumb" src="{{ url_for('media', fn=im) }}" alt="Answer picture {{ loop.index }}"></label>{% else %}<p class="muted small">No pictures yet.</p>{% endfor %}
+    <label>Add pictures <input type="file" name="add_answer_images" accept=".png,.jpg,.jpeg,.gif,.webp" multiple></label></fieldset>
+  <button class="btn">Save the question</button></fieldset></form>
+{% endblock %}

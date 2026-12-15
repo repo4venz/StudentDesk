@@ -1,0 +1,52 @@
+{% extends "base.html" %}{% from "macros.html" import question, bar, status %}
+{% block content %}
+<p class="crumbs"><a href="{{ url_for('parent_results') }}">Results</a> / {{ a.subject }}</p>
+<h1>{{ a.code }}{% if a.title %}: {{ a.title }}{% endif %}</h1>{% set i_ = att_ids(a.id) %}<p class="idline">Test ID <code>{{ i_.test }}</code> · Attempt ID <code>{{ i_.attempt }}</code></p>
+<section class="sheet">
+  <p>{{ status(a) }} Attempt {{ a.attempt_no }}. Started {{ fmt_time(a.started_at) }}{% if a.submitted_at %}, handed in {{ fmt_time(a.submitted_at) }}{% endif %}.
+  {% if a.eval_source %}<span class="muted">Marked by: {{ {'auto': 'automatic (multiple choice)', 'claude_upload': 'Claude (uploaded file)', 'claude_api': 'Claude (live)', 'manual': 'parent'}.get(a.eval_source, a.eval_source) }}.</span>{% endif %}</p>
+  {% if a.ended_early %}<p class="flash flash-error">Ended early: {{ a.end_reason }}. It can be marked as it is.</p>{% endif %}
+  {% if a.status == 'in_progress' %}<form method="post" action="{{ url_for('parent_close_attempt', tid=a.id) }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small ghost" data-confirm="Close this unfinished work and hand it in for marking?">Close and hand in for marking</button></form>{% endif %}
+  {% if a.mode == 'exam' %}<p class="muted small">Taken in exam mode{% if a.left_page %}: left the exam page {{ a.left_page }} time{{ '' if a.left_page == 1 else 's' }}{% else %}, without leaving the exam page{% endif %}.</p>{% endif %}
+  {% if a.submitted_at %}<div class="timebox">
+    <div><span class="lbl">Time taken</span><strong>{{ fmt_mmss(a.time_spent) }}</strong>{% if a.time_limit %} <span class="muted">of {{ a.time_limit }} min</span>{% endif %}</div>
+    {% if a.overtime %}<div class="over"><span class="lbl">Over the limit</span><strong>+{{ fmt_mmss(a.overtime) }}</strong></div>{% endif %}
+    {% if timing.slowest %}<div><span class="lbl">Longest question</span><strong>{{ timing.slowest.qno }}</strong> <span class="muted">{{ fmt_mmss(timing.slowest.secs) }}</span></div>{% endif %}
+  </div>{% endif %}
+  {% if a.status == 'evaluated' %}<p class="score">{{ '%g'|format(a.score) }} <span>out of {{ '%g'|format(a.max_score) }}</span> <strong>{{ pct(a.score, a.max_score) }}%</strong></p>{% endif %}
+  {% if a.eval_status and a.eval_status.startswith('error') %}<p class="flash flash-error">{{ a.eval_status }}</p>{% endif %}
+  <div class="tscroll"><table class="data"><thead><tr><th>Section</th><th>Answered</th><th>Marks</th><th></th></tr></thead>
+    <tbody>{% for s in secs %}<tr><td>{{ s.name }}</td><td>{{ s.answered }} of {{ s.total }}</td><td>{% if s.marked == s.total %}{{ '%g'|format(s.got) }} / {{ '%g'|format(s.max) }}{% else %}{{ s.marked }} of {{ s.total }} marked{% endif %}</td><td class="w-bar">{% if s.marked == s.total %}{{ bar(pct(s.got, s.max)) }}{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+  <div class="actions">
+    {% if a.status != 'in_progress' %}<a class="btn" href="{{ url_for('parent_download_one', tid=a.id) }}">Download Excel for Claude</a>
+    <a class="btn ghost" href="{{ url_for('parent_upload_eval') }}">Upload Claude's evaluation</a>
+    {% set kc = claude_key_choices(a.student_id) %}{% if kc %}<form method="post" action="{{ url_for('parent_claude_mark') }}" class="inline-form claudenow"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="tid" value="{{ a.id }}">
+  <label>Claude key <select name="keyref">{% for v, l in kc %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></label> <button class="btn small">Mark with Claude now</button></form>{% endif %}{% endif %}
+  </div>
+  {% if prev|length > 1 %}<p class="muted small">All attempts at this work: {% for p in prev %}<a href="{{ url_for('parent_attempt', tid=p.id) }}">attempt {{ p.attempt_no }}{% if p.status == 'evaluated' %} ({{ pct(p.score, p.max_score) }}%){% endif %}</a>{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+</section>
+<form method="post">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<section class="sheet">
+  <h2>Answers and marks</h2>
+  <p class="muted small">You can type or correct marks yourself. Marks from Claude's uploaded file appear here too.</p>
+  {% set ns = namespace(shared='') %}
+  {% for d in qs %}
+    {{ question(d, 'parent', ns.shared) }}{% set ns.shared = d.shared %}
+    <div class="marking">
+      <label>Marks <input class="mark-in" name="m{{ d.id }}" value="{{ '%g'|format(d.got) if d.got is not none else '' }}" inputmode="decimal"> / {{ '%g'|format(d.marks) }}</label>
+      <label>Feedback <textarea name="f{{ d.id }}" rows="2">{{ d.feedback or '' }}</textarea></label>
+      {% if d.model_answer %}<div class="model"><span class="lbl">Model answer from Claude</span>{{ md(d.model_answer)|safe }}</div>{% endif %}
+    </div>
+  {% endfor %}
+</section>
+<section class="sheet">
+  <h2>Overall feedback</h2>
+  <label class="block">Strengths <textarea name="strengths" rows="3">{{ a.strengths or '' }}</textarea></label>
+  <label class="block">Areas to improve <textarea name="improvements" rows="3">{{ a.improvements or '' }}</textarea></label>
+  <label class="block">Overall feedback <textarea name="overall" rows="3">{{ a.overall or '' }}</textarea></label>
+  <button class="btn">Save marks and feedback</button>
+</section>
+</form>
+<form method="post" action="{{ url_for('parent_delete_attempt', tid=a.id) }}" class="danger-zone"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small danger" data-confirm="Delete this attempt and its answers for good?">Delete this attempt</button></form>
+{% endblock %}

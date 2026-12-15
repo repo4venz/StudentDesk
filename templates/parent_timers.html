@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% from "macros.html" import tip %}
+{% block content %}
+<h1>Timers {{ tip('timers', 'Default timers for each kind of test') }}</h1>
+<p>The portal gives every test a timer. Choose the default for each kind of test: a number of minutes, <strong>marks</strong> (1 minute per mark plus a little reading time, at least 5), or <strong>none</strong> (no time limit, but the clock still shows how long it's taking). You can still give a different timer when you set a test, and change any single test on the Questions page. Tests already started keep the timer they started with.</p>
+<form method="post" class="sheet narrow-ish form"><input type="hidden" name="csrf" value="{{ csrf }}">
+  {% for k, label, kind in kinds %}<div class="timerrow"><label>{{ label }} {% set v = 'none' if cur[k] == '0' else cur[k] %}<select name="timer_{{ k }}">
+      <option value="marks" {{ 'selected' if v == 'marks' }}>1 minute per mark (fits the test's length)</option><option value="none" {{ 'selected' if v == 'none' }}>No time limit (the clock still counts up)</option>
+      {% for m in [5, 10, 15, 20, 25, 30, 40, 45, 50, 60, 75, 90, 120, 150, 180] %}<option value="{{ m }}" {{ 'selected' if v == m|string }}>{{ m|plural('minute', 'minutes') }}</option>{% endfor %}
+      {% if v not in ['marks', 'none'] and v|int not in [5, 10, 15, 20, 25, 30, 40, 45, 50, 60, 75, 90, 120, 150, 180] %}<option value="{{ v }}" selected>{{ v|plural('minute', 'minutes') }}</option>{% endif %}</select></label>
+    <span class="muted small">portal default: {{ defaults[k] }}{{ ' minutes' if defaults[k] != 'marks' else ' (1 minute per mark)' }}</span>
+    <label class="check inline-check"><input type="checkbox" name="apply_{{ k }}" value="1"> also use it for the {{ label|lower }} already in the question bank</label></div>{% endfor %}
+  <details class="timerhelp"><summary>What do these choices mean?</summary><ul class="small">
+    <li><strong>1 minute per mark</strong>: the timer fits each test, for example 20 minutes for a 20-mark test (plus a little reading time, at least 5 minutes). Good for exam practice.</li>
+    <li><strong>No time limit</strong>: your child takes as long as they need; the time taken is still recorded.</li>
+    <li><strong>A number of minutes</strong>: the same time for every test of that kind, whatever its length.</li></ul></details>
+  <fieldset class="group"><legend>Always use exam conditions for work you set</legend>
+    {% set ek = (S.exam_kinds or '').split(',') %}{% for k, l in [('Practice Test', 'Practice tests'), ('Surprise Test', 'Surprise tests'), ('Homework', 'Homework'), ('Quiz', 'Quizzes'), ('Activity', 'Activity sheets')] %}
+    <label class="check"><input type="checkbox" name="exam_kinds" value="{{ k }}" {{ 'checked' if k in ek }}> {{ l }}</label>{% endfor %}
+    <span class="hint">Exam conditions: the rest of the portal is closed until the work is handed in, leaving the page is recorded and you can see it, and the browser warns before the page is closed. Work your child starts on their own stays relaxed.</span></fieldset>
+  <label>Count time as idle after <select name="idle_after">{% for v in ['30', '60', '90', '120', '180', '300'] %}<option value="{{ v }}" {{ 'selected' if (S.idle_after or '60') == v }}>{{ v|int|plural('second', 'seconds') }} without typing, clicking or scrolling</option>{% endfor %}</select>
+    <span class="hint">Used for the active and idle time on Progress &gt; Time. Time with the test in another tab isn't counted at all.</span></label>
+  <button class="btn">Save timers</button></form>
+<p class="muted small">The portal's clock and time zone: <a href="{{ url_for('admin_time') }}">Time zone and time servers</a>.</p>
+{% endblock %}

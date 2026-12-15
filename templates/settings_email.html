@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% from "macros.html" import tip %}
+{% block content %}
+<h1>{{ 'Email account for ' ~ t.name if other else 'My email account' }} {{ tip('own-email', 'Your own mailbox settings') }}</h1>
+<p class="lead">{% if other %}You're changing {{ t.name }}'s settings ({{ t.role }}).{% else %}Your own mailbox: its address, server and app password.{% endif %}
+  Emails the portal sends by itself (activation, sign-in codes, password resets, alerts and notices) always come from the portal's own mailbox{% if not generic_ok %}, which isn't set up yet{% endif %}, never from this one.
+  This one is yours to keep and test.</p>
+{% if not acc.secret %}<p class="flash flash-ok small" role="status">You can change the address, server and sender name here. The app password is private to {{ t.name }}{% if t.role == 'student' %} and their parents{% endif %}: you can't see, add, replace or remove it, and saving here keeps it as it is.</p>{% endif %}
+<section class="card narrow-ish">
+  {% if row %}<p><span class="tag tag-done">Set up</span> {{ row.username }} via {{ row.host }} &middot; saved {{ fmt_time(row.updated_at) }}.{% if acc.secret %} {{ 'The app password is stored encrypted and is never shown.' if row.has_secret else 'No app password is saved yet.' }}{% endif %}</p>{% endif %}
+  <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="save">{% if other %}<input type="hidden" name="user" value="{{ t.id }}">{% endif %}
+    <label>Email address of the mailbox <input type="email" name="username" value="{{ row.username if row else (t.email or '') }}" required maxlength="200"></label>
+    <label>Sender name (optional) <input name="from_name" value="{{ row.from_name if row and row.from_name else '' }}" maxlength="80" placeholder="e.g. {{ t.name }}"></label>
+    {% if acc.secret %}<label>App password <input type="password" name="password" autocomplete="new-password" placeholder="{{ 'leave empty to keep the saved one' if row and row.has_secret else '16 letters for Gmail, e.g. abcd efgh ijkl mnop' }}" {{ '' if row and row.has_secret else 'required' }}></label>
+    <p class="muted small">Gmail: turn on 2-Step Verification in your Google Account, then make an App Password at myaccount.google.com/apppasswords and paste its 16 letters. Your normal Gmail password won't work.</p>{% endif %}
+    <details><summary>Not Gmail?</summary><div class="pair"><label>Mail server <input name="host" value="{{ row.host if row else 'smtp.gmail.com' }}"></label><label>Port <input name="port" inputmode="numeric" value="{{ row.port if row else 587 }}"></label></div>
+      <label>Security <select name="security">{% for v, l in [('starttls', 'STARTTLS (port 587)'), ('ssl', 'SSL/TLS (port 465)'), ('none', 'None (only a mail relay on this laptop)')] %}<option value="{{ v }}" {{ 'selected' if row and row.security == v }}>{{ l }}</option>{% endfor %}</select></label></details>
+    <button class="btn">Save</button></form>
+  {% if row and (acc.test or acc.secret) %}<div class="buttons">{% if acc.test %}<form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="test">{% if other %}<input type="hidden" name="user" value="{{ t.id }}">{% endif %}<button class="btn small ghost">Send a test email through this mailbox</button></form>{% endif %}
+    {% if acc.secret %}<form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="remove">{% if other %}<input type="hidden" name="user" value="{{ t.id }}">{% endif %}<button class="btn small ghost" data-confirm="Remove this mailbox and its password?">Remove</button></form>{% endif %}</div>{% endif %}
+</section>
+{% if people %}<section class="card"><h2>Other people's email settings {{ tip('email-permissions', 'Whose email settings you can change') }}</h2>
+  <p class="muted small">{% if 'admin' in caps %}Admins can change parents' and students' address, server and sender name, never their app password. Other admins' email settings are private to them.{% else %}Your linked children: you can change their settings and app password.{% endif %}</p>
+  <ul class="rows">{% for pp in people %}<li><span>{{ pp.name }} <span class="muted small">{{ pp.username }}, {{ pp.role }}{{ '' if pp.acc.secret else ', settings only' }}</span></span><span>{% if pp.has %}<span class="tag tag-done">set up</span> {% endif %}<a href="{{ url_for('settings_email', user=pp.id) }}">{{ 'Change' if pp.has else 'Set up' }}</a></span></li>{% endfor %}</ul></section>{% endif %}
+{% if other %}<p><a href="{{ url_for('settings_email') }}">Back to my own email account</a></p>{% endif %}
+{% endblock %}

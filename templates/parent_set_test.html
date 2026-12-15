@@ -1,0 +1,36 @@
+{% extends "base.html" %}{% from "macros.html" import tip %}
+{% block content %}
+<h1>Set a test {{ tip('settest', 'Build a quiz or test from the question bank for your child') }}</h1>
+{% if kids|length > 1 %}<form method="get" class="switcher"><label>Child <select name="student" data-autosubmit="1">{% for k in kids %}<option value="{{ k.id }}" {{ 'selected' if k.id == kid.id }}>{{ k.name }}</option>{% endfor %}</select></label> <button class="btn small ghost">Show</button></form>{% endif %}
+<p class="lead" id="setsummary" aria-live="polite" data-preview="{{ url_for('parent_set_test_preview') }}"></p>
+{% if pre %}<section class="card picked" data-existing="a:{{ pre.id }}"><h2>Setting an existing test: {{ pre.code }}{% if pre.title %}: {{ pre.title }}{% endif %}</h2>
+  <p class="muted">{{ pre.year }} {{ pre.subject }} &middot; {{ pre.kind|kindname }} &middot; {{ '%g'|format(pre.total_marks or 0)|plural('mark', 'marks') }}{% if pre.time_limit %} &middot; {{ pre.time_limit|plural('minute', 'minutes') }}{% endif %}</p>
+  <ul class="rows">{% for h in history %}<li><span><strong>{{ h.name }}</strong></span><span>{% if h.n %}done {{ h.n }} time{{ '' if h.n == 1 else 's' }}, last {{ fmt_time(h.last) }}{% if h.best is not none %}, best {{ h.best|round|int }}%{% endif %}{% else %}<span class="tag tag-wait">not tried yet</span>{% endif %}</span></li>{% endfor %}</ul></section>{% endif %}
+<form method="post" class="sheet form"><input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if kids|length > 1 %}<label>Child <select name="student" required>{% for k in kids %}<option value="{{ k.id }}" {{ 'selected' if k.id == kid.id }}>{{ k.name }}</option>{% endfor %}</select></label>{% else %}<input type="hidden" name="student" value="{{ kid.id }}">{% endif %}
+  <p>For <strong>{{ kid.name }}</strong> ({{ years|join(', ') }}). The questions, marks and timer come from the question bank, as when {{ kid.name }} makes a test.</p>
+  <label>What should it cover?
+    <select name="what" required>{% if pre %}<option value="a:{{ pre.id }}" selected>This test: {{ pre.code }}</option>{% endif %}
+      <option value="all">All subjects in {{ years[0] }} (mixed subjects)</option>
+      {% for s in subjects %}<optgroup label="{{ s.year }}: {{ s.name }}"><option value="s:{{ s.id }}">{{ s.name }}: all topics (mixed topics)</option>
+        {% for t in s.topics %}<option value="t:{{ t.id }}">{{ s.name }}: {{ t.name }}</option>{% endfor %}</optgroup>{% endfor %}
+    </select></label>
+  <label>Kind of test <select name="kind">{% for k, l in kinds %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></label>
+  <div class="grid2"><label>Opens on (leave empty for straight away) <input type="date" name="open_date"></label><label>at <input type="time" name="open_time" value="16:00"></label></div>
+  <div class="grid2"><label>Finish by (optional) <input type="date" name="due"></label><label>Note for {{ kid.name }} (optional) <input name="note" maxlength="120"></label></div>
+  <label class="check"><input type="checkbox" name="email" value="1" {{ 'checked' if kid.email }}> Email {{ kid.name }} about it{% if not kid.email %} (add their email on My children first){% endif %}</label>
+  <label>Timer in minutes <input name="minutes" inputmode="numeric" size="5" placeholder="default"> <span class="muted small">leave empty for your default (<a href="{{ url_for('parent_timers') }}">Timers</a>), 0 for no time limit</span></label>
+  <fieldset class="modes"><legend>How should it run?</legend>
+    <label class="check"><input type="radio" name="mode" value="practice" checked> <strong>Practice mode</strong> (relaxed): the timer is shown, the child can go over the time (the timer goes negative) and hand in when ready.</label>
+    <label class="check"><input type="radio" name="mode" value="exam"> <strong>Exam mode</strong> (like school): instructions first, the rest of the portal closed, leaving the page recorded, and the paper handed in automatically when time runs out.</label></fieldset>
+  <button class="btn">Set the test</button>
+</form>
+<section class="sheet"><h2>Tests set for {{ kid.name }}</h2>
+  {% if rows %}<div class="tscroll"><table class="data"><thead><tr><th>Set</th><th>Test</th><th>Opens</th><th>Due</th><th>Status</th></tr></thead><tbody>
+  {% for a in rows %}<tr><td class="nowrap">{{ fmt_time(a.created_at) }}</td><td>{{ a.code }} {{ a.title or '' }}{% if a.kind == 'surprise' %} <span class="tag tag-open">surprise</span>{% endif %}</td>
+    <td class="nowrap">{{ fmt_time(a.available_from) if a.available_from else 'now' }}</td><td class="nowrap">{{ a.due_date or '' }}</td>
+    <td><span class="tag {{ 'tag-done' if a.state == 'done' else ('tag-wait' if a.state == 'overdue' else 'tag-open') }}">{{ {'done': 'completed', 'overdue': 'overdue', 'due': 'to do', 'scheduled': 'scheduled'}[a.state] }}</span></td></tr>{% endfor %}
+  </tbody></table></div>{% else %}<p class="muted">None yet.</p>{% endif %}
+  <p class="muted small">Find everything {{ kid.name }} has done or still has to do on <a href="{{ url_for('find_tests', student=kid.id) }}">Find tests</a>.</p>
+</section>
+{% endblock %}

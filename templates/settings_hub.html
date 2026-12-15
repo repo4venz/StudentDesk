@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Settings</h1>
+<p class="lead">Everything you can change, in one place.</p>
+<div class="hubgrid">
+  {% if me.role != 'god' %}<section class="card"><h2>Me</h2><ul class="links">
+    <li><a href="{{ url_for('account') }}">My account</a><span>Name, email, description, time zone</span></li>
+    <li><a href="{{ url_for('password') }}">Password</a><span>Change your password</span></li>
+    <li><a href="{{ url_for('account_2fa') }}">2-step sign-in</a><span>Authenticator app and recovery codes</span></li>
+    <li><a href="{{ url_for('account') }}#codes">Sign-in codes by message</a><span>Phone notification (ntfy), Telegram or text</span></li>
+    <li><a href="{{ url_for('settings_email') }}">My email account</a><span>Your own Gmail and App Password for your emails</span></li>
+    <li><a href="{{ url_for('notifications_page') }}">Notifications</a><span>Everything the portal told you, by importance</span></li></ul></section>{% endif %}
+  {% if 'parent' in caps and 'viewer' not in caps %}<section class="card"><h2>Family</h2><ul class="links">
+    <li><a href="{{ url_for('settings_claude') }}">Claude API key</a><span>Your own key, or one for each child</span></li>
+    <li><a href="{{ url_for('parent_students') }}">My children</a><span>Year, goals, test mode, passwords</span></li>
+    <li><a href="{{ url_for('parent_timers') }}">Timers</a><span>Default timer for each kind of test</span></li>
+    <li><a href="{{ url_for('admin_time') }}">Time zone</a><span>The portal's clock</span></li></ul></section>{% endif %}
+  {% if 'admin' in caps %}<section class="card"><h2>Portal (admins)</h2><ul class="links">
+    <li><a href="{{ url_for('admin_users') }}">Users</a><span>Accounts, types, passwords</span></li>
+    <li><a href="{{ url_for('parent_settings') }}">Shared email and Claude</a><span>The portal's shared mailbox and key</span></li>
+    <li><a href="{{ url_for('settings_claude') }}">Claude keys for parents</a><span>Each family's own key</span></li>
+    <li><a href="{{ url_for('settings_email') }}">Email accounts for others</a><span>Set up someone's own mailbox</span></li>
+    <li><a href="{{ url_for('admin_otp') }}">Sign-in codes</a><span>Switch on ntfy, Telegram, text messages</span></li>
+    <li><a href="{{ url_for('parent_network') }}">Network</a><span>Address, port, HTTPS, internet</span></li>
+    <li><a href="{{ url_for('admin_time') }}">Time</a><span>Time zone and time servers</span></li>
+    <li><a href="{{ url_for('parent_security') }}">Security</a><span>Sessions, lockouts, blocks</span></li>
+    <li><a href="{{ url_for('parent_firewall') }}">Firewall</a><span>Allow and block lists</span></li>
+    <li><a href="{{ url_for('parent_backups') }}">Backups</a><span>Make, download, restore</span></li>
+    <li><a href="{{ url_for('admin_offsite') }}">Off-site backups</a><span>Copies to Box, an SFTP/FTP server, a NAS, Google Drive or OneDrive</span></li>
+    <li><a href="{{ url_for('admin_versions') }}">Versions, upgrades and rollback</a><span>Upgrades keep all data; roll back if needed</span></li></ul></section>
+  {% elif 'audit' in caps %}<section class="card"><h2>Portal (read only)</h2><ul class="links">
+    <li><a href="{{ url_for('admin_users') }}">Users</a><span></span></li><li><a href="{{ url_for('parent_security') }}">Security</a><span></span></li>
+    <li><a href="{{ url_for('parent_audit') }}">Audit log</a><span></span></li><li><a href="{{ url_for('admin_database') }}">Database check</a><span></span></li></ul></section>{% endif %}
+</div>
+{% endblock %}

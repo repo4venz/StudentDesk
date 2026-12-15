@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% from "macros.html" import tip %}
+{% block content %}
+<h1>General settings {{ tip('portal-general', 'The portal name, colour scheme and your own display settings') }}</h1>
+{% include "admin_nav.html" %}
+<section class="sheet two">
+  <form method="post" class="form"><h2>Portal</h2><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="name">
+    <label>Portal name <input name="portal_name" value="{{ S.portal_name }}" maxlength="80" required><span class="hint">Shown in the header, page titles and emails.</span></label>
+    <button class="btn">Save portal name</button></form>
+  <form method="post" class="form"><h2>Colour scheme for everyone</h2><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="theme">
+    <label>Default colour scheme <select name="ui_theme">{% for k, n in available_themes %}<option value="{{ k }}" {{ 'selected' if k == portal_theme }}>{{ n }}</option>{% endfor %}</select>
+      <span class="hint">Used by everyone who hasn't chosen their own in Settings &gt; My account &gt; Display and reading. Each person's Mode (light, dark or same as their device) still applies.</span></label>
+    <button class="btn">Save colour scheme</button></form>
+</section>
+<section class="sheet"><h2>Students</h2><p>Create and link accounts on <a href="{{ url_for('admin_users') }}">Users</a>. Parents set goals and work on their My children page.</p>
+  <p class="muted">Security, the firewall, the audit log and the error log are in this Admin menu, under Security.</p></section>
+{% set back_to = '/admin/general' %}{% include "_display_calendar.html" %}
+{% endblock %}

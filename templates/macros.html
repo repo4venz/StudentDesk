@@ -1,0 +1,129 @@
+{% macro picture(fn, d, alt, cls='') %}{% set wh = d.dims.get(fn) if d.dims else none %}<img class="zoomable {{ cls }}" src="{{ url_for('media', fn=fn) }}" alt="{{ alt }}"{% if wh %} width="{{ wh[0] }}" height="{{ wh[1] }}"{% endif %} loading="lazy">{% endmacro %}
+
+{% macro blocks(d, mode) %}
+  {% for b in d.blocks %}{% set ti = loop.index0 %}
+    {% if b.type == 'note' %}<div class="note">{% for l in b.lines %}<p>{{ md(l)|safe }}</p>{% endfor %}</div>
+    {% elif b.type == 'words' %}<div class="words"><span class="words-label">Word list</span>{% for w in b.words %}<span class="word">{{ w }}</span>{% endfor %}</div>
+    {% elif b.type == 'table' %}
+      {% if b.rows|length == 1 and b.rows[0]|length == 1 and b.rows[0][0] == '_' and not b.header %}
+        {% if mode == 'take' %}<textarea class="answer" rows="6" name="t{{ d.id }}_{{ ti }}_0_0" aria-label="Your answer for {{ d.qno }}">{{ d.given_json.get('t%d_%d_0_0'|format(d.id, ti), '') }}</textarea>{% endif %}
+      {% elif b.pics %}
+      {% set ns2 = namespace(k=0) %}
+      <div class="picgrid">{% for r in b.rows %}{% set ri = loop.index0 %}{% for c in r %}{% set ci = loop.index0 %}
+        {% if c.startswith('img:') %}{% set ns2.k = ns2.k + 1 %}{% set nxt = r[ci + 1] if ci + 1 < r|length else '' %}
+        <div class="piccard"><span class="picno">{{ ns2.k }}</span>{{ picture(c[4:], d, 'Picture ' ~ ns2.k) }}
+          {% if nxt == '_' %}{% if mode == 'take' %}{% set key = 't%d_%d_%d_%d'|format(d.id, ti, ri, ci + 1) %}<input type="text" name="{{ key }}" value="{{ d.given_json.get(key, '') }}" aria-label="Name of picture {{ ns2.k }}" placeholder="Name">{% else %}<span class="picline"></span>{% endif %}{% endif %}
+        </div>{% endif %}
+      {% endfor %}{% endfor %}</div>
+      {% else %}
+      <div class="tscroll"><table class="qtable">
+        {% if b.header %}<thead><tr>{% for h in b.header %}<th>{{ md(h)|safe }}</th>{% endfor %}</tr></thead>{% endif %}
+        <tbody>{% for r in b.rows %}{% set ri = loop.index0 %}<tr>{% for c in r %}{% set ci = loop.index0 %}
+          {% if c == '_' %}<td class="box">{% if mode == 'take' %}{% set key = 't%d_%d_%d_%d'|format(d.id, ti, ri, ci) %}<input type="text" name="{{ key }}" value="{{ d.given_json.get(key, '') }}" aria-label="Answer box">{% endif %}</td>
+          {% elif c.startswith('img:') %}<td class="pic">{{ picture(c[4:], d, 'Picture to identify') }}</td>
+          {% else %}<td>{{ md(c)|safe }}</td>{% endif %}
+        {% endfor %}</tr>{% endfor %}</tbody>
+      </table></div>
+      {% endif %}
+    {% endif %}
+  {% endfor %}
+{% endmacro %}
+
+{% macro question(d, mode, prev_shared='') %}
+<div class="q" id="q{{ d.id }}" data-marks="{{ d.marks or 0 }}">
+  {% if mode == 'preview' %}<label class="qpick"><input type="checkbox" name="qid" value="{{ d.id }}" form="delq"> Select</label> <a class="qedit small" href="{{ url_for('question_edit', qid=d.id) }}">Edit this question</a>{% endif %}
+  {% if mode == 'take' %}<label class="flagq"><input type="checkbox" name="flag{{ d.id }}" value="1" data-flag="{{ d.qno }}" {{ 'checked' if d.flagged }}> Flag for review</label>{% if d.repeat %}<span class="tag tag-wait repeat">Try again: you lost marks on this before</span>{% endif %}{% endif %}
+  {% if d.shared and d.shared != prev_shared %}<div class="shared">{{ md(d.shared)|safe }}</div>
+  {% elif d.shared %}<details class="shared-again"><summary>Read the information for this question again</summary><div class="shared">{{ md(d.shared)|safe }}</div></details>{% endif %}
+  <div class="q-head"><span class="qno">{{ d.qno }}</span><span class="marks">{{ d.marks|int if d.marks == d.marks|int else d.marks }} mark{{ '' if d.marks == 1 else 's' }}</span></div>
+  {% for im in d.images %}<div class="qfig">{{ picture(im, d, 'Diagram for ' ~ d.qno, 'qimg') }}</div>{% endfor %}
+  <div class="q-text">{{ md(d.text)|safe }}</div>
+  {% if mode == 'take' %}{% set ct = command_tip(d.text) %}{% if ct %}<p class="cmdtip"><strong>{{ ct.word }}</strong> means: {{ ct.tip }}</p>{% endif %}{% endif %}
+  {% if mode in ('take', 'summary', 'review') %}<button type="button" class="readaloud" data-read="#q{{ d.id }} .q-text" aria-label="Read {{ d.qno }} aloud">🔊 Read aloud</button>{% endif %}
+  {{ blocks(d, mode) }}
+  {% if mode == 'take' %}
+    {% if d.qtype == 'MCQ' %}
+      <fieldset class="mcq"><legend class="sr">Choose one answer</legend>
+      {% for o in d.options %}{% set L = 'ABCD'[loop.index0] %}
+        <label class="opt"><input type="radio" name="q{{ d.id }}" value="{{ L }}" {% if d.given == L %}checked{% endif %}><span class="opt-l">{{ L }}</span><span>{{ md(o)|safe }}</span></label>
+      {% endfor %}</fieldset>
+    {% elif not d.answer_tables %}
+      <textarea class="answer" name="q{{ d.id }}" rows="{{ 2 if d.marks <= 1 else (4 if d.marks <= 3 else 7) }}" aria-label="Your answer for {{ d.qno }}">{{ d.given }}</textarea>
+    {% endif %}
+  {% else %}
+    {% if d.qtype == 'MCQ' %}<ol class="opts-list" type="A">{% for o in d.options %}<li>{{ md(o)|safe }}</li>{% endfor %}</ol>{% endif %}
+    {% if mode in ('review', 'parent') %}
+      <div class="yours"><span class="lbl">{{ 'Your answer' if mode == 'review' else 'Answer given' }}</span>{% if d.given %}{{ md(d.given)|safe }}{% else %}<em>Not answered</em>{% endif %}</div>
+    {% endif %}
+    {% if mode == 'review' and d.got is not none %}
+      <div class="mark {{ 'full' if d.got >= d.marks else ('part' if d.got > 0 else 'none') }}"><span class="pen">{{ '✓' if d.got >= d.marks else ('½' if d.got > 0 else '✗') }}</span> {{ '%g'|format(d.got) }} / {{ '%g'|format(d.marks) }}</div>
+      {% if d.feedback %}<div class="fb"><span class="lbl">Feedback</span>{{ md(d.feedback)|safe }}</div>{% endif %}
+      {% if d.fix_url %}<div class="fixit"><strong>Fix it first:</strong> correct your answer using the feedback, and win back half the marks you lost. The full-mark answer appears after. <a class="btn small" href="{{ d.fix_url }}">Fix it</a></div>{% endif %}
+      {% if d.correction %}<div class="fixdone">{% if d.correction.state == 'right' %}<strong>Fixed:</strong> {{ '%g'|format(d.correction.marks_back or 0) }} mark{{ '' if d.correction.marks_back == 1 else 's' }} won back.{% elif d.correction.state == 'waiting' %}<strong>Your correction</strong> is waiting for a parent to check it.{% elif d.correction.state == 'wrong' %}<strong>Correction:</strong> not quite yet. Compare it with the full-mark answer.{% else %}You chose to see the answer.{% endif %}</div>{% endif %}
+      {% if d.model_answer %}<div class="model"><span class="lbl">Model answer</span>{{ md(d.model_answer)|safe }}</div>{% endif %}
+      {% if d.answer_images and mode != 'take' %}<div class="answer-pics"><span class="lbl">With the answer</span>{% for im in d.answer_images.split(';') if im.strip() %}<img src="{{ url_for('media', fn=im.strip()) }}" alt="Picture that goes with the answer" loading="lazy">{% endfor %}</div>{% endif %}
+    {% endif %}
+    {% if mode in ('parent', 'review') and d.secs %}<p class="muted small qtime">Time on this question: {{ fmt_mmss(d.secs) }}</p>{% endif %}
+    {% if mode in ('parent', 'preview') %}<div class="scheme"><span class="lbl">Mark scheme</span>{{ md(d.answer)|safe }}</div>{% endif %}
+  {% endif %}
+  {% if mode == 'take' %}
+  <fieldset class="confidence"><legend>How sure are you?</legend>{% for v, l in CONFIDENCE %}<label><input type="radio" name="c{{ d.id }}" value="{{ v }}" {{ 'checked' if d.confidence == v }}> {{ l }}</label>{% endfor %}</fieldset>
+  <details class="rough"{% if d.working %} open{% endif %}><summary>Rough work (show your calculations)</summary><textarea name="w{{ d.id }}" rows="{{ 3 if d.marks <= 2 else 6 }}" aria-label="Rough work for {{ d.qno }}">{{ d.working }}</textarea></details>
+  {% set t = (d.text or '')|lower %}
+  {% if d.qtype != 'MCQ' or d.marks >= 2 %}<details class="drawbox"{% if d.drawing or 'graph' in t or 'draw' in t or 'sketch' in t or 'diagram' in t or 'plot' in t %} open{% endif %}><summary>Draw a graph or picture</summary>
+    <div class="drawpad"><div class="drawtools"><button type="button" class="btn small ghost on" data-act="pen">Pen</button><button type="button" class="btn small ghost" data-act="eraser">Eraser</button><button type="button" class="btn small ghost" data-act="grid">Graph paper</button><button type="button" class="btn small ghost" data-act="undo">Undo</button><button type="button" class="btn small ghost" data-act="clear">Clear</button></div>
+    <canvas width="720" height="420" aria-label="Drawing area for {{ d.qno }}"></canvas><input type="hidden" name="d{{ d.id }}" value="{{ d.drawing }}"></div></details>{% endif %}
+  {% elif d.working or d.drawing %}
+  {% if d.working %}<div class="roughshow"><span class="lbl">Rough work</span><pre>{{ d.working }}</pre></div>{% endif %}
+  {% if d.drawing %}<div class="roughshow"><span class="lbl">Drawing</span><img src="{{ d.drawing }}" alt="Drawing for {{ d.qno }}" class="drawimg"></div>{% endif %}
+  {% endif %}
+  {% if mode == 'preview' %}<p class="small muted qid">ID {{ d.uid }} &middot; Marks in this test: <input form="marksform" class="marksin" name="m{{ d.id }}" value="{{ '%g'|format(d.marks) }}" size="3" inputmode="decimal" aria-label="Marks for {{ d.qno }} in this test">{% if d.elsewhere %} &middot; also in {{ d.elsewhere|length }} other test{{ '' if d.elsewhere|length == 1 else 's' }}: {% for e in d.elsewhere %}{{ e.code }} ({{ '%g'|format(e.marks) }} mark{{ '' if e.marks == 1 else 's' }}){{ ', ' if not loop.last }}{% endfor %}{% endif %}</p>{% endif %}
+</div>
+{% endmacro %}
+
+{% macro chart(pts) %}
+{% if pts|length >= 2 %}
+{% set W = 640 %}{% set H = 220 %}{% set L = 40 %}{% set R = 12 %}{% set T = 12 %}{% set Bm = 28 %}
+{% set n = pts|length %}{% set dx = (W - L - R) / (n - 1) %}
+<svg class="chart" viewBox="0 0 {{ W }} {{ H }}" role="img" aria-label="Scores over time">
+  {% for y in [0, 25, 50, 75, 100] %}{% set yy = T + (H - T - Bm) * (100 - y) / 100 %}
+    <line x1="{{ L }}" y1="{{ yy }}" x2="{{ W - R }}" y2="{{ yy }}" class="grid"/><text x="{{ L - 6 }}" y="{{ yy + 4 }}" class="ax" text-anchor="end">{{ y }}%</text>
+  {% endfor %}
+  <polyline class="line" points="{% for p in pts %}{{ L + dx * loop.index0 }},{{ T + (H - T - Bm) * (100 - p.pct) / 100 }} {% endfor %}"/>
+  {% for p in pts %}<circle class="dot" cx="{{ L + dx * loop.index0 }}" cy="{{ T + (H - T - Bm) * (100 - p.pct) / 100 }}" r="4"><title>{{ p.name }}: {{ p.pct }}% ({{ p.label }})</title></circle>{% endfor %}
+  <text x="{{ L }}" y="{{ H - 8 }}" class="ax">{{ pts[0].label }}</text><text x="{{ W - R }}" y="{{ H - 8 }}" class="ax" text-anchor="end">{{ pts[-1].label }}</text>
+</svg>
+{% else %}<p class="muted">The chart appears after two marked attempts.</p>{% endif %}
+{% endmacro %}
+
+{% macro bar(p, kind='score') %}<span class="bar"><span class="bar-fill {{ 'time' if kind == 'time' else ('lo' if p < 50 else ('mid' if p < 75 else 'hi')) }}" style="width: {{ p }}%"></span></span>{% endmacro %}
+
+{% macro status(a) %}
+{% if a.status == 'in_progress' %}<span class="tag tag-open">In progress</span>
+{% elif a.status == 'submitted' %}{% if a.eval_status in ('pending', 'running') %}<span class="tag tag-wait">Claude is marking</span>{% else %}<span class="tag tag-wait">Waiting for evaluation</span>{% endif %}
+{% else %}<span class="tag tag-done">Marked</span>{% endif %}
+{% endmacro %}
+
+{% macro calendar(cal) %}
+{% if cal %}<div class="cal-wrap"><table class="cal" aria-label="Minutes of work per day, last 12 weeks">
+  {% for d in range(7) %}<tr><th>{{ ['Mon', '', 'Wed', '', 'Fri', '', 'Sun'][d] }}</th>{% for col in cal.cols %}{% set x = col[d] %}<td class="lv{{ x.lvl }}{{ ' fut' if x.future }}" title="{{ x.date }}: {{ x.min }} min"></td>{% endfor %}</tr>{% endfor %}
+</table>
+<p class="muted small">Last 12 weeks: {{ cal.active_days|plural('day', 'days') }} with work, {{ cal.total_min|plural('minute', 'minutes') }} in all. <span class="cal-key"><span class="lv0"></span> none <span class="lv1"></span> under 15 min <span class="lv2"></span> 15 to 40 <span class="lv3"></span> 40+</span></p></div>{% endif %}
+{% endmacro %}
+
+{% macro switcher(stu, endpoint, kids=None) %}
+{% set kids = kids or my_kids() %}
+{% if kids|length > 1 %}<nav class="viewtabs childtabs" aria-label="Your children">{% for k in kids %}<a class="{{ 'on' if stu and k.id == stu.id }}" href="{{ url_for(endpoint, student=k.id) }}"{% if stu and k.id == stu.id %} aria-current="page"{% endif %}>{{ k.name }}{{ '' if k.active else ' (switched off)' }}</a>{% endfor %}</nav>{% endif %}
+{% endmacro %}
+
+{% macro tip(id, text='') %}<a class="tip" href="{{ url_for('help_page') }}#{{ id }}" title="{{ text or 'Help' }}" aria-label="Help: {{ text or id }}" target="_blank" rel="noopener">?</a>{% endmacro %}
+
+{% macro maketest(subject_id, topic_id=None, c=None) %}
+<form method="post" action="{{ url_for('make_test') }}" class="maketest"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="subject_id" value="{{ subject_id }}">{% if topic_id %}<input type="hidden" name="topic_id" value="{{ topic_id }}">{% endif %}
+  <span class="muted small">Make a test:</span>
+  {% if not c or c.mcq >= 3 %}<button class="btn small ghost" name="kind" value="quiz">Quiz</button>{% endif %}
+  {% if not c or c.Activity >= 3 %}<button class="btn small ghost" name="kind" value="activity">Activity</button>{% endif %}
+  {% if not c or c.Homework >= 3 %}<button class="btn small ghost" name="kind" value="homework">Homework</button>{% endif %}
+  <button class="btn small ghost" name="kind" value="{{ 'practice' if topic_id else 'mixed' }}">{{ 'Practice test' if topic_id else 'Mixed practice test' }}</button>
+</form>
+{% endmacro %}

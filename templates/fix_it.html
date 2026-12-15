@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="crumbs"><a href="{{ url_for('summary', tid=a.id) }}">Back to {{ a.code }}</a></p>
+<h1>Fix it: {{ q.qno }}</h1>
+<section class="sheet"><div class="q-text">{{ md(q.text)|safe }}</div>
+  {% if q.qtype == 'MCQ' %}<ol class="opts" type="A">{% for o in q.options %}<li>{{ md(o)|safe }}</li>{% endfor %}</ol>{% endif %}
+  <p><span class="lbl">Your first answer</span> {{ r.mine or '(blank)' }} <span class="muted">({{ '%g'|format(r.marks) }} of {{ '%g'|format(r.max) }})</span></p>
+  {% if r.feedback %}<div class="fb"><span class="lbl">Feedback</span>{{ md(r.feedback)|safe }}</div>{% endif %}
+  <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if q.qtype == 'MCQ' %}<fieldset class="confidence"><legend>Your new choice</legend>{% for o in q.options %}<label><input type="radio" name="answer" value="{{ 'ABCD'[loop.index0] }}" required> {{ 'ABCD'[loop.index0] }}</label>{% endfor %}</fieldset>
+    {% else %}<label>Your corrected answer <textarea name="answer" rows="5" required>{{ r.mine or '' }}</textarea></label>{% endif %}
+    <p class="muted small">Right this time? You win back half the marks you lost{{ '' if q.qtype == 'MCQ' else ' (a parent checks written answers)' }}. Your first mark stays as it was.</p>
+    <p class="buttons"><button class="btn">Send my correction</button></p></form>
+  <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="reveal"><button class="btn small ghost" data-confirm="Show the answer now? You won't be able to fix this one afterwards.">Show me the answer instead</button></form>
+</section>
+{% endblock %}

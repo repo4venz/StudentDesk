@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Admin</h1>{% set tab = 'settings' %}{% include "admin_nav.html" %}
+<section class="sheet">
+  <h2>Email notifications</h2>
+  <p class="muted">When the student hands in work, an email goes to this address with the answers attached as an Excel file, ready for Claude. Any SMTP server works. Common settings: Gmail <code>smtp.gmail.com</code> port 465 SSL/TLS or 587 STARTTLS, with an <strong>app password</strong>; Outlook.com <code>smtp-mail.outlook.com</code> port 587 STARTTLS. Several addresses can be separated with commas.</p>
+  <form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="part" value="gmail"><button class="btn small ghost">Use Gmail</button></form>
+    <p class="muted small">Gmail: turn on 2-Step Verification in your Google Account, then create an <strong>App Password</strong> at myaccount.google.com/apppasswords and paste its 16 letters below. Your normal Gmail password won't work.</p>
+    {% if not generic_ready(S) %}<div class="persist-alert" role="status"><span><strong>The portal can't send email yet.</strong> Until the mail server, port, security (SSL/TLS or STARTTLS), a sender address and the app password are all saved, nobody can get sign-in codes, activation or password-reset emails: they're told to contact you instead. Personal mailboxes are never used instead.</span></div>{% endif %}
+    <form method="post" class="form formgrid"> <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="part" value="email">
+    <label>Mail server (SMTP) <input name="smtp_host" value="{{ S.smtp_host }}" placeholder="smtp.gmail.com"></label>
+    <div class="pair"><label>Port <input name="smtp_port" value="{{ S.smtp_port }}" inputmode="numeric" placeholder="587"></label>
+      <label>Security <select name="smtp_security">{% for v, label in security %}<option value="{{ v }}" {{ 'selected' if S.smtp_security == v }}>{{ label }}</option>{% endfor %}</select></label></div>
+    <label>Email account (username) <input name="smtp_user" value="{{ S.smtp_user }}" autocomplete="off"><span class="hint">For Gmail, your full Gmail address.</span></label>
+    <label>Password or app password <input type="password" name="smtp_password" autocomplete="new-password"><span class="hint">{% if S.smtp_password %}Saved ({{ S.smtp_password_method }}): type a new one only to change it.{% else %}For Gmail, the 16-letter app password.{% endif %}</span></label>
+    <label>Send from <input type="email" name="smtp_from" value="{{ S.smtp_from }}"><span class="hint">The sender address of every email the portal sends (activation, codes, resets, alerts). Optional if the username above is an email address.</span></label>
+    <label>Sender name <input name="smtp_from_name" value="{{ S.smtp_from_name or '' }}" maxlength="80" placeholder="{{ S.portal_name or 'Student Desk' }}"><span class="hint">Optional: the name shown next to the sender address.</span></label>
+    <label>Subject prefix <input name="email_prefix" value="{{ S.email_prefix or '[Student Desk]' }}" maxlength="40"><span class="hint">Starts the subject of every email, so they're easy to filter.</span></label>
+    <label>Portal address for links <input name="portal_url" value="{{ S.portal_url }}" placeholder="http://192.168.1.20:5000"><span class="hint">Optional: used for links in emails.</span></label>
+    <label>Extra address for security alerts <input name="parent_email" value="{{ S.parent_email }}" placeholder="alerts@example.com"><span class="hint">Optional. Everyone's own notifications go to their own email address.</span></label>
+    <label class="check full"><input type="checkbox" name="smtp_verify" value="1" {{ 'checked' if S.smtp_verify == '1' }}> Check the mail server's certificate (untick only for a home server with a self-signed certificate)</label>
+    <label class="check full"><input type="checkbox" name="email_attach" value="1" {{ 'checked' if S.email_attach == '1' }}> Attach the answers Excel file</label>
+    <div class="full form-actions"><button class="btn">Save email settings</button></div>
+  </form>
+  <form method="post" action="{{ url_for('parent_test_email') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small ghost">Send a test email</button></form>
+</section>
+<section class="sheet">
+  <h2>Claude marking (optional)</h2>
+  <p class="muted">With an API key from console.anthropic.com, work can be marked straight after it is handed in, and the student sees the result. Without a key, use the Excel download and claude.ai. API use is charged to your Anthropic account. The portal talks to the API over HTTPS, sends only the questions, mark schemes and answers (never the student's name), and stops at the daily limit you set.</p>
+  <form method="post" class="form grid2">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="part" value="claude">
+    <div class="full"><p class="lbl">Where the API key comes from</p>
+      <label class="check"><input type="radio" name="claude_key_source" value="env" {{ 'checked' if S.claude_key_source == 'env' }}> The Windows environment variable ANTHROPIC_API_KEY (most secure: the key is never stored by the portal){% if env_key %} <span class="tag tag-done">found</span>{% else %} <span class="tag tag-wait">not set</span>{% endif %}</label>
+      <label class="check"><input type="radio" name="claude_key_source" value="stored" {{ 'checked' if S.claude_key_source != 'env' }}> Saved in the portal, encrypted{% if S.claude_key_source != 'env' and S.claude_key %} ({{ S.claude_key_method }}){% endif %}</label></div>
+    <label>API key to save {% if S.claude_key and S.claude_key_source != 'env' %}(saved; type a new one to change it){% endif %} <input type="password" name="claude_key" autocomplete="off"></label>
+    <label>Most Claude markings per day <input name="claude_daily_cap" value="{{ S.claude_daily_cap }}" inputmode="numeric"> <span class="muted small">{{ used }} used today</span></label>
+    <label class="check"><input type="checkbox" name="help_claude" value="1" {{ 'checked' if S.help_claude == '1' }}> Let everyone ask Claude questions on the Help page</label>
+    <label>Most help questions per day <input name="help_claude_daily" value="{{ S.help_claude_daily }}" inputmode="numeric"></label>
+    <label>Model <select name="claude_model">{% for v, label in models %}<option value="{{ v }}" {{ 'selected' if S.claude_model == v }}>{{ label }}</option>{% endfor %}</select></label>
+    <label class="check"><input type="checkbox" name="claude_auto" value="1" {{ 'checked' if S.claude_auto == '1' }}> Mark with Claude as soon as work is handed in</label>
+    <label class="check"><input type="checkbox" name="show_results" value="1" {{ 'checked' if S.show_results == '1' }}> Show marks, feedback and model answers to the student once marked</label>
+    {% if S.claude_key %}<label class="check"><input type="checkbox" name="clear_key" value="1"> Remove the saved API key</label>{% endif %}
+    <div class="full"><button class="btn">Save Claude settings</button></div>
+  </form>
+  {% if S.claude_key %}<form method="post" action="{{ url_for('parent_test_claude') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small ghost">Test the API key</button></form>{% endif %}
+</section>
+<p class="muted small">The portal's name, its colour scheme and notes about students are on <a href="{{ url_for('admin_general') }}">Admin &gt; General settings</a>.</p>
+{% endblock %}

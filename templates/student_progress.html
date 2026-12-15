@@ -1,0 +1,56 @@
+{% extends "base.html" %}{% from "_macros.html" import score_card %}{% from "macros.html" import chart, bar, calendar, tip %}{% from "learning_macros.html" import mastery_map, exam_dates, revision_list with context %}
+{% block content %}
+<h1>My progress</h1>
+{% set pd = progress_for(me.id) %}
+<div class="statcards">
+  {{ score_card(pd.todo, 'To do', url_for('work_list', status='todo')) }}
+  {{ score_card(pd.inprog, 'In progress', url_for('work_list', status='inprog')) }}
+  {{ score_card(pd.waiting, 'Waiting for evaluation', url_for('work_list', status='waiting')) }}
+  <div class="stat"><span class="num">{{ pd.overall if pd.overall is not none else '–' }}{{ '%' if pd.overall is not none }}</span><span class="lbl2">My average</span></div>
+</div>
+<div class="two-col">
+  <section class="card"><h2>Where my work is</h2>{{ chart_pie(pd.segs, 'Where my work is')|safe }}</section>
+  <section class="card"><h2>My subjects</h2>{{ chart_bars(pd.subject_bars, 'My average score in each subject')|safe }}
+    <p class="muted small">Green: going well (70% or more). Amber: nearly there. Red: needs more work. Tap a bar to open the subject.</p></section>
+</div>
+<section class="card" id="pending"><h2>What's waiting for me</h2>
+  {% if pd.pending %}<div class="chips filterbar2" role="group" aria-label="Show">{% for k, l in [('all', 'All'), ('todo', 'To do'), ('inprog', 'In progress'), ('scheduled', 'Scheduled')] %}<button type="button" class="chip{{ ' on' if k == 'all' }}" data-filter="{{ k }}" data-target="pending-list">{{ l }}</button>{% endfor %}</div>
+  <ul class="rows" id="pending-list">{% for w in pd.pending %}<li data-state="{{ w.state }}"><span><strong>{{ w.title }}</strong> <span class="muted small">{{ w.kind|kindname }}{% if w.due %} &middot; due {{ w.due[:10] }}{% endif %}</span></span>
+    <span>{% if w.state == 'inprog' %}<a class="btn small" href="{{ url_for('take', tid=w.tid) }}">Continue</a>{% elif w.state == 'todo' %}<form method="post" action="{{ url_for('start', aid=w.aid) }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small">Start</button></form>{% else %}<span class="tag tag-wait">Opens {{ (w.opens or '')[:16] }}</span>{% endif %}</span></li>{% endfor %}</ul>
+  {% else %}<p class="empty">Nothing waiting. Well done! Pick a subject on <a href="{{ url_for('student_home') }}">My desk</a> to practise.</p>{% endif %}</section>
+<section class="card"><h2>Needs more work</h2>
+  {% if pd.weak %}<p class="muted small">Topics where you scored under 60%. A short quiz or your mistakes are the quickest way to improve.</p>
+  <ul class="rows">{% for t in pd.weak %}<li><span><strong>{{ t.label }}</strong> <span class="tag" style="background: {{ '#FDECEA' if t.pct < 50 else '#FFF4D6' }}">{{ t.pct }}%</span></span>
+    <span><form method="post" action="{{ url_for('make_test') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="subject_id" value="{{ t.sid }}"><input type="hidden" name="topic_id" value="{{ t.key }}"><input type="hidden" name="kind" value="quiz"><button class="btn small">Quiz me on this</button></form></span></li>{% endfor %}</ul>
+  <form method="post" action="{{ url_for('mistakes') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small ghost">Practise my mistakes</button></form>
+  {% elif pd.marked %}<p>No weak topics right now: every topic is at 60% or more.</p>{% else %}<p class="muted">This fills in once some of your work has been marked.</p>{% endif %}</section>
+<section class="card" id="mastery"><h2>My topics {{ tip('mastery-map', 'Green, amber and red by topic, with a Practise button') }}</h2>{{ mastery_map(mastery_for(me.id), me.id, 'student') }}</section>
+{% set cw = confident_wrong_for(me.id) %}{% set cal_ = calibration_for(me.id) %}
+<section class="sheet two"><div><h2>Sure, but not right {{ tip('confidence', 'How sure you were, compared with your marks') }}</h2>
+  {% if cw %}<p class="small">You were sure of these but lost marks. They're the most useful ones to look at again.</p><ul class="rows">{% for r in cw %}<li><span>{{ r.subject }}: {{ r.code }} {{ r.qno }} <span class="muted small">({{ '%g'|format(r.got) }}/{{ '%g'|format(r.max) }})</span></span><a href="{{ url_for('summary', tid=r.attempt_id) }}">Look again</a></li>{% endfor %}</ul>
+  {% else %}<p class="empty">Nothing here: when you mark an answer "Sure", it shows here if it turns out wrong.</p>{% endif %}</div>
+  <div><h2>How sure, and how right</h2><table class="data small">{% for v, l in CONFIDENCE %}<tr><td>{{ l }}</td><td class="num">{{ cal_[v].n|plural('answer', 'answers') }}</td><td class="num">{{ (cal_[v].pct ~ '% right') if cal_[v].pct is not none else '-' }}</td></tr>{% endfor %}</table>
+  <p class="muted small">If "Sure" answers are often wrong, slow down and check. If "Guess" answers are often right, trust yourself more.</p></div></section>
+{% set sg = signals_for(me.id) %}{% if sg %}<section class="sheet signals"><h2>Notes for this week</h2><ul>{% for s_ in sg %}<li>{{ s_.text }}</li>{% endfor %}</ul><p class="muted small">Your parents see the same notes.</p></section>{% endif %}
+<h2 class="section-gap">More detail</h2>
+<section class="sheet">
+  <h2>Marks over time</h2>
+  {{ chart(pts) }}
+</section>
+<section class="sheet"><h2>Study calendar</h2>{{ calendar(cal) }}</section>
+<section class="sheet two">
+  <div><h2>My strongest areas</h2>
+    {% if secs.strong %}<table class="data">{% for r in secs.strong %}<tr><td>{{ r.subject }}: {{ r.section }}</td><td class="num">{{ r.pct }}%</td><td class="w-bar">{{ bar(r.pct) }}</td></tr>{% endfor %}</table>
+    {% else %}<p class="muted">Appears once some work has been marked.</p>{% endif %}</div>
+  <div><h2>Areas to practise</h2>
+    {% if secs.weak %}<table class="data">{% for r in secs.weak %}<tr><td>{{ r.subject }}: {{ r.section }}</td><td class="num">{{ r.pct }}%</td><td class="w-bar">{{ bar(r.pct) }}</td></tr>{% endfor %}</table>
+    {% else %}<p class="muted">Appears once some work has been marked.</p>{% endif %}</div>
+</section>
+<section class="sheet">
+  <h2>Marked work</h2>
+  {% if stats.evaluated %}<div class="tscroll"><table class="data">
+    <thead><tr><th>Date</th><th>Subject</th><th>Work</th><th>Type</th><th class="num">Mark</th></tr></thead>
+    <tbody>{% for r in stats.evaluated|reverse %}<tr><td>{{ (r.submitted_at or "")[:10] }}</td><td>{{ r.subject }}</td><td><a href="{{ url_for('summary', tid=r.id) }}">{{ r.code }}</a></td><td>{{ r.kind|kindname }}</td><td class="num">{{ pct(r.score, r.max_score) }}%</td></tr>{% endfor %}</tbody>
+  </table></div>{% else %}<p class="empty">No marked work yet.</p>{% endif %}
+</section>
+{% endblock %}

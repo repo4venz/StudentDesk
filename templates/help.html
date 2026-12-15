@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 id="top">Help</h1>
+<form method="get" class="filterbar"><label>Search help <input name="q" value="{{ q }}" placeholder="e.g. surprise test, password, year 8" autofocus></label><button class="btn small">Search</button>{% if q %} <a href="{{ url_for('help_page') }}">Show all</a>{% endif %}</form>
+{% if can_ask %}<section class="sheet"><h2>Ask Claude</h2>
+  <form id="ask" class="form" data-url="{{ url_for('help_ask') }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Your question about using the portal <textarea name="question" rows="2" maxlength="600"></textarea></label><button class="btn small">Ask</button></form>
+  <div id="answer" class="note" hidden></div><p class="muted small">Answers come from Claude using this help. Don't type passwords or codes.</p></section>{% endif %}
+{% if q and not arts %}<p class="empty">Nothing matched "{{ q }}". Try other words.</p>{% endif %}
+{% if q %}<p class="muted">{{ arts|length }} topic{{ '' if arts|length == 1 else 's' }} found for "{{ q }}".</p>
+{% for a in arts %}<section class="sheet helpart" id="{{ a.id }}"><h2>{{ a.title }}</h2><p class="muted">{{ a.summary }}</p><p>{{ a.body }}</p></section>{% endfor %}
+{% else %}<section class="sheet"><h2>Contents</h2><div class="helptoc">{% for name, items in groups %}<div><h3 class="h3">{{ name }}</h3><ul>{% for a in items %}<li><a href="#{{ a.id }}">{{ a.title }}</a></li>{% endfor %}</ul></div>{% endfor %}</div></section>
+{% for name, items in groups %}<h2 class="helpsection">{{ name }}</h2>{% for a in items %}<section class="sheet helpart" id="{{ a.id }}"><h2>{{ a.title }}</h2><p class="muted">{{ a.summary }}</p><p>{{ a.body }}</p><p class="small"><a href="#top">Back to the top</a></p></section>{% endfor %}{% endfor %}{% endif %}
+{% endblock %}

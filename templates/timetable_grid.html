@@ -1,0 +1,6 @@
+{% macro ttgrid(rows, days, T, today=None, nowb=None) %}
+<div class="tscroll"><table class="ttgrid"><thead><tr><th>From</th><th>To</th>{% for d in days %}<th class="{{ 'today' if d == today }}">{{ T.DAYS[d] }}</th>{% endfor %}</tr></thead><tbody>
+{% for r in rows %}<tr><td class="nowrap">{{ T.fmt(r.start) }}</td><td class="nowrap">{{ T.fmt(r.end) }}</td>
+  {% for c in r.cells %}{% if c %}<td class="ttcell" style="background: {{ T.CATEGORIES[c.category][1] }}"{% if nowb and c.day == nowb.day and c.start == nowb.start and nowb.start <= r.start < nowb.end %} data-now="1"{% endif %}>{{ c.activity }}</td>{% else %}<td class="ttempty"></td>{% endif %}{% endfor %}</tr>{% endfor %}
+</tbody></table></div>
+{% endmacro %}

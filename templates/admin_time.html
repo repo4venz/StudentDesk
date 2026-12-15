@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block content %}
+{% if tech %}<h1>Admin</h1>{% set tab = 'time' %}{% include "admin_nav.html" %}{% else %}<h1>Portal time</h1>{% endif %}
+<section class="sheet two">
+  <div><h2>Clocks</h2>
+    {% for z, t in zone_clocks %}<p><span class="muted">{{ z }}</span><br><span class="bigclock">{{ t.strftime('%H:%M:%S') }}</span> <span class="muted">{{ t.strftime('%a %d %b') }}</span></p>{% endfor %}
+    <p class="muted small">This laptop's own clock says {{ sysnow.strftime('%H:%M:%S') }}.{% if S.ntp_last %} Measured {{ S.ntp_offset|plural('second', 'seconds') }} out; the portal {{ 'corrects' if S.ntp_apply == '1' else "doesn't correct" }} for this.{% endif %}</p>
+  </div>
+  <div><h2>Time servers</h2>
+    {% if rows and tech %}<table class="data small"><thead><tr><th>Server</th><th class="num">Offset</th><th class="num">Round trip</th><th>Level</th></tr></thead>
+      <tbody>{% for r in rows %}<tr><td>{{ r.server }}</td>{% if r.ok %}<td class="num">{{ '%+.3f'|format(r.offset) }} s</td><td class="num">{{ (r.delay * 1000)|round|int }} ms</td><td>stratum {{ r.stratum }}</td>{% else %}<td colspan="3" class="muted">no answer: {{ r.error }}</td>{% endif %}</tr>{% endfor %}</tbody></table>
+      <p class="muted small">Last check: {{ S.ntp_last }}</p>{% elif rows %}<p>{{ rows|selectattr('ok')|list|length }} of {{ rows|length }} time servers answered at the last check ({{ S.ntp_last }}).</p>{% else %}<p class="muted">Not checked yet.</p>{% endif %}
+    <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="sync"><button class="btn small">Check the time now</button></form>
+  </div>
+</section>
+<section class="sheet">
+  <h2>Settings</h2>
+  <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="save">
+    <div class="grid2"><label>Portal time zone <select name="tz_sel">{% for z in zones %}<option {{ 'selected' if z == S.time_tz }}>{{ z }}</option>{% endfor %}<option value="__custom">Other…</option></select></label>
+      <label>Other time zone <input name="tz_custom" placeholder="e.g. Europe/London"></label></div>
+    <div class="grid2"><label>Extra clocks <select name="extra" multiple size="5">{% for z in zones %}<option {{ 'selected' if z in extra_now }}>{{ z }}</option>{% endfor %}</select></label>
+      <label>Other extra clocks (comma-separated) <input name="extra_custom" placeholder="e.g. Asia/Kolkata"></label></div>
+    <p class="lbl">Time servers to check against (free public services)</p>
+    <div class="srvlist">{% for host, desc in free %}<label class="check"><input type="checkbox" name="srv" value="{{ host }}" {{ 'checked' if host in chosen }}> {{ desc }}{% if tech %} <code>{{ host }}</code>{% endif %}</label>{% endfor %}</div>
+    <label>Other time servers (comma-separated) <input name="srv_custom" value="{{ custom_servers }}"></label>
+    <label class="check"><input type="checkbox" name="ntp_enabled" value="1" {{ 'checked' if S.ntp_enabled == '1' }}> Check the time every 6 hours</label>
+    <label class="check"><input type="checkbox" name="ntp_apply" value="1" {{ 'checked' if S.ntp_apply == '1' }}> Correct the portal's clock if the laptop's clock is out</label>
+    <button class="btn">Save time settings</button></form>
+  <p class="muted small">Each person can also choose their own time zone under My account; times are then shown in their zone.</p>
+</section>
+{% if tech %}<section class="sheet">
+  <h2>Set the Windows clock to the same servers (optional)</h2>
+  <p>The portal corrects its own time, but you can also make Windows use these servers. Open Command Prompt as administrator and run:</p>
+  <pre>w32tm /config /manualpeerlist:"{{ servers }}" /syncfromflags:manual /update
+w32tm /resync</pre>
+</section>
+{% endif %}
+{% endblock %}

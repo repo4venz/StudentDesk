@@ -1,0 +1,19 @@
+{% set pr = my_prefs(me) %}
+<section class="sheet two">
+  <div id="display"><h2>Display and reading</h2>
+    <form method="post" action="{{ url_for('account_display') }}" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">{% if back_to %}<input type="hidden" name="back" value="{{ back_to }}">{% endif %}
+      <div class="pair"><label>Text size <select name="text">{% for v, l in [('normal', 'Normal'), ('large', 'Large'), ('larger', 'Larger')] %}<option value="{{ v }}" {{ 'selected' if pr.text == v }}>{{ l }}</option>{% endfor %}</select></label>
+        <label>Mode <select name="theme">{% for v, l in [('auto', 'Same as my device'), ('light', 'Light'), ('dark', 'Dark')] %}<option value="{{ v }}" {{ 'selected' if pr.theme == v }}>{{ l }}</option>{% endfor %}</select></label></div>
+      <label>Colour scheme <select name="scheme"><option value="portal" {{ 'selected' if pr.scheme == 'portal' }}>The portal's choice ({{ theme_names[portal_theme] }})</option>{% for k, n in available_themes %}<option value="{{ k }}" {{ 'selected' if pr.scheme == k }}{{ '=1' if k in ('dark-study', 'charcoal-espresso') }}>{{ n }}</option>{% endfor %}</select>
+        <span class="hint">Every colour scheme has a light and a dark look: Mode chooses which (Same as my device follows your phone or computer). Dark study and Charcoal espresso are dark schemes: Light mode shows their light companion. Classic navy and teal's dark look is Dark study.</span></label>
+      <label>Letters <select name="font"><option value="standard" {{ 'selected' if pr.font == 'standard' }}>Standard</option><option value="readable" {{ 'selected' if pr.font == 'readable' }}>Easier to read (wider spacing, helps with dyslexia)</option></select></label>
+      <label class="check"><input type="checkbox" name="read_aloud" value="1" {{ 'checked' if pr.read_aloud == '1' }}> Show "Read aloud" buttons on questions</label>
+      {% if me.email %}<label class="check"><input type="checkbox" name="digest" value="1" {{ 'checked' if pr.digest == '1' }}> Email me one summary of the day's important notices (at 6 pm)</label>{% endif %}
+      <button class="btn small">Save</button></form></div>
+  <div id="calendar"><h2>Calendar link</h2>
+    <p class="small">Exam dates, due dates and revision sessions in your phone's or computer's calendar (Google, Apple, Outlook): add a calendar "from URL" and paste the link.</p>
+    {% if session.get('cal_link') %}<p class="flash flash-ok small">Your link (shown only now): <code class="callink" data-copy>{{ session.pop('cal_link') }}</code></p>{% endif %}
+    <form method="post" action="{{ url_for('account_calendar') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">{% if back_to %}<input type="hidden" name="back" value="{{ back_to }}">{% endif %}<button class="btn small">{{ 'Make a new link' if me.cal_token else 'Make my calendar link' }}</button></form>
+    {% if me.cal_token %}<form method="post" action="{{ url_for('account_calendar') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">{% if back_to %}<input type="hidden" name="back" value="{{ back_to }}">{% endif %}<input type="hidden" name="act" value="stop"><button class="btn small ghost">Stop the link</button></form>{% endif %}
+    <p class="muted small">Anyone with the link can see these dates, so keep it private. Making a new link stops the old one.</p></div>
+</section>

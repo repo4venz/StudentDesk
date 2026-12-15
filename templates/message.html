@@ -1,0 +1,4 @@
+{% extends "base.html" %}
+{% block content %}<section class="sheet narrow"><h1>{{ title }}</h1><p>{{ text }}</p>{% if ecode %}<p class="muted small">Error code: <code>{{ ecode }}</code>{% if me and 'audit' not in caps %} (quote it if you ask for help){% endif %}</p>{% endif %}
+{% if back %}<p class="buttons">{% if me %}<a class="btn small" href="{{ url_for('home') }}">Go to my home page</a>{% else %}<a class="btn small" href="{{ url_for('login') }}">Sign in</a>{% endif %}
+  <a class="btn small ghost" href="{{ url_for('home') }}" data-back>Go back</a></p>{% endif %}{% if link %}<p class="buttons"><a class="btn" href="{{ link }}">{{ link_label or 'Continue' }}</a></p>{% endif %}</section>{% endblock %}

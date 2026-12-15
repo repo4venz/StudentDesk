@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% from "macros.html" import tip %}
+{% block content %}
+<h1>Admin</h1>{% set tab = 'otp' %}{% include "admin_nav.html" %}
+<section class="sheet"><h2>Ways to send sign-in codes {{ tip('admin-otp', 'Free and paid ways to deliver 2-step codes') }}</h2>
+  <p>Choose which ways people can pick from under My account. (Email isn't listed: anyone with an email address can already sign in with an email code.) Codes by message only count at home; from the internet the authenticator app is always required.</p>
+  <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">
+    
+    <label class="check"><input type="checkbox" name="ch_telegram" value="1" {{ 'checked' if 'telegram' in S.otp_channels }}> Telegram (free)</label>
+    <label>Telegram bot token {% if S.telegram_bot_token %}(saved){% endif %} <input type="password" name="telegram_bot_token" autocomplete="off" placeholder="from @BotFather"></label>
+    <label class="check"><input type="checkbox" name="ch_ntfy" value="1" {{ 'checked' if 'ntfy' in S.otp_channels }}> Phone notification with the ntfy app (free)</label>
+    <label>ntfy server <input name="ntfy_server" value="{{ S.ntfy_server }}"></label>
+    <label class="check"><input type="checkbox" name="ch_textbelt" value="1" {{ 'checked' if 'textbelt' in S.otp_channels }}> Text message via Textbelt (free key 'textbelt' sends 1 text a day; buy a key for more)</label>
+    <label>Textbelt key {% if S.textbelt_key and S.textbelt_key != 'textbelt' %}(own key saved){% endif %} <input type="password" name="textbelt_key" autocomplete="off" placeholder="leave empty to keep"></label>
+    <button class="btn">Save</button></form>
+  <p class="muted small">Now available: {{ on|join(', ') or 'none' }}. Paid SMS (Twilio or a gateway) is on the Paid SMS tab.</p>
+  <details><summary>Setting up Telegram (technical)</summary><ol class="steps"><li>In Telegram, message @BotFather, send /newbot and follow the steps; copy the token here.</li>
+    <li>Each person opens the bot and presses Start (bots can only message people who've started them), then gets their chat ID from @userinfobot and enters it under My account.</li></ol></details>
+  <details><summary>About ntfy privacy (technical)</summary><p>Anyone who knows a topic name on a public ntfy server can read it. The portal makes long random topic names and codes expire in 5 minutes. For stronger privacy, run your own ntfy server with access control and enter its address above.</p></details>
+</section>
+{% endblock %}

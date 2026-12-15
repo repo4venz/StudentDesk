@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Admin</h1>{% set tab = 'backups' %}{% include "admin_nav.html" %}
+<section class="sheet">
+  <h2>Your data is kept safe between updates</h2>
+  <p>Everything the portal stores (accounts, questions, answers, marks, pictures and settings) is in this folder, separate from the program:</p>
+  <p><code>{{ data_dir }}</code></p>
+  <p class="muted">Installing a new version of the portal never touches this folder. The portal also saves a backup here every day, before every update, and before anything is deleted.</p>
+  <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="part" value="now"><button class="btn">Make a backup now</button></form>
+</section>
+<section class="sheet">
+  <h2>Saved backups</h2>
+  {% if items %}<form method="post" id="delete-backups"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="part" value="delete"></form>
+  <div class="tscroll"><table class="data"><thead><tr><th><input type="checkbox" data-check-all="pick" form="delete-backups" aria-label="Tick every backup"></th><th>Made</th><th>Why</th><th class="num">Size</th><th></th></tr></thead>
+    <tbody>{% for b in items %}<tr><td><input type="checkbox" name="pick" value="{{ b.name }}" form="delete-backups" aria-label="Tick {{ b.name }}"></td><td class="nowrap" data-sort="{{ b.name[17:32] }}">{{ b.when }}</td><td>{{ b.reason|replace('-', ' ') }}</td><td class="num">{{ (b.size / 1024 / 1024)|round(1) }} MB</td>
+      <td class="nowrap"><a href="{{ url_for('parent_backup_download', name=b.name) }}">Download (encrypted)</a>
+        <form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="part" value="restore"><input type="hidden" name="name" value="{{ b.name }}"><button class="linkbtn" data-confirm="Go back to this backup? Anything done since it was made will be replaced (a backup of now is saved first).">Restore</button></form></td></tr>{% endfor %}</tbody></table></div>
+  <div class="actions-row"><label class="check inline-check"><input type="checkbox" name="confirm" value="1" form="delete-backups"> Yes, delete the ticked backups</label>
+    <button class="btn small danger" form="delete-backups" data-confirm="Delete the ticked backups from this laptop? They can't be brought back.">Delete ticked backups</button>
+    <span class="muted small">Backups you keep elsewhere (downloads, off-site copies) aren't touched.</span></div>
+  {% else %}<p class="empty">No backups yet.</p>{% endif %}
+  <p class="muted small">Copy a downloaded backup to a USB stick or cloud drive now and then, in case the laptop fails.</p>
+</section>
+{% set rt = restore_status() %}<section class="sheet" id="restore-test"><h2>Restore test</h2>
+  <p>Once a week the portal opens the newest backup in a scratch folder, exactly as a restore would, and checks it's complete. Nothing in the portal is changed.</p>
+  {% if rt %}<p class="flash {{ 'flash-ok' if rt.ok else 'flash-error' }}">{{ 'Passed' if rt.ok else 'Failed' }} on {{ rt.when[:16] }}: {{ rt.text }}</p>{% else %}<p class="muted">Not run yet.</p>{% endif %}
+  <form method="post" action="{{ url_for('admin_restore_test') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small">Test-restore the newest backup now</button></form></section>
+<section class="sheet narrow-ish">
+  <h2>Restore from a file</h2>
+  <p>Use a backup downloaded from this page, or an off-site copy (.sdbk files are encrypted: type the passphrase).</p>
+  <form method="post" action="{{ url_for('admin_restore_file') }}" enctype="multipart/form-data" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Backup file (.zip or .sdbk) <input type="file" name="file" accept=".zip,.sdbk" required></label>
+    <label>Passphrase (encrypted backups only) <input type="password" name="passphrase" autocomplete="off"></label>
+    <button class="btn" data-confirm="Replace everything in the portal with this backup? A backup of now is saved first.">Restore this backup</button></form>
+</section>
+{% endblock %}

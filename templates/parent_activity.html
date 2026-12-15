@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Activity</h1>
+<form class="filterbar" method="get">
+  <label>From <input type="date" name="from" value="{{ d1 }}"></label>
+  <label>To <input type="date" name="to" value="{{ d2 }}"></label>
+  <label>Who <select name="who"><option value="student" {{ 'selected' if who == 'student' }}>Student</option><option value="parent" {{ 'selected' if who == 'parent' }}>Parent</option><option value="all" {{ 'selected' if who == 'all' }}>Everyone</option>{% for p in people %}<option value="{{ p.id }}" {{ 'selected' if who == p.id|string }}>{{ p.name }} ({{ p.role }})</option>{% endfor %}</select></label>
+  <button class="btn small">Show</button>
+</form>
+<section class="sheet">
+  {% if rows %}<div class="tscroll"><table class="data">
+    <thead><tr><th>Date and time</th><th>Who</th><th>What</th><th>Details</th></tr></thead>
+    <tbody>{% for r in rows %}<tr><td class="nowrap">{{ fmt_time(r.ts) }}</td><td>{{ r.name or 'Portal' }}</td><td>{{ r.action }}</td><td>{{ r.detail }}</td></tr>{% endfor %}</tbody>
+  </table></div>{% else %}<p class="empty">No activity between these dates.</p>{% endif %}
+</section>
+{% endblock %}

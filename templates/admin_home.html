@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Admin</h1>
+{% set ast = admin_stats() %}
+<div class="statcards">
+  <a class="stat" href="{{ url_for('admin_users') }}"><span class="num">{{ ast.users.get('student', 0) }}</span><span class="lbl2">Students</span></a>
+  <a class="stat" href="{{ url_for('admin_users') }}"><span class="num">{{ ast.users.get('parent', 0) }}</span><span class="lbl2">Parents</span></a>
+  <a class="stat" href="{{ url_for('admin_users') }}"><span class="num">{{ ast.users.get('admin', 0) }}</span><span class="lbl2">Admins</span></a>
+  <div class="stat"><span class="num">{{ ast.week }}</span><span class="lbl2">Tests started this week</span></div>
+  <a class="stat {{ 'stat-bad' if ast.errors }}" href="{{ url_for('admin_errors') }}"><span class="num">{{ ast.errors }}</span><span class="lbl2">Error log</span></a>
+  <a class="stat {{ '' if ast.db_ok else 'stat-bad' }}" href="{{ url_for('admin_database') }}"><span class="num">{{ 'OK' if ast.db_ok else '!' }}</span><span class="lbl2">Database check</span></a>
+</div>
+<p><a class="btn small ghost" href="{{ url_for('admin_database') }}">Database check</a> <a class="btn small ghost" href="{{ url_for('admin_versions') }}">Versions and rollback</a> <a class="btn small ghost" href="{{ url_for('admin_errors') }}">Error log</a></p>{% set tab = 'home' %}{% include "admin_nav.html" %}
+{% if me.role == 'god' %}<p class="flash flash-error">You are in god mode. Every action is recorded. Parent pages: <a href="{{ url_for('parent_home') }}">Overview</a>, <a href="{{ url_for('parent_results') }}">Results</a>.</p>{% endif %}
+<section class="sheet two">
+  <div><h2>Accounts</h2>
+    <p class="stats-line"><span><strong>{{ counts.get('admin', 0) }}</strong> admin</span><span><strong>{{ counts.get('parent', 0) }}</strong> parents</span><span><strong>{{ counts.get('student', 0) }}</strong> students</span></p>
+    {% if no2fa %}<p class="flash flash-error">Without 2-step sign-in (they can't use the portal from outside the home): {{ no2fa|map(attribute='username')|join(', ') }}</p>{% endif %}
+    {% if unlinked %}<p class="flash flash-error">Students not linked to a parent: {{ unlinked|map(attribute='name')|join(', ') }}. Link them on <a href="{{ url_for('admin_users') }}">Users</a>.</p>{% endif %}
+    <p><a class="btn small" href="{{ url_for('admin_users') }}">Manage users</a></p></div>
+  <div><h2>Status</h2>
+    <table class="data small">
+      <tr><td>Portal time</td><td>{{ now.strftime('%a %d %b %Y, %H:%M:%S') }} {{ S.time_tz }}{% if S.ntp_last %}<br><span class="muted">checked {{ S.ntp_last }}, offset {{ S.ntp_offset }} s</span>{% endif %}</td></tr>
+      <tr><td>Sign-ins</td><td>{{ fails }} failed in the last 24 hours; {{ bans }} blocked addresses</td></tr>
+      <tr><td>HTTPS</td><td>{% if S.https == '1' %}on{% if cert_left is not none %}, certificate has {{ cert_left|plural('day', 'days') }} left{% endif %}{% else %}off{% endif %}</td></tr>
+      <tr><td>Last backup</td><td>{{ backups[0].when if backups else 'none yet' }}</td></tr>
+    </table></div>
+</section>
+{% include "attention.html" %}
+{% set bs = backup_status() %}<section class="card"><h2>Backups and disaster recovery</h2>
+  <p>Local backups: {{ bs.count }}{% if bs.last %} (latest {{ bs.last }}){% endif %}. Off-site copies: <strong>{{ 'none switched on' if bs.offsite == 'off' else bs.offsite }}</strong>{% if bs.offsite_last %}, last run {{ bs.offsite_last }}{% endif %}.</p>
+  {% if bs.offsite_failed %}<p class="flash flash-error small">The last off-site backup didn't reach {{ bs.offsite_failed|join(', ') }}. Off-site backups shows what to do.</p>{% endif %}
+  {% set hs = health_summary() %}{% if hs %}<p class="health-overall lvl-{{ hs }} small">{{ {'green': 'Health: everything looks fine.', 'amber': 'Health: a few things are worth a look.', 'red': 'Health: something needs attention now.'}[hs] }} <a href="{{ url_for('admin_health') }}">Open Health</a></p>{% endif %}
+  <p class="buttons"><a class="btn small" href="{{ url_for('admin_offsite') }}">Off-site backups</a> <a class="btn small ghost" href="{{ url_for('parent_backups') }}">Backups and restore</a> <a class="btn small ghost" href="{{ url_for('admin_versions') }}">Versions, upgrades and rollback</a></p>
+  <p class="muted small">Upgrades never delete settings, progress, questions or answers: a backup is made first, the data is only added to and checked, and the old program is kept for rollback. On a new laptop, the set-up page can restore an off-site backup.</p></section>
+{% endblock %}

@@ -1,0 +1,30 @@
+{% extends "base.html" %}{% from "_macros.html" import jump_form %}{% from "macros.html" import status %}
+{% block content %}
+<h1>Results</h1>
+{{ jump_form() }}
+<form class="filterbar" method="get">
+  {% if kids|length > 1 %}<label>Student <select name="who"><option value="">All</option>{% for k in kids %}<option value="{{ k.id }}" {{ 'selected' if f.get('who') == k.id|string }}>{{ k.name }}</option>{% endfor %}</select></label>{% endif %}
+  <label>Subject <select name="subject"><option value="">All</option>{% for s in subjects %}<option value="{{ s.id }}" {{ 'selected' if f.get('subject') == s.id|string }}>{{ s.name }}</option>{% endfor %}</select></label>
+  <label>Type <select name="kind"><option value="">All</option>{% for k in kinds %}<option {{ 'selected' if f.get('kind') == k }}>{{ k }}</option>{% endfor %}</select></label>
+  <label>Status <select name="status"><option value="">All</option><option value="submitted" {{ 'selected' if f.get('status') == 'submitted' }}>Waiting for evaluation</option><option value="evaluated" {{ 'selected' if f.get('status') == 'evaluated' }}>Marked</option><option value="in_progress" {{ 'selected' if f.get('status') == 'in_progress' }}>In progress</option></select></label>
+  <label>From <input type="date" name="from" value="{{ f.get('from', '') }}"></label>
+  <label>To <input type="date" name="to" value="{{ f.get('to', '') }}"></label>
+  <button class="btn small">Show</button>
+</form>
+<form method="post" action="{{ url_for('parent_download_many') }}">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<section class="sheet">
+  <div class="sheet-tools"><button class="btn small">Download ticked for Claude</button> <a class="btn small ghost" href="{{ url_for('parent_upload_eval') }}">Upload an evaluation</a></div>
+  {% if rows %}<div class="tscroll"><table class="data">
+    <thead><tr><th><input type="checkbox" data-check-all="ids" aria-label="Tick all"></th><th>Started</th><th>Student</th><th>Subject</th><th>Work</th><th>Test and attempt ID</th><th>Type</th><th>Attempt</th><th>Answered</th><th>Time</th><th class="num">Mark</th><th>Status</th></tr></thead>
+    <tbody>{% for r in rows %}<tr>
+      <td>{% if r.status != 'in_progress' %}<input type="checkbox" name="ids" value="{{ r.id }}" aria-label="Tick {{ r.code }}">{% endif %}</td>
+      <td class="nowrap">{{ fmt_time(r.started_at) }}</td><td>{{ r.student }}</td><td>{{ r.subject }}</td>
+      <td><a href="{{ url_for('parent_attempt', tid=r.id) }}">{{ r.code }}</a> <span class="muted small">{{ r.title }}</span></td><td class="ids">{% set i_ = att_ids(r.id) %}<code>{{ i_.test }}</code><br><code>{{ i_.attempt }}</code></td><td>{{ r.kind|kindname }}</td>
+      <td>{{ r.attempt_no }} of {{ r.tries }}</td><td>{{ r.na }} / {{ r.nq }}</td><td class="nowrap">{{ fmt_secs(r.time_spent) if r.time_spent else '' }}</td>
+      <td class="num">{% if r.status == 'evaluated' %}{{ '%g'|format(r.score) }} / {{ '%g'|format(r.max_score) }} ({{ pct(r.score, r.max_score) }}%){% endif %}</td><td>{{ status(r) }}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>{% else %}<p class="empty">Nothing matches these filters.</p>{% endif %}
+</section>
+</form>
+{% endblock %}

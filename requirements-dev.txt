@@ -1,0 +1,4 @@
+# For running the automated checks (not needed to run the portal)
+pytest>=8
+pytest-playwright>=0.5
+# then: python -m playwright install chromium firefox

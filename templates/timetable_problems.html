@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="sheet narrow-ish"><h1>The timetable wasn't saved</h1>
+  <p>Please fix these first. Nothing was changed.</p>
+  <ul class="errors">{% for e in errs[:40] %}<li>{{ e }}</li>{% endfor %}</ul>
+  <p><a class="btn" href="{{ back }}">Go back</a></p></section>
+{% endblock %}

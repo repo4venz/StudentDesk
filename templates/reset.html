@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block bodyclass %}auth{% endblock %}
+{% block content %}
+<section class="sheet narrow">
+  <h1>Choose a new password</h1>
+  {% if stage == 'bad' %}<div class="persist-alert" role="alert"><span>{{ why }}</span></div>
+    <p><a class="btn small" href="{{ url_for('forgot_password') }}">Ask for a new link</a> <a class="btn small ghost" href="{{ url_for('login') }}">Sign in</a></p>
+  {% else %}<p>Type the 6-digit code from the email, then your new password. You don't need your old password.</p>
+    <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="text" name="username" value="{{ who.username }}" autocomplete="username" hidden>
+      <label>Code from the email <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required autofocus></label>
+      <label>New password (at least {{ min_len }} characters{% if min_len >= 10 %}, mixing letters, numbers or symbols{% endif %}) <input type="password" name="new" autocomplete="new-password" required></label>
+      <label>New password again <input type="password" name="confirm" autocomplete="new-password" required></label>
+      <button class="btn">Save my new password</button></form>
+    <p class="muted small">The link and code work once, for 30 minutes. After 5 wrong codes they stop working.</p>{% endif %}
+</section>
+{% endblock %}

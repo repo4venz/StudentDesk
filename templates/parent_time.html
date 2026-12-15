@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% from "macros.html" import switcher %}
+{% block content %}
+{{ switcher(stu, 'parent_time') }}
+<h1>Time: {{ stu.name }}</h1>
+<p class="lead">How long each piece of work took, how much of it was active and how much was idle (no typing, clicking or scrolling for {{ (S.idle_after or '60')|int|plural('second', 'seconds') }}, set on Tests &gt; Timers). Time with the test in another tab isn't counted. Open any bar to see its sections, then its questions.</p>
+<form class="filterbar" method="get"><input type="hidden" name="student" value="{{ stu.id }}"><label>Type of work <select name="kind" data-autosubmit="1"><option value="">All types</option>{% for k in kinds %}<option value="{{ k }}" {{ 'selected' if kind == k }}>{{ k|kindname }}</option>{% endfor %}</select></label><button class="btn small">Show</button></form>
+<section class="sheet"><h2>Duration, active and idle time per attempt</h2><p class="chartscope">{{ stu.name }} · the last 20 pieces of work handed in{{ (' · ' ~ kind|kindname) if kind }} · minutes and seconds</p>
+  {% if atts %}<p class="tkey"><span class="sw t-total"></span> Overall duration <span class="sw t-act"></span> Active <span class="sw t-idl"></span> Idle</p>
+  <div class="tlist">{% for a in atts %}
+    <details class="trow"><summary aria-label="{{ a.t.subject }} {{ a.t.code }}: overall {{ fmt_secs(a.total) }}, active {{ fmt_secs(a.act) }}, idle {{ fmt_secs(a.idl) }}. Open to see sections.">
+      <span class="tname"><strong>{{ a.t.subject }}: {{ a.t.code }}</strong><br><span class="muted small">{{ a.t.kind|kindname }} · {{ fmt_time(a.t.submitted_at or a.t.started_at) }} · <code>{{ a.t.attempt_id }}</code></span></span>
+      <span class="tbars"><span class="tbar t-total" style="width: {{ (100 * a.total / top)|round(1) }}%"></span><span class="tbar t-act" style="width: {{ (100 * a.act / top)|round(1) }}%"></span><span class="tbar t-idl" style="width: {{ (100 * a.idl / top)|round(1) }}%"></span></span>
+      <span class="tnums num">{{ fmt_secs(a.total) }}<br><span class="muted small">{{ fmt_secs(a.act) }} active · {{ fmt_secs(a.idl) }} idle</span></span></summary>
+      <div class="tdrill"><div class="tscroll"><table class="data small"><thead><tr><th>Section</th><th class="num">Questions</th><th class="num">Active</th><th class="num">Idle</th><th class="num">Average per question</th><th class="num">Marks</th></tr></thead><tbody>
+        {% for s in a.sections %}<tr><td colspan="6" class="tsec"><details><summary>{{ s.name }} <span class="muted small">({{ s.qs|length|plural('question', 'questions') }}: {{ fmt_secs(s.act) }} active, {{ fmt_secs(s.idl) }} idle{% if a.t.status == 'evaluated' %}, {{ '%g'|format(s.got) }} / {{ '%g'|format(s.max) }} marks{% endif %})</span></summary>
+          <table class="data small"><thead><tr><th>Question</th><th class="num">Active</th><th class="num">Idle</th><th class="num">Marks</th></tr></thead><tbody>
+          {% for q in s.qs %}<tr><td>{{ q.qno }}</td><td class="num">{{ fmt_secs(q.act) }}</td><td class="num">{{ fmt_secs(q.idl) }}</td><td class="num">{% if q.got is not none %}{{ '%g'|format(q.got) }} / {{ '%g'|format(q.max) }}{% else %}not yet{% endif %}</td></tr>{% endfor %}</tbody></table></details></td></tr>{% endfor %}
+      </tbody></table></div><p><a href="{{ url_for('parent_attempt', tid=a.t.id) }}">Open this attempt</a></p></div></details>{% endfor %}</div>
+  {% else %}<p class="empty">No work handed in yet{{ ' of this type' if kind }}. Time appears here once your child hands something in.</p>{% endif %}</section>
+<section class="sheet"><h2>Average time per question, by section, slowest first</h2><p class="chartscope">{{ stu.name }} · the same attempts · active seconds per question</p>
+  {% if sec_rows %}<div class="tlist">{% for s in sec_rows %}<details class="trow"><summary aria-label="{{ s.subject }}: {{ s.name }}: {{ s.avg }} seconds per question on average. Open to see each question.">
+      <span class="tname"><strong>{{ s.name }}</strong><br><span class="muted small">{{ s.subject }} · {{ s.n|plural('question', 'questions') }}</span></span>
+      <span class="tbars"><span class="tbar t-act" style="width: {{ (100 * s.avg / stop)|round(1) }}%"></span></span><span class="tnums num">{{ fmt_secs(s.avg) }}<br><span class="muted small">per question</span></span></summary>
+      <div class="tdrill"><div class="tscroll"><table class="data small"><thead><tr><th>Work</th><th>Attempt ID</th><th>Question</th><th class="num">Active</th><th class="num">Idle</th><th class="num">Marks</th></tr></thead><tbody>
+      {% for i in s["items"]|sort(attribute='act', reverse=True) %}<tr><td><a href="{{ url_for('parent_attempt', tid=i.tid) }}">{{ i.code }}</a></td><td><code>{{ i.attempt_id }}</code></td><td>{{ i.qno }}</td><td class="num">{{ fmt_secs(i.act) }}</td><td class="num">{{ fmt_secs(i.idl) }}</td><td class="num">{% if i.got is not none %}{{ '%g'|format(i.got) }} / {{ '%g'|format(i.max) }}{% else %}not yet{% endif %}</td></tr>{% endfor %}
+      </tbody></table></div></div></details>{% endfor %}</div>
+  {% else %}<p class="empty">Shown once some work has been handed in.</p>{% endif %}</section>
+{% endblock %}

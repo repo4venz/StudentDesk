@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% from "_macros.html" import empty_state %}
+{% block content %}
+{% if not mine and not kid %}<h1>Work list</h1><p class="empty">No children are linked to your account yet. Ask the portal's admin to link them (they do this in Admin > Users).</p>{% else %}
+<p class="crumbs"><a href="{{ url_for('student_progress') if mine else url_for('parent_progress', student=kid.id) }}">{{ 'My progress' if mine else kid.name ~ "'s progress" }}</a></p>
+<h1>{{ STATES[st] }}{{ '' if mine else ': ' ~ kid.name }}</h1>
+<nav class="viewtabs" aria-label="Status">{% for k, l in STATES.items() %}<a class="{{ 'on' if k == st }}" href="{{ url_for('work_list', status=k, student=None if mine else kid.id) }}">{{ l }} ({{ counts[k] }})</a>{% endfor %}</nav>
+<section class="sheet">{% if items %}<div class="tscroll"><table class="data"><thead><tr><th>Work</th><th>Type</th><th>{{ {'todo': 'Due', 'scheduled': 'Opens', 'inprog': 'Started', 'waiting': 'Handed in', 'marked': 'Marked'}[st] }}</th>{% if st == 'marked' %}<th class="num">Score</th>{% endif %}<th></th></tr></thead><tbody>
+  {% for i in items %}<tr><td><strong>{{ i.title }}</strong></td><td>{{ i.kind }}</td>
+    <td class="nowrap">{% if st == 'todo' %}{{ i.due or 'no date' }}{% elif st == 'scheduled' %}{{ fmt_time(i.opens) if i.opens else '' }}{% elif i.when %}{{ fmt_time(i.when) }}{% endif %}</td>
+    {% if st == 'marked' %}<td class="num">{{ '%g'|format(i.score or 0) }}/{{ '%g'|format(i.max or 0) }}</td>{% endif %}
+    <td class="nowrap">{% if mine %}{% if st == 'todo' %}<form method="post" action="{{ url_for('start', aid=i.aid) }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small">Start</button></form>
+      {% elif st == 'inprog' %}<a class="btn small" href="{{ url_for('take', tid=i.tid) }}">Carry on</a>{% elif st in ('waiting', 'marked') %}<a href="{{ url_for('summary', tid=i.tid) }}">See it</a>{% endif %}
+    {% else %}{% if st in ('waiting', 'marked') and i.tid %}<a href="{{ url_for('parent_attempt', tid=i.tid) }}">{{ 'Evaluate it' if st == 'waiting' else 'See it' }}</a>{% elif st in ('todo', 'scheduled') %}<a href="{{ url_for('parent_assignments', student=kid.id) }}">Scheduled work</a>{% endif %}{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}{{ empty_state('Nothing ' ~ STATES[st]|lower ~ ' right now.', 'Choose another tab to see the rest of the work.') }}{% endif %}</section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,26 @@
+{% extends "base.html" %}{% from "_macros.html" import pagination %}
+{% block content %}
+<h1>Admin</h1>{% set tab = 'audit' %}{% include "admin_nav.html" %}
+<p>Every action by every account is recorded, including sign-ins, pages opened, answers handed in, uploads, downloads, deletions, setting changes and blocked requests. Each line is linked to the one before it, so any edit or deletion can be detected. Only admins and auditors can see this page. Click a column heading to sort, drag its edge to resize.</p>
+<p class="muted small">Log files (one per day) are in <code>{{ folder }}</code>; you can copy them from there for an investigation.</p>
+<form class="filterbar" method="get">
+  <label>From <input type="date" name="from" value="{{ d1 }}"></label><label>To <input type="date" name="to" value="{{ d2 }}"></label>
+  <label>Account <select name="user"><option value="">Everyone</option>{% for u in users %}<option {{ 'selected' if f.get('user') == u }}>{{ u }}</option>{% endfor %}<option {{ 'selected' if f.get('user') == '(recovery)' }}>(recovery)</option></select></label>
+  <label>Type <select name="category"><option value="">All</option>{% for c in ['auth', 'activity', 'security', 'firewall', 'settings', 'recovery', 'audit', 'request', 'system'] %}<option {{ 'selected' if f.get('category') == c }}>{{ c }}</option>{% endfor %}</select></label>
+  <label>Address starts with <input name="ip" value="{{ f.get('ip', '') }}" style="max-width: 10em"></label>
+  <label>Search <input type="search" name="q" value="{{ f.get('q', '') }}" maxlength="200" placeholder="account, action, details, page, address"></label>
+  <button class="btn small">Show</button>{% if filtered %} <a class="btn small ghost" href="{{ url_for('parent_audit') }}">Clear filters</a>{% endif %}
+</form>
+<p class="actions">
+  <a class="btn small ghost" href="{{ url_for('parent_audit_download', format='csv', **{'from': d1, 'to': d2, 'user': f.get('user', ''), 'category': f.get('category', ''), 'ip': f.get('ip', ''), 'q': f.get('q', '')}) }}">Download these as CSV (Excel)</a>
+  <a class="btn small ghost" href="{{ url_for('parent_audit_download', format='zip', **{'from': d1, 'to': d2}) }}">Download the log files (ZIP) for these dates</a>
+  <a class="btn small ghost" href="{{ url_for('parent_audit', verify=1, **{'from': d1, 'to': d2}) }}">Check the log hasn't been changed</a>
+</p>
+{% if verify %}<p class="flash {{ 'flash-ok' if verify[0] else 'flash-error' }}">Checked {{ verify[1] }} log lines: {{ 'no edits or deletions found.' if verify[0] else verify[2] }}</p>{% endif %}
+<section class="sheet">
+  <p class="muted small">{{ total|plural('entry', 'entries') }} match, newest first{% if pages > 1 %}: page {{ page }} of {{ pages }}, 100 a page{% endif %}.</p>
+  <div class="tscroll"><table class="data small auditlog"><thead><tr><th>Time</th><th>Account</th><th>Type</th><th>What</th><th>Details</th><th>IP address</th><th>Device</th><th>Result</th></tr></thead>
+    <tbody>{% for e in rows %}<tr class="{{ 'warnrow' if e.category in ('security', 'firewall', 'recovery') or (e.status|string)[:1] in ('4', '5') }}"><td class="nowrap" data-sort="{{ e.utc or e.ts }}" title="UTC {{ e.utc }} · {{ e.zone }}">{{ grid_time(e.ts, e.utc) }}</td><td>{{ e.user }}</td><td>{{ e.category }}</td><td>{{ e.action }}</td><td>{{ e.detail }}{% if e.path and e.category != 'request' %} <span class="muted">{{ e.path }}</span>{% endif %}</td><td>{{ e.ip }}</td><td class="small">{% if e.v == 2 %}{{ e.device }}<br><span class="muted">{{ e.mac }}<br>{{ e.client }}</span>{% endif %}</td><td>{{ e.status }}</td></tr>{% else %}<tr><td colspan="8" class="empty">No entries match these filters.</td></tr>{% endfor %}</tbody></table></div>
+  {{ pagination(total, 100, page, 'parent_audit', dict(request.args.items())) }}
+</section>
+{% endblock %}

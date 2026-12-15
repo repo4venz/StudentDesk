@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Upload Claude's evaluation</h1>
+<section class="sheet narrow-ish">
+  <ol class="steps">
+    <li>On the Results page, download the answers as an Excel file.</li>
+    <li>Open claude.ai, attach the file and paste the prompt from its 'How to use' sheet.</li>
+    <li>Download the completed file Claude gives back.</li>
+    <li>Upload it here. Marks, feedback and model answers are added to each attempt.</li>
+  </ol>
+  <form method="post" enctype="multipart/form-data" class="form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Completed Excel file (.xlsx) <input type="file" name="file" accept=".xlsx" required></label>
+    <button class="btn">Upload evaluation</button>
+  </form>
+</section>
+{% if report %}
+<section class="sheet">
+  <h2>{{ 'Upload complete' if report.ok else ('Nothing was changed: ' ~ report.errors|length|plural('problem', 'problems') ~ ' to fix' if report.rejected else 'Uploaded with some problems') }}</h2>
+  {% if report.rejected %}<p>The file was checked first and something didn't match, so no marks were saved. Fix the rows below in the file (or download it again from the portal) and upload it again.</p>{% endif %}
+  {% if report.updated %}<ul>{% for u in report.updated %}<li>{{ u }}</li>{% endfor %}</ul>{% endif %}
+  {% if report.warnings %}<details><summary>{{ report.warnings|length|plural('question', 'questions') }} left unmarked</summary><ul>{% for w in report.warnings[:60] %}<li>{{ w }}</li>{% endfor %}</ul></details>{% endif %}
+  {% if report.errors %}<p>{{ 'Problems found:' if report.rejected else "Rows that couldn't be used:" }}</p><ul class="errors">{% for e in report.errors[:40] %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+  <p><a href="{{ url_for('parent_results') }}">Go to Results</a></p>
+</section>
+{% endif %}
+{% endblock %}

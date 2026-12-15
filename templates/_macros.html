@@ -1,0 +1,35 @@
+{# Shared building blocks for every page: form fields, status badges, score cards, empty states and pagination. #}
+{% macro field(label, name, value='', type='text', required=False, hint='', maxlength=None, min=None, max=None, pattern=None, placeholder='', autocomplete=None, inputmode=None, help_title=None) -%}
+<label>{{ label }} <input type="{{ type }}" name="{{ name }}" value="{{ value if value is not none else '' }}"{% if required %} required{% endif %}{% if maxlength %} maxlength="{{ maxlength }}"{% endif %}{% if min is not none %} min="{{ min }}"{% endif %}{% if max is not none %} max="{{ max }}"{% endif %}{% if pattern %} pattern="{{ pattern }}"{% endif %}{% if placeholder %} placeholder="{{ placeholder }}"{% endif %}{% if autocomplete %} autocomplete="{{ autocomplete }}"{% endif %}{% if inputmode %} inputmode="{{ inputmode }}"{% endif %}{% if help_title %} title="{{ help_title }}"{% endif %}>{% if hint %}<span class="hint">{{ hint }}</span>{% endif %}</label>
+{%- endmacro %}
+
+{% macro badge(state) -%}
+{%- set s = (state or '')|lower -%}
+{%- set cls = {'marked': 'tag-done', 'done': 'tag-done', 'evaluated': 'tag-done', 'resolved': 'st-resolved', 'overdue': 'tag-wait', 'waiting for evaluation': 'tag-wait', 'submitted': 'tag-wait', 'back': 'st-back',
+               'in progress': 'st-acknowledged', 'in_progress': 'st-acknowledged', 'scheduled': '', 'to do': '', 'new': 'st-new', 'urgent': 'lvl-tag-urgent', 'important': 'lvl-tag-important'}.get(s, '') -%}
+<span class="tag {{ cls }}">{{ state }}</span>
+{%- endmacro %}
+
+{% macro score_card(value, label, href=None) -%}
+{% if href %}<a class="stat" href="{{ href }}"><span class="num">{{ value }}</span><span class="lbl2">{{ label }}</span></a>{% else %}<div class="stat"><span class="num">{{ value }}</span><span class="lbl2">{{ label }}</span></div>{% endif %}
+{%- endmacro %}
+
+{% macro empty_state(title, text='', action_url=None, action_label=None) -%}
+<div class="empty" role="status"><strong>{{ title }}</strong>{% if text %}{{ text }}{% endif %}{% if action_url %}<br><a class="btn small ghost" href="{{ action_url }}">{{ action_label }}</a>{% endif %}</div>
+{%- endmacro %}
+
+{% macro pagination(total, per, page, endpoint, args={}) -%}
+{%- set pages = ((total + per - 1) // per) if total else 1 -%}
+{%- if pages > 1 -%}
+<nav class="pagination" aria-label="Pages">
+  {% if page > 1 %}<a href="{{ url_for(endpoint, **dict(args, page=page - 1)) }}" rel="prev">Previous</a>{% endif %}
+  {% for p in range(1, pages + 1) %}{% if p == 1 or p == pages or (p - page)|abs <= 2 %}{% if p == page %}<span class="on" aria-current="page">{{ p }}</span>{% else %}<a href="{{ url_for(endpoint, **dict(args, page=p)) }}">{{ p }}</a>{% endif %}{% elif (p - page)|abs == 3 %}<span class="gap">…</span>{% endif %}{% endfor %}
+  {% if page < pages %}<a href="{{ url_for(endpoint, **dict(args, page=page + 1)) }}" rel="next">Next</a>{% endif %}
+  <span class="gap muted small">{{ total }} in all</span>
+</nav>
+{%- endif -%}
+{%- endmacro %}
+
+{% macro jump_form(label='Open by test or attempt ID') -%}
+<form class="jumpform" method="get" action="{{ url_for('jump') }}" role="search"><label>{{ label }} <input name="id" placeholder="TST-20261214-A7K2 or ATT-20261214-M9P4" maxlength="20" autocomplete="off" spellcheck="false" pattern="[A-Za-z]{3}-[0-9]{8}-[A-Za-z0-9]{4}" title="An ID like TST-20261214-A7K2 or ATT-20261214-M9P4"></label><button class="btn small">Open</button></form>
+{%- endmacro %}

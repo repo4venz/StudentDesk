@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="crumbs"><a href="{{ url_for('parent_content') }}">Questions</a> / Check before importing</p>
+<h1>Check the upload</h1>
+<p class="muted">{{ fname }}: {{ parsed.rows|plural('question', 'questions') }} found on {{ parsed.sheets|join(', ') if parsed.sheets else 'no sheet' }}. Nothing has been added yet.</p>
+<section class="sheet checks"><h2>Checks before importing</h2>
+  {% set nproblems = checks.errors|length + checks.refused|length + checks.dupes|length %}
+  <ul class="checklist">
+    <li class="{{ 'ok' if not checks.errors else 'bad' }}">{% if checks.errors %}<strong>{{ checks.errors|length|plural('row has a problem', 'rows have problems') }}</strong> and will be skipped (listed below). Fix them in the file and upload it again, or import the rest now.{% else %}Every row can be read.{% endif %}</li>
+    <li class="{{ 'ok' if not checks.dupes else 'warn' }}">{% if checks.dupes %}<strong>Repeated question numbers:</strong> {{ checks.dupes|join(' ') }} Nothing is lost: the repeat is kept with a * after its number (for example Q1*). If that isn't what you meant, correct the numbers in the file and upload it again.{% else %}Every question number in each test is used once.{% endif %}</li>
+    <li class="{{ 'ok' if not checks.refused else 'bad' }}">{% if checks.refused %}<strong>{{ checks.refused|length|plural('picture was', 'pictures were') }} not accepted:</strong><ul>{% for r in checks.refused %}<li><code>{{ r.name }}</code>: {{ r.why }}</li>{% endfor %}</ul>Pictures must be PNG, JPG, GIF or WebP, up to 5 MB each.{% else %}Every uploaded picture is a real image file.{% endif %}</li>
+    <li class="{{ 'ok' if not checks.missing else 'warn' }}">{% if checks.missing %}<strong>{{ checks.missing|length|plural('picture is', 'pictures are') }} named in the file but weren't uploaded:</strong> {% for m in checks.missing[:20] %}<code>{{ m }}</code>{{ ', ' if not loop.last }}{% endfor %}. Those questions would be added without them; for questions already in the portal, their current pictures stay. Go back and choose the pictures with the file (names must match exactly, including .png or .jpg).{% else %}Every picture the file names was uploaded.{% endif %}</li>
+    <li class="{{ 'ok' if not checks.unused else 'warn' }}">{% if checks.unused %}<strong>{{ checks.unused|length|plural('uploaded picture isn’t', 'uploaded pictures aren’t') }} used by any question:</strong> {% for m in checks.unused[:20] %}<code>{{ m }}</code>{{ ', ' if not loop.last }}{% endfor %}. Check the names in the Images, Answer Images and Table columns.{% else %}Every uploaded picture is used.{% endif %}</li>
+    <li class="{{ 'ok' if not checks.busy else 'warn' }}">{% if checks.busy %}<strong>Tests in use won't be changed:</strong> {{ checks.busy|join(', ') }} (scheduled, being worked on or waiting for evaluation). Upload again once they're evaluated.{% else %}None of the tests in the file is in use.{% endif %}</li>
+  </ul>
+  <p class="muted small">{% if nproblems %}You can still import everything else; nothing is added until you press Import.{% else %}Everything checked out. Review what will be added below, then press Import.{% endif %}</p></section>
+{% if parsed.errors %}<section class="sheet"><h2>Rows that will be skipped</h2><ul class="errors">{% for e in parsed.errors[:40] %}<li>{{ e }}</li>{% endfor %}</ul>
+  {% if parsed.errors|length > 40 %}<p class="muted">…and {{ parsed.errors|length - 40 }} more.</p>{% endif %}</section>{% endif %}
+{% if rows %}
+<form method="post" action="{{ url_for('parent_upload_import', token=token) }}">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<section class="sheet">
+  <h2>What will be added</h2>
+  <div class="tscroll"><table class="data">
+    <thead><tr><th>Year</th><th>Subject</th><th>Topic</th><th>Code and title</th><th>Type</th><th class="num">Questions</th><th class="num">Marks</th><th>Timer</th><th>Notes</th></tr></thead>
+    <tbody>{% for r in rows %}<tr>
+      <td>{{ r.year }}</td><td>{{ r.subject }}{% if r.new_subject %} <span class="tag tag-open">new subject</span>{% endif %}</td><td>{{ r.topic }}</td><td><strong>{{ r.code }}</strong> {{ r.title }}</td><td>{{ r.type }}</td>
+      <td class="num">{{ r.questions }}</td><td class="num">{{ '%g'|format(r.marks) }}</td><td class="nowrap">{{ (r.time ~ ' min') if r.time else ('%g min'|format(r.marks) if r.type == 'Practice Test' else 'counts up') }}</td>
+      <td>{% if r.exists %}<span class="tag tag-wait">already in the portal</span>{% endif %}{% if r.missing %}<span class="tag tag-wait">{{ r.missing|length }} picture(s) not uploaded</span>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% if parsed.warnings %}<details><summary>{{ parsed.warnings|length }} warning(s)</summary><ul>{% for w in parsed.warnings[:60] %}<li>{{ w }}</li>{% endfor %}</ul></details>{% endif %}
+  {% set changed_rows = rows|selectattr('diff')|list %}
+  {% if changed_rows %}
+  <h3>Changes to questions already in the portal</h3>
+  <p>Nothing below changes unless you tick it. Unticked changes keep the portal's current question; a question that's missing from the file stays unless you tick Remove. New questions are added. Past answers always keep the questions they answered.</p>
+  <label class="check"><input type="checkbox" name="confirm_all" value="1"> <strong>Force update:</strong> apply every change listed below, including new pictures (questions in tests that are in use still wait until they're evaluated)</label>
+  {% for r in changed_rows %}{% set d = r.diff %}{% if d.changed or d.missing %}
+  <h4>{{ r.subject }}: {{ r.code }} <span class="muted small">({{ d.changed|length }} changed, {{ d.missing|length }} missing from the file, {{ d.new|length }} new, {{ d.same }} the same)</span></h4>
+  <div class="tscroll"><table class="data small diff"><thead><tr><th><input type="checkbox" data-checkall="confirm" aria-label="Tick every change listed"></th><th>Q No</th><th>What would change</th><th>In the portal now</th><th>In the file</th></tr></thead><tbody>
+    {% for c in d.changed %}<tr><td><input type="checkbox" name="confirm" value="{{ c.key }}" aria-label="Update question {{ c.qno }}"></td><td>{{ c.qno }}</td><td>Update: {{ c.what|join(', ') }}</td>
+      <td>{{ c.old.text[:160] }}{% if 'answer' in c.what %}<br><span class="muted small">Answer: {{ c.old.answer[:80] }}</span>{% endif %}{% if 'marks' in c.what %}<br><span class="muted small">{{ c.old.marks|plural('mark', 'marks') }}</span>{% endif %}</td>
+      <td>{{ c.new.text[:160] }}{% if 'answer' in c.what %}<br><span class="muted small">Answer: {{ c.new.answer[:80] }}</span>{% endif %}{% if 'marks' in c.what %}<br><span class="muted small">{{ c.new.marks|plural('mark', 'marks') }}</span>{% endif %}</td></tr>{% endfor %}
+    {% for m in d.missing %}<tr><td><input type="checkbox" name="confirm" value="{{ m.key }}" aria-label="Remove question {{ m.qno }}"></td><td>{{ m.qno }}</td><td><strong>Remove</strong> (not in the file)</td><td>{{ m.old.text[:160] }}</td><td class="muted">not in the file</td></tr>{% endfor %}
+  </tbody></table></div>{% endif %}{% endfor %}{% endif %}
+  {% if rows|selectattr('exists')|list %}
+  <p>Some codes are already in the portal:</p>
+  <label class="check"><input type="radio" name="existing" value="add" checked> Make a new version with the new questions and the changes you ticked (the old one is hidden and its results are kept)</label>
+  <label class="check"><input type="radio" name="existing" value="skip"> Skip those and import only the new ones</label>
+  {% endif %}
+  <div class="actions"><button class="btn">Import {{ rows|length }} assessment{{ '' if rows|length == 1 else 's' }}</button><a class="btn ghost" href="{{ url_for('parent_content') }}">Cancel</a></div>
+</section>
+</form>
+{% else %}<p><a class="btn" href="{{ url_for('parent_content') }}">Back to Questions</a></p>{% endif %}
+{% endblock %}

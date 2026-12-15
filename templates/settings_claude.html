@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% from "macros.html" import tip %}
+{% block content %}
+<h1>Claude API keys {{ tip('claude-keys', 'Each family uses its own key') }}</h1>
+{% if is_admin %}<p class="muted small">Choose a parent or admin below to set their own key. The shared portal key (Admin &gt; Shared email and Claude) can be offered to every parent and admin with the option at the bottom.</p>{% endif %}
+<p class="lead">Claude marks work, answers help questions and reads timetable photos using the key of the child's own family, so one family's key is never used for another's children.</p>
+{% macro keyform(owner, student, label, saved) %}<form method="post" class="panel form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="owner" value="{{ owner }}">{% if student %}<input type="hidden" name="student" value="{{ student }}">{% endif %}
+  <h3>{{ label }}</h3>{% if saved %}<p><span class="tag tag-done">Saved</span> ending {{ saved }}</p>{% endif %}
+  <label>{{ 'Replace the key' if saved else 'Claude API key' }} <input type="password" name="key" autocomplete="off" placeholder="sk-ant-..." {{ '' if saved else 'required' }}></label>
+  <div class="buttons"><button class="btn small" name="act" value="save">Save key</button>{% if saved %} <button class="btn small ghost" name="act" value="remove" formnovalidate>Remove</button>{% endif %}</div></form>{% endmacro %}
+{% if is_parent %}<section class="card"><h2>My keys</h2><div class="panels">
+  {{ keyform(me.id, None, 'My key (all my children)', mine.get(None)) }}
+  {% for k in kids %}{{ keyform(me.id, k.id, 'Only for ' ~ k.name ~ ' (optional)', mine.get(k.id)) }}{% endfor %}</div>
+  <p class="muted small">Get a key at console.anthropic.com. A key for one child is used for that child instead of your own key.</p></section>{% endif %}
+{% if is_admin %}<section class="card"><h2>Keys for parents and admins</h2><p class="muted small">Set a parent's key on their behalf. You never see a saved key again.</p>
+  <div class="panels">{% for p in parents %}{{ keyform(p.id, None, p.name ~ ' (' ~ p.username ~ ')', p.key) }}{% else %}<p class="empty">No parents yet.</p>{% endfor %}</div>
+  <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="fallback">
+    <label class="check"><input type="checkbox" name="on" value="1" {{ 'checked' if S.claude_shared_fallback == '1' }}> Let families without their own key use the shared portal key (Shared email and Claude). This shares one key between families.</label>
+    <button class="btn small ghost">Save</button></form></section>{% endif %}
+{% if is_parent %}{% set cf = claude_family() %}<section class="card" id="limit"><h2>This month's use (your family)</h2>
+  <p>{{ cf.used }} Claude use{{ 's' if cf.used != 1 }} this month{% if cf.cap %} of {{ cf.cap }}{% endif %} (marking and Ask Claude).</p>
+  <form method="post" action="{{ url_for('claude_limit') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><label>Monthly limit <input type="number" name="cap" min="0" max="100000" value="{{ cf.cap }}" required></label><button class="btn small">Save</button></form>
+  <p class="muted small">0 means no limit. Your family's parents are told at 80%; at the limit, Claude stops until next month and work can still be marked with the spreadsheet.</p></section>{% endif %}
+{% if is_admin %}<section class="card"><h2>Claude use this month, by family</h2>{% set fu = families_usage() %}{% if fu %}<table class="data small"><thead><tr><th>Family</th><th class="num">Uses</th><th class="num">Monthly limit</th></tr></thead><tbody>{% for r in fu %}<tr><td>{{ r.family }}</td><td class="num">{{ r.n }}</td><td class="num">{{ r.cap or 'none' }}</td></tr>{% endfor %}</tbody></table>{% else %}<p class="empty">No Claude use this month.</p>{% endif %}</section>{% endif %}
+{% endblock %}

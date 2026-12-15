@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block content %}
+{% if busy %}<meta http-equiv="refresh" content="5">{% endif %}
+<h1>Admin</h1>{% set tab = 'certs' %}{% include "admin_nav.html" %}
+<section class="sheet">
+  <h2>Free HTTPS certificate (optional)</h2>
+  <p>Get a free certificate from Let's Encrypt, so browsers connect securely with no warnings. It lasts 90 days, and the portal renews it automatically when 30 days are left. You need a public domain name such as <code>yourname.duckdns.org</code>.</p>
+  <p>Current certificate: {% if cert_ok %}<span class="tag tag-done">ready</span> {{ cert_info }}{% else %}<span class="tag tag-wait">none</span>{% endif %}</p>
+  {% if S.acme_status %}<p class="{{ 'flash flash-ok' if S.acme_status.startswith('ok') else 'flash flash-error' }}">{{ S.acme_status }}</p>{% endif %}
+  {% if busy or S.acme_log %}<pre class="small">{{ S.acme_log }}</pre>{% endif %}
+  <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Domain name <input name="acme_domain" value="{{ S.acme_domain or suggest }}" placeholder="yourname.duckdns.org"></label>
+    <label>Email for expiry reminders from Let's Encrypt (optional) <input type="email" name="acme_email" value="{{ S.acme_email }}"></label>
+    <p class="lbl">How to prove the domain is yours</p>
+    <label class="check"><input type="radio" name="acme_method" value="dns" {{ 'checked' if S.acme_method != 'http' }}> DuckDNS record (easiest: no router changes; uses the DuckDNS token from Network)</label>
+    <label class="check"><input type="radio" name="acme_method" value="http" {{ 'checked' if S.acme_method == 'http' }}> Web check on port 80 (your router must forward port 80 to this laptop)</label>
+    <label class="check"><input type="checkbox" name="acme_port80" value="1" {{ 'checked' if S.acme_port80 == '1' }}> For the web check, listen on port 80 myself while checking (tick this if the router forwards port 80 to this laptop's port 80)</label>
+    <label class="check"><input type="checkbox" name="acme_staging" value="1" {{ 'checked' if S.acme_staging == '1' }}> Test certificate first (recommended for the first try; browsers won't trust it)</label>
+    <label class="check"><input type="checkbox" name="acme_auto" value="1" {{ 'checked' if S.acme_auto == '1' }}> Renew automatically</label>
+    <div class="actions"><button class="btn" name="act" value="issue" {{ 'disabled' if busy }}>Get certificate</button><button class="btn ghost" name="act" value="save">Save only</button></div>
+  </form>
+  <p class="muted small">When the certificate is ready, HTTPS is switched on; press Restart on the Network page to start using it. With a Cloudflare Tunnel you don't need this: Cloudflare provides HTTPS.</p>
+</section>
+{% endblock %}

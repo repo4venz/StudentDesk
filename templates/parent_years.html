@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% from "macros.html" import tip %}
+{% block content %}
+<h1>Years and subjects {{ tip('years-onoff', 'Switch whole years, subjects or topics on or off; everything can be undone') }}</h1>
+<p>Switching something off hides its tests, quizzes, activity and homework sheets from children; nothing is deleted and results are kept. Use it when a child moves up a year, or to focus on some topics. Every change can be undone (Undo at the top of the page, or <a href="{{ url_for('undo_page') }}">all my changes</a>).</p>
+{% for year, subs in years.items() %}{% set on = subs|sum(attribute='s.n_on') %}
+<section class="sheet" id="y-{{ year|replace(' ', '') }}">
+  <h2>{{ year }} <span class="muted small">{{ on }} of {{ subs|sum(attribute='s.n') }} switched on</span></h2>
+  <p class="actions">{% for turn, label in [('off', 'Switch off all of ' ~ year), ('on', 'Switch on all of ' ~ year)] %}
+    <form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="scope" value="year"><input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="turn" value="{{ turn }}">
+      <button class="btn small {{ 'danger' if turn == 'off' else 'ghost' }}" {% if turn == 'off' %}data-confirm="Hide everything in {{ year }} from children? (You can undo this.)"{% endif %}>{{ label }}</button></form>{% endfor %}</p>
+  {% for x in subs %}<details class="note"><summary><strong>{{ x.s.name }}</strong> {% if x.s.active == 0 or x.s.n_on == 0 %}<span class="tag tag-wait">off</span>{% elif x.s.n_on < x.s.n %}<span class="tag tag-open">partly on</span>{% else %}<span class="tag tag-done">on</span>{% endif %} <span class="muted small">{{ x.s.n_on }} of {{ x.s.n }} on</span></summary>
+    <p class="actions">{% for turn in ['off', 'on'] %}<form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="scope" value="subject"><input type="hidden" name="id" value="{{ x.s.id }}"><input type="hidden" name="turn" value="{{ turn }}"><button class="btn small ghost">Switch {{ turn }} {{ x.s.name }}</button></form>{% endfor %}</p>
+    <table class="data small">{% for t in x.topics %}<tr><td>{{ t.name }}</td><td class="nowrap">{% if t.n_on == 0 %}<span class="tag tag-wait">off</span>{% elif t.n_on < t.n %}<span class="tag tag-open">partly</span>{% else %}<span class="tag tag-done">on</span>{% endif %} {{ t.n_on }}/{{ t.n }}</td>
+      <td class="nowrap">{% for turn in ['off', 'on'] %}<form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="scope" value="topic"><input type="hidden" name="id" value="{{ t.id }}"><input type="hidden" name="turn" value="{{ turn }}"><button class="linkbtn">{{ turn }}</button></form> {% endfor %}</td></tr>{% endfor %}</table>
+  </details>{% endfor %}
+</section>{% endfor %}
+<p class="muted small">Single tests can still be hidden or shown on the Questions page.</p>
+{% endblock %}

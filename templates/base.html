@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en-GB" data-theme="{{ active_theme }}" data-mode="{{ theme_mode }}" data-dark="{{ theme_dark }}">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{{ S.portal_name or 'Student Desk' }}{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='ui.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='themes.css') }}">
+<meta name="theme-color" content="#F7F8FA">
+<link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}"><link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
+</head>
+<body class="{% block bodyclass %}{% endblock %}{% if me %} {{ body_classes(me) }}{% endif %}"{% if me %} data-idle="{{ idle_seconds() }}" data-ping="{{ url_for('ping') }}" data-logout="{{ url_for('logout') }}"{% endif %}>
+<header class="top">
+  <div class="top-in">
+    <a class="brand" href="{{ url_for('home') if me else url_for('login') }}"><img class="brand-mark" src="{{ url_for('static', filename='logo-mark.png') }}" alt="" width="30" height="25">{{ S.portal_name or 'Student Desk' }}</a>
+    {% if me %}
+    <button class="menu-btn" type="button" aria-controls="nav" aria-expanded="false" data-toggle="nav">Menu</button>
+    <nav id="nav" class="nav"><div class="nav-main">
+      {% if 'student' in caps %}
+        <a href="{{ url_for('student_home') }}" class="{{ 'on' if request.endpoint == 'student_home' }}">My desk</a>
+        <a href="{{ url_for('find_tests') }}" class="{{ 'on' if request.endpoint == 'find_tests' }}">My tests</a>
+        <a href="{{ url_for('timetable_page') }}" class="{{ 'on' if request.endpoint == 'timetable_page' }}">My timetable</a>
+        <a href="{{ url_for('student_progress') }}" class="{{ 'on' if request.endpoint == 'student_progress' }}">My progress</a>
+        <a href="{{ url_for('student_flashcards') }}" class="{{ 'on' if request.endpoint == 'student_flashcards' }}">Flashcards</a>
+      {% endif %}
+      {% set ep = request.endpoint %}
+      {% if 'parent' in caps %}
+        <a href="{{ url_for('parent_home') }}" class="{{ 'on' if ep == 'parent_home' }}">Overview</a>
+        <a href="{{ url_for('parent_students') }}" class="{{ 'on' if ep == 'parent_students' }}">My children</a>
+        {% if 'viewer' not in caps %}
+        <a href="{{ url_for('parent_set_test') }}" class="{{ 'on' if ep in ('parent_set_test', 'parent_surprise', 'find_tests', 'parent_timers', 'parent_assignments', 'parent_assignment_edit') }}">Tests</a>
+        <a href="{{ url_for('parent_marking') }}" class="{{ 'on' if ep in ('parent_marking', 'parent_results', 'parent_upload_eval', 'parent_attempt') }}">Evaluate</a>
+        {% else %}
+        <a href="{{ url_for('parent_results') }}" class="{{ 'on' if ep == 'parent_results' }}">Results</a>
+        <a href="{{ url_for('find_tests') }}" class="{{ 'on' if ep == 'find_tests' }}">Tests</a>
+        {% endif %}
+        <a href="{{ url_for('parent_progress') }}" class="{{ 'on' if ep in ('parent_progress', 'parent_time', 'parent_activity') }}">Progress</a>
+        <a href="{{ url_for('timetable_page') }}" class="{{ 'on' if ep in ('timetable_page', 'parent_timetables', 'parent_timetable_edit') }}">Timetables</a>
+      {% endif %}
+      {% if 'content' in caps %}<a href="{{ url_for('parent_content') }}" class="{{ 'on' if ep in ('parent_content', 'parent_years', 'undo_page', 'parent_preview', 'question_search', 'question_edit') }}"{% if ep in ('question_search', 'question_edit') %} aria-current="page"{% endif %}>Question bank</a>{% endif %}
+      {% if 'audit' in caps %}
+        {% if 'parent' in caps %}<a href="{{ url_for('admin_home') }}" class="{{ 'on' if ep == 'admin_home' }}">Admin</a>{% else %}
+        <a href="{{ url_for('admin_home') }}" class="{{ 'on' if ep == 'admin_home' }}">Dashboard</a>
+        <a href="{{ url_for('admin_users') }}" class="{{ 'on' if ep == 'admin_users' }}">Users</a>
+        <a href="{{ url_for('parent_security') }}" class="{{ 'on' if ep in ('parent_security', 'parent_firewall') }}">Security</a>
+        {% if 'admin' in caps %}<a href="{{ url_for('parent_backups') }}" class="{{ 'on' if ep in ('parent_backups', 'admin_offsite') }}">Backups</a>{% endif %}
+        <a href="{{ url_for('parent_audit') }}" class="{{ 'on' if ep == 'parent_audit' }}">Audit log</a>{% endif %}
+      {% endif %}
+      </div><div class="nav-util">
+      <a href="{{ url_for('notifications_page') }}" class="bell {{ 'on' if request.endpoint == 'notifications_page' }}" title="Notifications" aria-label="Notifications{% if unread %}, {{ unread }} unread{% endif %}"><span aria-hidden="true">🔔</span>{% if unread %} <span class="count">{{ unread }}</span>{% endif %}</a>
+      <a href="{{ url_for('settings_hub') }}" class="gear {{ 'on' if request.endpoint in ('settings_hub', 'settings_email', 'settings_claude', 'account', 'account_2fa', 'password', 'admin_time') }}" title="Settings"><span aria-hidden="true">⚙</span> Settings</a>
+      <a href="{{ url_for('help_page') }}" target="_blank" rel="noopener" title="Help opens in a new tab">Help</a>
+      <span class="whoami" title="Signed in">{{ me.name }} <span class="role">{{ {'god': 'God mode', 'admin': 'Admin', 'parent': 'Parent', 'student': 'Student'}[me.role] }}</span></span>
+      <a href="{{ url_for('logout') }}">Sign out</a></div>
+    </nav>
+    {% endif %}
+  </div>
+</header>
+{% if me and 'parent' in caps %}{% set ep = request.endpoint %}{% set full = 'viewer' not in caps %}
+{% set _subnav_sets = [
+  (('parent_set_test', 'parent_surprise', 'find_tests', 'parent_timers', 'parent_assignments', 'parent_assignment_edit'), [('parent_set_test', 'Set a test', full), ('parent_surprise', 'Surprise test', full), ('find_tests', 'All tests', True), ('parent_assignments', 'Scheduled work', True), ('parent_timers', 'Timers', full)]),
+  (('parent_marking', 'parent_results', 'parent_upload_eval'), [('parent_marking', 'Evaluate work', full), ('parent_results', 'All results', True)]),
+  (('parent_progress', 'parent_time', 'parent_activity'), [('parent_progress', 'Progress', True), ('parent_time', 'Time', True), ('parent_activity', 'Activity', True)]),
+  (('timetable_page', 'parent_timetables'), [('timetable_page', 'Now and this week', True), ('parent_timetables', 'Manage timetables', full)]),
+  (('parent_content', 'parent_years', 'undo_page', 'question_search', 'question_edit'), [('parent_content', 'Questions', 'content' in caps), ('question_search', 'Search question bank', 'content' in caps), ('parent_years', 'Years', 'content' in caps), ('undo_page', 'My changes', full)])] %}
+{% for eps, tabs in _subnav_sets %}{% if ep in eps %}<nav class="subnav" aria-label="Section"><div class="subnav-in" role="tablist">{% for e, label, show in tabs %}{% if show %}{% set here = e == ep or (e == 'question_search' and ep == 'question_edit') %}<a href="{{ url_for(e) }}" role="tab" aria-selected="{{ 'true' if here else 'false' }}" class="{{ 'on' if here }}"{% if here %} aria-current="page"{% endif %}>{{ label }}</a>{% endif %}{% endfor %}</div></nav>{% endif %}{% endfor %}
+{% endif %}
+<main class="wrap">
+{% if me %}{% set ep = request.endpoint %}
+{% set CR = {
+  'parent_set_test': ('Tests', None, 'Set a test'), 'parent_surprise': ('Tests', 'parent_set_test', 'Surprise test'), 'parent_timers': ('Tests', 'parent_set_test', 'Timers'),
+  'parent_marking': ('Evaluate', None, 'Evaluate work'), 'parent_results': ('Evaluate', 'parent_marking', 'All results'), 'parent_upload_eval': ('Evaluate', 'parent_marking', 'Upload marks'), 'parent_attempt': ('Evaluate', 'parent_marking', 'Attempt'),
+  'parent_progress': ('Progress', None, 'Progress'), 'parent_activity': ('Progress', 'parent_progress', 'Activity'), 'parent_students': (None, None, 'My children'),
+  'timetable_page': ('Timetables', None, 'This week'), 'parent_timetables': ('Timetables', 'timetable_page', 'Manage timetables'), 'parent_timetable_edit': ('Timetables', 'parent_timetables', 'Edit'),
+  'parent_content': ('Question bank', None, 'Questions'), 'parent_years': ('Question bank', 'parent_content', 'Years'), 'undo_page': ('Question bank', 'parent_content', 'My changes'), 'parent_preview': ('Question bank', 'parent_content', 'Test'),
+  'settings_hub': (None, None, 'Settings'), 'account': ('Settings', 'settings_hub', 'My account'), 'password': ('Settings', 'settings_hub', 'Password'), 'account_2fa': ('Settings', 'settings_hub', '2-step sign-in'),
+  'settings_email': ('Settings', 'settings_hub', 'Email account'), 'settings_claude': ('Settings', 'settings_hub', 'Claude API keys'), 'admin_time': ('Settings', 'settings_hub', 'Time zone'),
+  'notifications_page': (None, None, 'Notifications'), 'help_page': (None, None, 'Help'),
+  'student_progress': (None, None, 'My progress'), 'admin_general': ('Admin', 'admin_home', 'General settings'), 'work_list': (None, None, 'Work list'), 'parent_time': ('Progress', 'parent_progress', 'Time'), 'jump': (None, None, 'Open by ID'), 'parent_assignments': ('Tests', 'parent_set_test', 'Scheduled work'), 'parent_assignment_edit': ('Tests', 'parent_assignments', 'Change'), 'student_flashcards': (None, None, 'Flashcards'), 'fix_it': ('My tests', 'find_tests', 'Fix it'),
+  'admin_health': ('Admin', 'admin_home', 'Health'), 'parent_corrections': ('Evaluate work', 'parent_marking', 'Corrections to check'), 'parent_quick_mark': ('Evaluate work', 'parent_marking', 'One at a time'), 'take': ('My tests', 'find_tests', 'Test'), 'summary': ('My tests', 'find_tests', 'Results'), 'exam_intro': ('My tests', 'find_tests', 'Exam'),
+  'admin_users': ('Admin', 'admin_home', 'Users'), 'parent_settings': ('Admin', 'admin_home', 'Shared email and Claude'), 'parent_network': ('Admin', 'admin_home', 'Network'), 'admin_certs': ('Admin', 'admin_home', 'HTTPS certificates'),
+  'admin_otp': ('Admin', 'admin_home', 'Sign-in codes'), 'admin_sms': ('Admin', 'admin_home', 'Paid SMS'), 'parent_security': ('Admin', 'admin_home', 'Security'), 'parent_firewall': ('Admin', 'admin_home', 'Firewall'),
+  'parent_audit': ('Admin', 'admin_home', 'Audit log'), 'parent_backups': ('Admin', 'admin_home', 'Backups'), 'admin_offsite': ('Admin', 'admin_home', 'Off-site backups'), 'admin_database': ('Admin', 'admin_home', 'Database check'),
+  'admin_versions': ('Admin', 'admin_home', 'Versions'), 'admin_errors': ('Admin', 'admin_home', 'Error log'),
+  'question_search': ('Question bank', 'parent_content', 'Search question bank'), 'question_edit': ('Question bank', 'parent_content', 'Edit question')} %}
+{% if ep == 'find_tests' %}{% set c3 = ('Tests', 'parent_set_test', 'All tests') if 'parent' in caps else (None, None, 'My tests') %}{% else %}{% set c3 = CR.get(ep) %}{% endif %}
+{% if c3 %}{% set root = 'Parent portal' if ('parent' in caps and me.role != 'god') else 'Home' %}<nav class="breadcrumbs" aria-label="Breadcrumb"><ol>
+  <li><a href="{{ url_for('home') }}">{{ root }}</a></li>{% if c3[0] %}<li>{% if c3[1] %}<a href="{{ url_for(c3[1]) }}">{{ c3[0] }}</a>{% else %}{{ c3[0] }}{% endif %}</li>{% endif %}
+  {% if ep == 'question_edit' %}<li><a href="{{ url_for('question_search') }}">Search question bank</a></li>{% endif %}{% if c3[2] != c3[0] %}<li aria-current="page">{{ c3[2] }}</li>{% endif %}</ol></nav>{% endif %}
+{% endif %}
+{% if last_undo %}<form method="post" action="{{ url_for('undo_page') }}" class="undobar"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ last_undo.id }}">
+  <span>Done: {{ last_undo.label }}</span> <button class="btn small">Undo</button> <a href="{{ url_for('undo_page') }}">All my changes</a>
+  <button class="undo-close" name="act" value="dismiss" title="Close" aria-label="Close this message">&times;</button></form>{% endif %}
+{% for fs in failsafe or [] %}{% if me and fs.id != me.id %}<div class="flash flash-error">A temporary failsafe admin <strong>{{ fs.username }}</strong> was made during the upgrade (until {{ (fs.expires_at or '')[:10] }}). Once you know you can sign in, delete it:
+  <form method="post" action="{{ url_for('admin_users') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="delete"><input type="hidden" name="uid" value="{{ fs.id }}"><input type="hidden" name="confirm" value="{{ fs.username }}"><button class="btn small">Delete {{ fs.username }}</button></form></div>{% endif %}{% endfor %}
+{% if me and 'staff' in caps and clocks|length > 1 %}<p class="clocks">{% for name, t in clocks %}<span><span class="muted">{{ name }}</span> {{ t }}</span>{% endfor %}</p>{% endif %}
+  {% if me and request.endpoint not in ('help_page', 'login', 'setup') %}{% set ph = page_help(request.endpoint) %}<a class="pagehelp" href="{{ url_for('help_page') }}{{ ('#' ~ ph[0]) if ph[0] else ('?q=' ~ ph[1]|urlencode) }}" target="_blank" rel="noopener">Help for this page</a>{% endif %}
+  {% with msgs = get_flashed_messages(with_categories=true) %}{% if msgs %}<div class="alerts">{% for cat, m in msgs %}{% set kind = {'ok': 'success', 'success': 'success', 'error': 'error', 'danger': 'error', 'warn': 'warning', 'warning': 'warning'}.get(cat, 'info') %}
+    <p class="flash flash-{{ cat }} alert alert-{{ kind }} closable" role="{{ 'alert' if kind in ('error', 'warning') else 'status' }}"><span class="alert-icon" aria-hidden="true"></span><span class="alert-text"><span class="sr-only">{{ {'success': 'Done: ', 'error': 'Problem: ', 'warning': 'Warning: ', 'info': 'Note: '}[kind] }}</span>{{ m }}</span><button type="button" class="flash-x" data-close aria-label="Close this message" title="Close">×</button></p>{% endfor %}</div>{% endif %}{% endwith %}
+  {% block content %}{% endblock %}
+</main>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

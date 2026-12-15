@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% from "macros.html" import tip %}{% from "learning_macros.html" import mastery_map, exam_dates, revision_list with context %}{% from "timetable_grid.html" import ttgrid %}
+{% block content %}
+<h1>{{ 'My timetable' if not is_parent else kid.name ~ "'s timetable" }} {{ tip('timetable', 'What to do at each time of the week') }}</h1>
+{% if is_parent and kids|length > 1 %}<form method="get" class="switcher"><label>Child <select name="student" data-autosubmit="1">{% for k in kids %}<option value="{{ k.id }}" {{ 'selected' if k.id == kid.id }}>{{ k.name }}</option>{% endfor %}</select></label> <button class="btn small ghost">Show</button></form>{% endif %}
+{% if not tt %}
+<section class="sheet narrow"><p>No timetable has been set{{ ' for ' ~ kid.name if is_parent }} yet.{% if is_parent %} <a href="{{ url_for('parent_timetables') }}">Set one up</a>.{% endif %}</p></section>
+{% else %}
+<section class="sheet nowcard">
+  <p class="muted small">{{ 'At' if custom else 'Now' }}: {{ when.strftime('%A %H:%M') }}{% if custom %} (<a href="{{ url_for('timetable_page', student=kid.id if is_parent else None) }}">back to now</a>){% endif %}</p>
+  {% if nn.now %}<h2 class="nowtitle"><span class="dot" style="background: {{ T.CATEGORIES[nn.now.category][1] }}"></span>{{ nn.now.activity }}</h2>
+    <p>{{ T.fmt(nn.now.start) }} to {{ T.fmt(nn.now.end) }}: {{ nn.minutes_left }} minute{{ '' if nn.minutes_left == 1 else 's' }} left.
+    {% if nn.now.category == 'study' and not is_parent %} <a class="btn small" href="{{ url_for('find_tests', status='todo') }}">Open my tests</a>{% endif %}</p>
+  {% else %}<h2 class="nowtitle">Nothing on the timetable right now</h2><p class="muted">(for example, school time)</p>{% endif %}
+  {% if nn.next %}<p>Next: <strong>{{ nn.next.activity }}</strong> at {{ T.fmt(nn.next.start) }}{% if nn.next.days_ahead == 1 %} tomorrow{% elif nn.next.days_ahead > 1 %} on {{ T.DAYS[nn.next.day] }}{% endif %}.</p>{% endif %}
+</section>
+<section class="sheet"><h2>{{ tt.name }}</h2>
+  <h3 class="h3">Monday to Friday</h3>{{ ttgrid(weekdays, [0, 1, 2, 3, 4], T, today, nn.now) }}
+  <h3 class="h3">Saturday and Sunday</h3>{{ ttgrid(weekend, [5, 6], T, today, nn.now) }}
+  <p class="stats-line">{% for k, v in totals.items() %}<span><strong>{{ v }}</strong> {{ k|lower }}</span>{% endfor %}</p>
+  <p class="muted small">Weekly totals, worked out from the blocks above.{% if tt.image %} <a href="{{ url_for('media', fn=tt.image) }}" target="_blank" rel="noopener">See the original photo</a>.{% endif %}</p>
+  {% if is_parent %}<p><a class="btn small ghost" href="{{ url_for('parent_timetables') }}">Change or set timetables</a> <a class="btn small ghost" href="{{ url_for('parent_timetable_excel', tid=tt.id) }}">Download as Excel (with colours)</a></p>{% endif %}
+</section>
+{% endif %}
+{% if kid %}<section class="sheet" id="revision"><h2>Revision plan {{ tip('revision-plan', 'Short daily sessions until each exam') }}</h2>
+  {{ revision_list(kid.id, 14) }}{% if 'viewer' not in caps %}<h3>Exam dates</h3>{{ exam_dates(kid.id, request.full_path) }}{% endif %}
+  <p class="muted small">Also in your calendar app: Settings &gt; Account &gt; Calendar link.</p></section>{% endif %}
+{% endblock %}

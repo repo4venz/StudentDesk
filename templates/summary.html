@@ -1,0 +1,49 @@
+{% extends "base.html" %}{% from "macros.html" import question, bar %}
+{% block content %}
+{% if a.eval_status in ('pending', 'running') %}<meta http-equiv="refresh" content="15">{% endif %}
+<p class="crumbs"><a href="{{ url_for('student_home') }}">My desk</a> / {{ a.subject }}</p>
+<h1>{{ a.code }}{% if a.title %}: {{ a.title }}{% endif %}</h1>{% set i_ = att_ids(a.id) %}<p class="idline">Test ID <code>{{ i_.test }}</code> · Attempt ID <code>{{ i_.attempt }}</code></p>
+{% if a.ended_early %}<p class="muted">You ended this early ({{ a.end_reason }}). What you did is being marked.</p>{% endif %}
+<section class="sheet">
+  <h2>{% if show %}Your result{% else %}Handed in{% endif %}</h2>
+  <p>Attempt {{ a.attempt_no }}, handed in {{ fmt_time(a.submitted_at) }}.</p>
+  <div class="timebox">
+    <div><span class="lbl">Time taken</span><strong>{{ fmt_mmss(a.time_spent) }}</strong>{% if a.time_limit %} <span class="muted">of {{ a.time_limit }} min allowed</span>{% endif %}</div>
+    {% if a.overtime %}<div class="over"><span class="lbl">Over the time limit</span><strong>+{{ fmt_mmss(a.overtime) }}</strong></div>{% endif %}
+    {% if timing.slowest %}<div><span class="lbl">Longest on one question</span><strong>{{ timing.slowest.qno }}</strong> <span class="muted">{{ fmt_mmss(timing.slowest.secs) }}</span></div>{% endif %}
+  </div>
+  {% if show %}<p class="score">{{ '%g'|format(a.score) }} <span>out of {{ '%g'|format(a.max_score) }}</span> <strong>{{ pct(a.score, a.max_score) }}%</strong></p>
+  {% elif a.eval_status in ('pending', 'running') %}<p class="note">Claude is marking your answers. This page updates by itself in a few moments.</p>
+  {% else %}<p class="note">Your answers have been sent for marking. Your marks and feedback appear here when they are ready.</p>{% endif %}
+  {% if show and best %}<p class="flash flash-ok"><strong>New personal best</strong> in {{ a.subject }}! Your highest mark so far.</p>{% endif %}
+  {% if slow %}<div class="pacereview"><p class="lbl">Where the time went</p><ul>{% for d in slow %}<li>{{ d.qno }}: {{ fmt_mmss(d.secs) }} on a {{ '%g'|format(d.marks) }}-mark question.</li>{% endfor %}</ul><p class="muted small">In exams, allow about a minute per mark: move on and come back if you're stuck.</p></div>{% endif %}
+  <div class="tscroll"><table class="data">
+    <thead><tr><th>Section</th><th>Answered</th>{% if show %}<th>Marks</th><th></th>{% endif %}</tr></thead>
+    <tbody>{% for s in secs %}<tr><td>{{ s.name }}</td><td>{{ s.answered }} of {{ s.total }}</td>
+      {% if show %}<td>{{ '%g'|format(s.got) }} / {{ '%g'|format(s.max) }}</td><td class="w-bar">{{ bar(pct(s.got, s.max)) }}</td>{% endif %}</tr>{% endfor %}</tbody>
+    <tfoot><tr><td>Total</td><td>{{ secs|sum(attribute='answered') }} of {{ secs|sum(attribute='total') }}</td>{% if show %}<td>{{ '%g'|format(a.score) }} / {{ '%g'|format(a.max_score) }}</td><td></td>{% endif %}</tr></tfoot>
+  </table></div>
+  {% if (secs|sum(attribute='total')) - (secs|sum(attribute='answered')) > 0 %}<p class="muted small">Questions left blank score 0. Next time, write something for every question.</p>{% endif %}
+</section>
+{% if timing.top|length > 1 %}
+<section class="sheet">
+  <h2>Where your time went</h2>
+  <table class="data">{% for d in timing.top %}<tr><td>{{ d.qno }}</td><td class="muted small">{{ d.section }}</td><td class="num">{{ fmt_mmss(d.secs) }}</td><td class="w-bar">{{ bar((100 * d.secs / timing.top[0].secs)|round|int, 'time') }}</td></tr>{% endfor %}</table>
+</section>
+{% endif %}
+{% if show and (a.strengths or a.improvements or a.overall) %}
+<section class="sheet two">
+  {% if a.strengths %}<div><h2>What went well</h2><p>{{ md(a.strengths)|safe }}</p></div>{% endif %}
+  {% if a.improvements %}<div><h2>What to work on</h2><p>{{ md(a.improvements)|safe }}</p></div>{% endif %}
+  {% if a.overall %}<div class="full"><h2>Overall</h2><p>{{ md(a.overall)|safe }}</p></div>{% endif %}
+</section>
+{% endif %}
+{% if show %}
+<section class="sheet">
+  <h2>Question by question</h2>
+  {% set ns = namespace(shared='') %}
+  {% for d in qs %}{{ question(d, 'review', ns.shared) }}{% set ns.shared = d.shared %}{% endfor %}
+</section>
+{% endif %}
+<p><a class="btn" href="{{ url_for('student_home') }}">Back to my desk</a></p>
+{% endblock %}

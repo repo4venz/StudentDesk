@@ -1,0 +1,81 @@
+{% extends "base.html" %}{% from "_macros.html" import score_card %}{% from "macros.html" import chart, bar, calendar, switcher, tip %}{% from "learning_macros.html" import mastery_map, exam_dates, revision_list with context %}
+{% block content %}
+{{ switcher(stu, 'parent_progress') }}
+<h1>Progress: {{ stu.name }}</h1>
+{% if stu %}{% set pd = progress_for(stu.id) %}
+<div class="statcards">
+  {{ score_card(pd.todo, 'To do', url_for('work_list', status='todo', student=stu.id)) }}{{ score_card(pd.inprog, 'In progress', url_for('work_list', status='inprog', student=stu.id)) }}
+  {{ score_card(pd.waiting, 'Waiting for evaluation', url_for('work_list', status='waiting', student=stu.id)) }}{{ score_card(pd.marked, 'Marked', url_for('work_list', status='marked', student=stu.id)) }}
+  <div class="stat"><span class="num">{{ pd.overall if pd.overall is not none else '–' }}{{ '%' if pd.overall is not none }}</span><span class="lbl2">Average score</span></div>
+</div>
+<div class="two-col">
+  <section class="card"><h2>Where {{ stu.name }}'s work is</h2>{{ chart_pie(pd.segs, 'Where the work is')|safe }}{% if pd.waiting and 'viewer' not in caps %}<p><a class="btn small" href="{{ url_for('parent_marking') }}">Evaluate the {{ pd.waiting }} waiting</a></p>{% endif %}</section>
+  <section class="card"><h2>Performance by subject</h2><p class="chartscope">Average percentage across evaluated attempts, by subject</p>{{ chart_bars(pd.subject_plain, 'Average percentage by subject')|safe }}</section>
+  <section class="card"><h2>Score breakdown by test format</h2><p class="chartscope">Average percentage across evaluated attempts, for each type of work</p>{{ chart_bars(pd.kind_bars, 'Average percentage by test format')|safe }}</section>
+</div>
+<section class="sheet analytics" id="how">
+  <h2>How {{ stu.name }} is doing</h2>
+  <form class="filterbar pfilters" method="get" action="{{ url_for('parent_progress') }}#how" data-partial="#how"><input type="hidden" name="student" value="{{ stu.id }}">
+    <label>Subject <select name="subject"><option value="">All subjects</option>{% for s in subjects %}<option value="{{ s.id }}" {{ 'selected' if subj == s.id }}>{{ s.name }}</option>{% endfor %}</select></label>
+    <label>Section or topic <select name="topic"><option value="">All sections</option>{% for tp in ptopics %}<option value="{{ tp.id }}" {{ 'selected' if an.filters.topic == tp.id }}>{{ (tp.subject ~ ': ') if not subj }}{{ tp.name }}</option>{% endfor %}</select></label>
+    <label>From <input type="date" name="from" value="{{ an.filters['from'] }}"></label><label>To <input type="date" name="to" value="{{ an.filters.to }}"></label>
+    <div class="pfilter-actions"><button class="btn small">Show</button>{% if subj or an.filters.topic or an.filters['from'] or an.filters.to %} <a class="btn small ghost" href="{{ url_for('parent_progress', student=stu.id) }}#how">Clear filters</a>{% endif %}</div></form>
+  {% set scope = (an.subject_name or 'All subjects') ~ ' · ' ~ (an.topic_name or 'all sections') ~ ' · ' ~ (('from ' ~ an.filters['from']) if an.filters['from'] else 'from the start') ~ ' ' ~ (('to ' ~ an.filters.to) if an.filters.to else 'to today') %}
+  {% if an.summary %}<div class="sgsummary" role="note"><h3>Strengths and gaps</h3><ul>
+    {% if an.summary.strength %}<li><strong>Top strength:</strong> {{ an.summary.strength.label }} ({{ an.summary.strength.pct }}%).</li>{% endif %}
+    <li><strong>Weakest section:</strong> {{ an.summary.weakest.label }} ({{ an.summary.weakest.pct }}%).</li>
+    <li><strong>Revise next:</strong> {% if an.summary.next %}{{ an.summary.next.label }}: a short practice there will help most.{% else %}nothing is below 75%: keep going with mixed practice.{% endif %}</li></ul></div>{% endif %}
+  <div class="two-col">
+    <section class="card"><h3>Marks over time <details class="helppop"><summary aria-label="How to read Marks over time">?</summary><div>Each point is one evaluated piece of work, oldest on the left. The height is the percentage scored{{ ' in the chosen section only' if an.topic_name }}. Point at, tap or tab to a point to see the date, the work, its raw marks and the change on the previous one. A line that falls over several points is the moment to set practice on the weakest section below.</div></details></h3>
+      <p class="chartscope">{{ stu.name }} · {{ scope }} · percentages of the marks available{{ ' in that section' if an.topic_name }}</p>
+      {% if an.points|length > 1 %}{{ pv.line_chart(an.points, 'Marks over time')|safe }}{% elif an.points|length == 1 %}{{ pv.line_chart(an.points, 'Marks over time')|safe }}<p class="muted small">One evaluated piece of work so far: the trend line appears after the second.</p>
+      {% else %}<p class="empty">No evaluated work {{ 'matches these filters' if (subj or an.filters.topic or an.filters['from'] or an.filters.to) else 'yet' }}. Once work has been evaluated, each piece appears here as a point.</p>{% endif %}</section>
+    <section class="card"><h3>Recent scores <details class="helppop"><summary aria-label="How to read Recent scores">?</summary><div>The last eight pieces of evaluated work, newest first, with raw marks and the percentage. <strong>On track</strong> is 75% or more, <strong>Needs practice</strong> 50 to 74%, <strong>Priority focus</strong> below 50%. Open a row to see the answers and feedback.</div></details></h3>
+      <p class="chartscope">{{ stu.name }} · {{ scope }} · raw marks and percentages</p>
+      {% if an.recent %}<div class="tscroll"><table class="data small"><thead><tr><th>Work</th><th>Subject and section</th><th>Date</th><th class="num">Score</th><th>Status</th></tr></thead><tbody>
+        {% for p in an.recent %}<tr><td><a href="{{ url_for('parent_attempt', tid=p.tid) }}">{{ p.title }}</a></td><td>{{ p.subject }}<br><span class="muted small">{{ p.section }}</span></td><td class="nowrap">{{ p.when }}</td>
+          <td class="num nowrap">{{ '%g'|format(p.got) }} / {{ '%g'|format(p.max) }}<br><span class="muted small">{{ p.pct }}%</span></td><td><span class="tag status-{{ p.status[1] }}">{{ p.status[0] }}</span></td></tr>{% endfor %}</tbody></table></div>
+      {% else %}<p class="empty">Nothing evaluated {{ 'for these filters' if (subj or an.filters.topic or an.filters['from'] or an.filters.to) else 'yet' }}.</p>{% endif %}</section>
+    <section class="card"><h3>Subject and section mastery <details class="helppop"><summary aria-label="How to read Subject and section mastery">?</summary><div>Marks scored as a share of the marks available, weakest first, so the top rows are where {{ stu.name }} is lagging. Practise the first red or amber section first.</div></details></h3>
+      <p class="chartscope">{{ stu.name }} · {{ scope }} · weakest first</p>
+      {% if an.sections %}{% if an.subjects|length > 1 %}<h4>Subjects</h4>{{ pv.hbars(an.subjects, 'subject')|safe }}<h4>Sections</h4>{% endif %}{{ pv.hbars(an.sections, 'section')|safe }}
+        {% if pd.weak and 'viewer' not in caps %}<p><a class="btn small" href="{{ url_for('parent_surprise', student=stu.id) }}">Set a surprise test on the weak topics</a></p>{% endif %}
+      {% else %}<p class="empty">Shown once some work has been evaluated.</p>{% endif %}</section>
+    <section class="card"><h3>Marks breakdown <details class="helppop"><summary aria-label="How to read Marks breakdown">?</summary><div>Every answer in the last ten pieces of evaluated work: full marks, part marks (often careless slips or answers missing a step), no marks, and questions left blank. Many blanks suggest time pressure; many part marks suggest checking work before handing in.</div></details></h3>
+      <p class="chartscope">{{ stu.name }} · {{ scope }} · answers in the last ten pieces of work</p>
+      {{ pv.donut(an.breakdown)|safe or '' }}{% if not (an.breakdown.correct + an.breakdown.partial + an.breakdown.incorrect + an.breakdown.unanswered) %}<p class="empty">Shown once some work has been evaluated.</p>{% endif %}</section>
+  </div>
+</section>
+<section class="card" id="mastery"><h2>{{ stu.name }}'s topics {{ tip('mastery-map', 'Green, amber and red by topic') }}</h2>{{ mastery_map(mastery_for(stu.id), stu.id, 'parent' if 'viewer' not in caps else 'viewer') }}</section>
+{% set sg = signals_for(stu.id) %}{% if sg %}<section class="sheet signals"><h2>Worth a gentle look</h2><ul>{% for s_ in sg %}<li>{{ s_.text }}</li>{% endfor %}</ul><p class="muted small">{{ stu.name }} sees the same notes.</p></section>{% endif %}
+<section class="sheet" id="exams"><h2>Exam dates and revision plan {{ tip('revision-plan', 'Short daily sessions until each exam') }}</h2>
+  {{ revision_list(stu.id, 14, False) }}{% if 'viewer' not in caps %}<h3>Exam dates</h3>{{ exam_dates(stu.id, request.full_path) }}{% endif %}</section>
+<h2 class="section-gap">More detail</h2>
+{% endif %}
+
+
+<section class="sheet"><h2>Study calendar</h2>{{ calendar(cal) }}</section>
+<section class="sheet">
+  <h2>Performance by topic</h2><p class="chartscope">Every topic tried, with average and best scores and the time spent</p>
+  {% if topics %}<div class="tscroll"><table class="data">
+    <thead><tr><th>Subject</th><th>Topic</th><th class="num">Work tried</th><th class="num">Attempts</th><th class="num">Average</th><th class="num">Best</th><th>Time spent</th><th></th></tr></thead>
+    <tbody>{% for t in topics %}<tr><td>{{ t.subject }}</td><td>{{ t.topic }}</td><td class="num">{{ t.assessments }}</td><td class="num">{{ t.attempts }}</td>
+      <td class="num">{{ (t.avg|round|int ~ '%') if t.avg is not none else 'not marked' }}</td><td class="num">{{ (t.best|round|int ~ '%') if t.best is not none else '' }}</td><td class="nowrap">{{ fmt_secs(t.secs) }}</td>
+      <td class="w-bar">{% if t.avg is not none %}{{ bar(t.avg|round|int) }}{% endif %}</td></tr>{% endfor %}</tbody>
+  </table></div>{% else %}<p class="empty">Nothing handed in yet.</p>{% endif %}
+</section>
+
+<section class="sheet">
+  <h2>Questions where most marks were lost</h2>
+  {% if missed %}<div class="tscroll"><table class="data">
+    <thead><tr><th>Subject</th><th>Work</th><th>Q</th><th>Section</th><th>Question</th><th class="num">Mark</th></tr></thead>
+    <tbody>{% for m in missed %}<tr><td>{{ m.subject }}</td><td>{{ m.code }}</td><td>{{ m.qno }}</td><td>{{ m.section }}</td><td>{{ md(m.text[:140])|safe }}{{ '…' if m.text|length > 140 }}</td><td class="num">{{ '%g'|format(m.got) }} / {{ '%g'|format(m.marks) }}</td></tr>{% endfor %}</tbody>
+  </table></div>{% else %}<p class="muted">Needs marked work.</p>{% endif %}
+</section>
+<section class="sheet">
+  <h2>All sections</h2>
+  {% if secs.all %}<div class="tscroll"><table class="data"><thead><tr><th>Subject</th><th>Section</th><th class="num">Questions</th><th class="num">Marks</th><th class="num">%</th><th></th></tr></thead>
+    <tbody>{% for r in secs.all %}<tr><td>{{ r.subject }}</td><td>{{ r.section }}</td><td class="num">{{ r.n }}</td><td class="num">{{ '%g'|format(r.got) }} / {{ '%g'|format(r.max) }}</td><td class="num">{{ r.pct }}%</td><td class="w-bar">{{ bar(r.pct) }}</td></tr>{% endfor %}</tbody></table></div>
+  {% else %}<p class="muted">Needs marked work.</p>{% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Admin</h1>{% set tab = 'sms' %}{% include "admin_nav.html" %}
+<section class="sheet">
+  <h2>Sign-in codes by text message (optional)</h2>
+  <p>Parents and admins can get a sign-in code by text message on the home network. Sending texts needs an account with an SMS service, which usually costs money, so this is off unless you switch it on. From outside the home an authenticator app is always required; text messages are never enough on their own there.</p>
+  <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="save">
+    <label class="check"><input type="checkbox" name="sms_enabled" value="1" {{ 'checked' if S.sms_enabled == '1' }}> Allow text-message codes</label>
+    <label>Service <select name="sms_provider">{% for v, l in providers %}<option value="{{ v }}" {{ 'selected' if S.sms_provider == v }}>{{ l }}</option>{% endfor %}</select></label>
+    <fieldset><legend>Twilio</legend><div class="grid2">
+      <label>Account SID <input name="sms_twilio_sid" value="{{ S.sms_twilio_sid }}"></label>
+      <label>Auth token {% if S.sms_twilio_token %}(saved){% endif %} <input type="password" name="sms_twilio_token" autocomplete="off"></label>
+      <label>Sending number <input name="sms_twilio_from" value="{{ S.sms_twilio_from }}" placeholder="+447700900000"></label></div></fieldset>
+    <fieldset><legend>Another gateway</legend><div class="grid2">
+      <label>Web address (receives JSON with "to" and "text") <input name="sms_webhook_url" value="{{ S.sms_webhook_url }}" placeholder="https://..."></label>
+      <label>Secret (sent as a Bearer token) {% if S.sms_webhook_secret %}(saved){% endif %} <input type="password" name="sms_webhook_secret" autocomplete="off"></label></div></fieldset>
+    <button class="btn">Save</button></form>
+  <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="test"><button class="btn small ghost">Send a test text to my number</button></form>
+  <p class="muted small">Each parent or admin then turns it on for themselves under My account, by confirming their number with a code.</p>
+</section>
+{% endblock %}

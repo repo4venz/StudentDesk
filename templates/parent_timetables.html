@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% from "macros.html" import tip %}
+{% block content %}
+<h1>Timetables {{ tip('timetable-parent', 'Set up, check and assign weekly timetables') }}</h1>
+<section class="sheet"><h2>Who follows which timetable</h2>
+  {% if kids %}<form method="post" class="inline-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="assign">
+    <label>Child <select name="student">{% for k in kids %}<option value="{{ k.id }}">{{ k.name }}</option>{% endfor %}</select></label>
+    <label>Timetable <select name="timetable">{% for t in tts %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select></label>
+    <button class="btn small">Give this timetable</button></form>
+  <ul class="rows">{% for k in kids %}<li><span>{{ k.name }}</span><span>{% set tid = links.get(k.id) %}{% for t in tts if t.id == tid %}{{ t.name }}{% else %}<span class="muted">none yet</span>{% endfor %} · <a href="{{ url_for('timetable_page', student=k.id) }}">See now</a></span></li>{% endfor %}</ul>
+  {% else %}<p class="empty">No children are linked to your account yet.</p>{% endif %}
+</section>
+<section class="sheet"><h2>Timetables</h2>
+  <ul class="rows">{% for t in tts %}<li><span><a href="{{ url_for('parent_timetable_edit', tid=t.id) }}">{{ t.name }}</a> <span class="muted small">{{ t.n }} blocks{% if t.created_by is none %}, built in{% endif %}</span></span><span class="muted small">{{ fmt_time(t.updated_at) }}</span></li>{% endfor %}</ul>
+</section>
+<section class="sheet two">
+  <div><h2>Make a new timetable</h2>
+    <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="new">
+      <label>Name <input name="name" placeholder="e.g. Holiday timetable" required></label>
+      <label>Start from <select name="copy"><option value="">An empty timetable</option>{% for t in tts %}<option value="{{ t.id }}">A copy of {{ t.name }}</option>{% endfor %}</select></label>
+      <button class="btn small">Make it</button></form></div>
+  <div><h2>Upload from Excel</h2>
+    <p class="muted small">Download any timetable as Excel to use as a template. Grids laid out like the printed sheet (From, To, Monday ... Sunday) work too.</p>
+    <form method="post" enctype="multipart/form-data" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="upload">
+      <label>Name <input name="name" placeholder="e.g. Term 2 timetable"></label>
+      <label>Excel file <input type="file" name="file" accept=".xlsx" required></label>
+      <button class="btn small">Check and upload</button></form></div>
+</section>
+{% endblock %}

@@ -1,0 +1,69 @@
+{% extends "base.html" %}{% from "macros.html" import chart, bar, status, calendar, switcher, tip %}
+{% block content %}
+<h1>Overview{% if stu %}: {{ stu.name }}{% endif %}</h1>
+{% include "attention.html" %}
+{{ switcher(stu, 'parent_home') }}
+{% if stu %}{% set tn = tt_now_for(stu) %}{% if tn %}<section class="sheet nowcard"><p class="muted small">What {{ stu.name }} should be doing now</p>
+  {% if tn.now %}<h2 class="nowtitle"><span class="dot" style="background: {{ tn.T.CATEGORIES[tn.now.category][1] }}"></span>{{ tn.now.activity }}</h2><p>until {{ tn.T.fmt(tn.now.end) }} ({{ tn.minutes_left }} min left){% if tn.next %}; then {{ tn.next.activity }}{% endif %}. <a href="{{ url_for('timetable_page', student=stu.id) }}">Full timetable</a></p>
+  {% else %}<p>Nothing on the timetable now.{% if tn.next %} Next: <strong>{{ tn.next.activity }}</strong> at {{ tn.T.fmt(tn.next.start) }}.{% endif %} <a href="{{ url_for('timetable_page', student=stu.id) }}">Full timetable</a></p>{% endif %}
+</section>{% endif %}
+{% endif %}
+{% if not sec.twofa %}<p class="flash flash-ok">Tip: set up <a href="{{ url_for('account_2fa') }}">2-step sign-in</a> with an authenticator app. It's needed to use the portal from outside the home.</p>{% endif %}
+{% if 'admin' in caps and (sec.fails or sec.bans) %}<p class="flash flash-error"><a href="{{ url_for('parent_security') }}">Security:</a> {{ sec.fails }} failed sign-in{{ '' if sec.fails == 1 else 's' }} in the last 24 hours; {{ sec.bans }} address{{ '' if sec.bans == 1 else 'es' }} blocked.</p>{% endif %}
+{% if not nbank %}<p class="flash flash-error">There are no questions yet. Add them on the <a href="{{ url_for('parent_content') }}">Questions</a> page.</p>{% endif %}
+{% if st %}
+<p class="stats-line">
+  <span><strong>{{ st.week_count }}</strong> finished in the last 7 days</span>
+  <span><strong>{{ fmt_secs(st.week_time) }}</strong> spent this week</span>
+  {% set enc = encourage_for(stu.id) if stu else None %}<span><strong>{{ enc.days_7 if enc else 0 }}</strong> of the last 7 days studied</span>
+  {% if st.avg is not none %}<span><strong>{{ st.avg }}%</strong> average mark</span>{% endif %}
+  <span><strong>{{ waiting|length }}</strong> waiting for evaluation</span>
+</p>
+{% endif %}
+{% if waiting %}
+
+<section class="sheet">
+  <h2>Waiting for evaluation</h2>
+  <p class="muted">Download the answers, ask Claude to evaluate them, then upload Claude's file.</p>
+  <ul class="rows">{% for a in waiting %}
+    <li><a href="{{ url_for('parent_attempt', tid=a.id) }}"><strong>{{ a.subject }}: {{ a.code }}</strong> {{ a.title }} ({{ a.student }}, attempt {{ a.attempt_no }})</a>
+      <span><span class="muted small">{{ fmt_time(a.submitted_at) }}</span> {{ status(a) }} <a class="btn small ghost" href="{{ url_for('parent_download_one', tid=a.id) }}">Download Excel</a></span></li>
+  {% endfor %}</ul>
+  <form method="post" action="{{ url_for('parent_download_many') }}" class="inline-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="which" value="waiting">
+    <button class="btn">Download all {{ waiting|length }} in one Excel file</button>
+    <a class="btn ghost" href="{{ url_for('parent_upload_eval') }}">Upload an evaluation</a>
+  </form>
+</section>
+{% endif %}
+{% if stu %}{% set w = week_for(stu) %}<section class="sheet week2"><h2>This week in 2 minutes: {{ w.name }} {{ tip('week-summary', 'What went well, one thing to practise, something to talk about') }}</h2>
+  <ul class="rows plain">
+    <li><span><strong>Went well:</strong> {{ w.well }}</span></li>
+    <li><span><strong>One thing to practise:</strong> {% if w.practise %}{{ w.practise.subject }}: {{ w.practise.name }} ({{ w.practise.pct }}%){% else %}nothing stands out yet.{% endif %}</span>
+      {% if w.practise and 'viewer' not in caps %}<form method="post" action="{{ url_for('parent_practise_weak') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="sid" value="{{ stu.id }}"><input type="hidden" name="topic_id" value="{{ w.practise.id }}"><button class="btn small">Set a practice on it</button></form>{% endif %}</li>
+    {% if w.starter %}<li><span><strong>To talk about:</strong> {{ w.starter }}</span></li>{% endif %}
+  </ul>
+  {% if w.signals %}<div class="signals"><p class="lbl">Worth a gentle look</p><ul>{% for s_ in w.signals %}<li>{{ s_.text }}</li>{% endfor %}</ul><p class="muted small">{{ w.name }} sees the same notes on their own progress page.</p></div>{% endif %}
+</section>{% endif %}
+<section class="sheet two">
+  <div><h2>Areas to work on</h2>
+    {% if secs and secs.weak %}<table class="data">{% for r in secs.weak %}<tr><td>{{ r.subject }}: {{ r.section }}</td><td class="num">{{ r.pct }}%</td><td class="w-bar">{{ bar(r.pct) }}</td></tr>{% endfor %}</table>
+    {% else %}<p class="muted">Shown once some work has been marked.</p>{% endif %}</div>
+  <div><h2>Strengths</h2>
+    {% if secs and secs.strong %}<table class="data">{% for r in secs.strong %}<tr><td>{{ r.subject }}: {{ r.section }}</td><td class="num">{{ r.pct }}%</td><td class="w-bar">{{ bar(r.pct) }}</td></tr>{% endfor %}</table>
+    {% else %}<p class="muted">Shown once some work has been marked.</p>{% endif %}</div>
+</section>
+<section class="sheet two">
+  <div><h2>Scheduled work</h2>
+    {% if assign %}<ul class="rows">{% for a in assign[:8] %}<li><span>{{ a.subject }}: {{ a.code }}{% if a.due_date %} <span class="muted small">due {{ a.due_date }}</span>{% endif %}</span><span class="tag {{ 'tag-done' if a.state == 'done' else ('tag-wait' if a.state == 'overdue' else 'tag-open') }}">{{ {'done': 'done', 'overdue': 'overdue', 'due': 'to do', 'scheduled': 'scheduled'}[a.state] }}</span></li>{% endfor %}</ul>
+    {% else %}<p class="empty">No work set. Scheduled work on the <a href="{{ url_for('parent_students') }}">My children</a> page.</p>{% endif %}</div>
+  <div><h2>This week</h2>{% if goals %}
+    <p>{{ goals.count }} finished{% if goals.goal_count %} of {{ goals.goal_count }}{% endif %}; {{ goals.minutes|plural('minute', 'minutes') }}{% if goals.goal_minutes %} of {{ goals.goal_minutes }}{% endif %}.</p>
+    {% if goals.goal_count %}{{ bar(100 if goals.count >= goals.goal_count else pct(goals.count, goals.goal_count)) }}{% endif %}{% endif %}
+    {{ calendar(cal) }}</div>
+</section>
+<section class="sheet"><h2>Marks over time</h2>{{ chart(pts) }}</section>
+
+{% if stu %}{% set pd = progress_for(stu.id) %}<section class="card"><h2>{{ stu.name }} at a glance</h2><div class="two-col">{{ chart_pie(pd.segs, 'Where the work is')|safe }}
+  {{ chart_bars(pd.subject_plain[:6], 'Average score by subject')|safe }}</div><p><a class="btn small ghost" href="{{ url_for('parent_progress', student=stu.id) }}">See the full progress</a></p></section>{% endif %}
+{% endblock %}

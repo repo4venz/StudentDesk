@@ -1,0 +1,113 @@
+{% extends "base.html" %}{% from "_macros.html" import jump_form %}{% from "macros.html" import status, bar, calendar, tip %}{% from "learning_macros.html" import mastery_map, exam_dates, revision_list with context %}
+{% block content %}
+<section class="hello">
+  <h1>Hello, {{ me.name }}</h1>
+{{ jump_form() }}
+{% include "attention.html" %}
+  <p class="stats-line">
+    {% set enc = encourage_for(me.id) %}<span><strong>{{ enc.days_7 }}</strong> of the last 7 days studied</span>
+    {% if enc.better %}<span><strong>Better than last month</strong> ({{ enc.last_month }}% → {{ enc.this_month }}%)</span>{% endif %}
+    <span><strong>{{ stats.week_count }}</strong> finished in the last 7 days</span>
+    {% if stats.avg is not none %}<span><strong>{{ stats.avg }}%</strong> average mark</span>{% endif %}
+    {% if stats.waiting %}<span><strong>{{ stats.waiting }}</strong> waiting for evaluation</span>{% endif %}
+  </p>
+</section>
+
+{% if assign or next or goals.goal_count or goals.goal_minutes %}
+{% for a in assign if a.kind == 'surprise' and a.state not in ('done', 'scheduled') %}
+{% set tn = tt_now_for(me) %}{% if tn %}<section class="sheet nowcard"><p class="muted small">Right now, by your timetable</p>
+  {% if tn.now %}<h2 class="nowtitle"><span class="dot" style="background: {{ tn.T.CATEGORIES[tn.now.category][1] }}"></span>{{ tn.now.activity }}</h2><p>until {{ tn.T.fmt(tn.now.end) }} ({{ tn.minutes_left }} min left){% if tn.next %}; then {{ tn.next.activity }}{% endif %}. <a href="{{ url_for('timetable_page') }}">Full timetable</a></p>
+  {% else %}<p>Nothing on the timetable now.{% if tn.next %} Next: <strong>{{ tn.next.activity }}</strong> at {{ tn.T.fmt(tn.next.start) }}.{% endif %} <a href="{{ url_for('timetable_page') }}">Full timetable</a></p>{% endif %}
+</section>{% endif %}
+<section class="sheet surprise"><h2>Surprise test! {{ tip('surprise-student', 'A test set by your parent; the portal sets the timer') }}</h2>
+  <p><strong>{{ a.title }}</strong> <span class="muted">{{ a.subject }}</span>{% if a.note %}<br><span class="muted small">{{ a.note }}</span>{% endif %}</p>
+  <form method="post" action="{{ url_for('start', aid=a.assessment_id) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">Start the surprise test</button></form></section>
+{% endfor %}
+{% set rm = reminders_for(me.id) %}
+{% if rm.overdue or rm.soon %}<section class="sheet reminders" role="alert">
+  {% if rm.overdue %}<h2 class="overdue-h">Overdue: {{ rm.overdue|length }} piece{{ 's' if rm.overdue|length != 1 }} of work</h2>
+    <ul class="rows">{% for a in rm.overdue %}<li><span><strong>{{ a.subject }}: {{ a.code }}</strong> <span class="muted small">was due {{ a.due_date }} ({{ -a.left }} day{{ 's' if -a.left != 1 }} ago)</span></span>{% if a.tid %}<a class="btn small" href="{{ url_for('take', tid=a.tid) }}">Carry on</a>{% else %}<form method="post" action="{{ url_for('start', aid=a.assessment_id) }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small">Start</button></form>{% endif %}</li>{% endfor %}</ul>{% endif %}
+  {% if rm.soon %}<h2>Due soon</h2>
+    <ul class="rows">{% for a in rm.soon %}<li><span><strong>{{ a.subject }}: {{ a.code }}</strong> <span class="muted small">due {{ 'today' if a.left == 0 else 'tomorrow' if a.left == 1 else 'in ' ~ a.left ~ ' days' }} ({{ a.due_date }})</span></span>{% if a.tid %}<a class="btn small" href="{{ url_for('take', tid=a.tid) }}">Carry on</a>{% else %}<form method="post" action="{{ url_for('start', aid=a.assessment_id) }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small">Start</button></form>{% endif %}</li>{% endfor %}</ul>{% endif %}
+</section>{% endif %}
+{% set rv = review_for(me.id) %}{% set pl = plan_for(me.id, 1) %}
+<section class="sheet two today-card">
+  <div><h2>Review today {{ tip('review-today', 'Mistakes come back after 1, 3, 7 and 21 days') }}</h2>
+    {% if rv.due %}<p>{{ rv.due }} question{{ 's' if rv.due != 1 }} you got wrong before {{ 'are' if rv.due != 1 else 'is' }} due today. A few minutes now makes them stick.</p>
+      <form method="post" action="{{ url_for('student_review') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">Start today's review</button></form>
+    {% else %}<p class="empty">Nothing due today.{% if rv.waiting %} {{ rv.waiting }} come{{ 's' if rv.waiting == 1 }} back on later days.{% endif %}</p>{% endif %}
+    {% if rv.mastered %}<p class="small muted">{{ rv.mastered }} mistake{{ 's' if rv.mastered != 1 }} now mastered: right 4 times in a row.</p>{% endif %}
+    <p class="small"><a href="{{ url_for('student_flashcards') }}">Flashcards from my mistakes</a></p></div>
+  <div><h2>Revision for exams {{ tip('revision-plan', 'Short daily sessions until each exam') }}</h2>
+    {% if pl %}{{ revision_list(me.id, 1) }}<p class="small"><a href="{{ url_for('timetable_page') }}#revision">The whole plan</a></p>
+    {% else %}<p class="empty">No exam dates yet. <a href="{{ url_for('timetable_page') }}#revision">Add an exam</a> and a short daily plan appears here.</p>{% endif %}</div>
+</section>
+<section class="sheet two">
+  <div>
+    <h2>What to do next</h2>
+    {% if next %}<ul class="rows">{% for n in next %}<li><span><strong>{{ n.label }}</strong><br><span class="muted small">{{ n.why }}</span></span>
+      {% if n.mistakes %}<form method="post" action="{{ url_for('mistakes') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small">Start</button></form>
+      {% else %}<form method="post" action="{{ url_for('start', aid=n.aid) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small">Start</button></form>{% endif %}</li>{% endfor %}</ul>
+    {% else %}<p class="muted">You're up to date. Pick anything below.</p>{% endif %}
+  </div>
+  <div>
+    <h2>This week (since Monday)</h2>
+    <p>{{ goals.count }} piece{{ '' if goals.count == 1 else 's' }} of work{% if goals.goal_count %} of your goal of {{ goals.goal_count }}{% endif %}</p>{% if goals.goal_count %}{{ bar(100 if goals.count >= goals.goal_count else pct(goals.count, goals.goal_count)) }}{% endif %}
+    <p>{{ goals.minutes|plural('minute', 'minutes') }}{% if goals.goal_minutes %} of {{ goals.goal_minutes }}{% endif %}</p>{% if goals.goal_minutes %}{{ bar(100 if goals.minutes >= goals.goal_minutes else pct(goals.minutes, goals.goal_minutes)) }}{% endif %}
+    {% set _due = (rm.soon + rm.overdue)|map(attribute='id')|list %}{% set _rest = assign|rejectattr('id', 'in', _due)|list %}
+    {% if _rest %}<h2>{{ 'Other work set by your parent' if _due else 'Set by your parent' }}</h2><ul class="rows">{% for a in _rest %}<li><span>{% if a.state not in ('done', 'scheduled') %}<form method="post" action="{{ url_for('start', aid=a.assessment_id) }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="linkbtn strong">{{ a.subject }}: {{ a.code }}</button></form>{% elif a.state == 'done' %}<a href="{{ url_for('find_tests', status='completed') }}">{{ a.subject }}: {{ a.code }}</a>{% else %}{{ a.subject }}: {{ a.code }}{% endif %}{% if a.note %} <span class="muted small">{{ a.note }}</span>{% endif %}</span>
+      <span>{% if a.due_date %}<span class="muted small">due {{ a.due_date }}</span> {% endif %}<span class="tag {{ 'tag-done' if a.state == 'done' else ('tag-wait' if a.state == 'overdue' else 'tag-open') }}">{{ {'done': 'done', 'overdue': 'overdue', 'due': 'to do', 'scheduled': 'opens ' ~ (a.available_from or '')[5:16]}[a.state] }}</span></span>{% if a.state not in ('done', 'scheduled') %} <form method="post" action="{{ url_for('start', aid=a.assessment_id) }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small">Start</button></form>{% endif %}</li>{% endfor %}</ul>{% endif %}
+  </div>
+</section>
+{% endif %}
+
+{% if inprog %}
+<section class="sheet">
+  <h2>Carry on where you left off</h2>
+  <ul class="rows">{% for a in inprog %}
+    <li><a href="{{ url_for('take', tid=a.id) }}"><strong>{{ a.subject }}: {{ a.code }}</strong> {{ a.title }}</a><span class="muted">started {{ fmt_time(a.started_at) }}</span></li>
+  {% endfor %}</ul>
+</section>
+{% endif %}
+
+<section class="sheet">
+  <h2>Choose a subject</h2>
+  {% if not subjects %}<p>No questions have been added yet. Ask a parent to add some on the Questions page.</p>{% endif %}
+  <div class="subjects">
+  {% for s in subjects %}
+    <a class="subject" href="{{ url_for('student_subject', sid=s.id) }}">
+      <span class="subject-name">{{ s.name }}{% if not s.current %} <span class="muted small">({{ s.year }}, revision)</span>{% endif %}</span>
+      <span class="muted">{{ s.done }} of {{ s.total }} tried</span>
+      {{ bar(pct(s.done, s.total)) }}
+    </a>
+  {% endfor %}
+  </div>
+</section>
+
+<section class="sheet two">
+  <div>
+    <h2>Make a test {{ tip('maketest', 'Quizzes and tests made for you from the question bank') }}</h2>
+    <form method="post" action="{{ url_for('make_test') }}" class="inline-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="subject_id" value="all">
+      <button class="btn small" name="kind" value="mixed">Mixed subjects practice test ({{ my_year }})</button></form>
+    <p class="muted small">For a quiz or test on one topic, open a subject below and use the buttons next to each topic.</p>
+  </div>
+  <div>
+    <h2>Practise my mistakes</h2>
+    {% if mistakes %}<p>{{ mistakes }} marked question{{ '' if mistakes == 1 else 's' }} where you lost marks. Try them again.</p>
+    <form method="post" action="{{ url_for('mistakes') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">Practise my mistakes</button></form>
+    {% else %}<p class="muted">Once your work is marked, questions where you lost marks appear here.</p>{% endif %}
+  </div>
+</section>
+
+<section class="sheet"><h2>My study calendar</h2>{{ calendar(cal) }}</section>
+
+{% if recent %}
+<section class="sheet">
+  <h2>Recently finished</h2>
+  <ul class="rows">{% for a in recent %}
+    <li><a href="{{ url_for('summary', tid=a.id) }}"><strong>{{ a.subject }}: {{ a.code }}</strong> {{ a.title }}</a>
+      <span>{% if a.status == 'evaluated' and S.show_results == '1' %}<strong>{{ pct(a.score, a.max_score) }}%</strong>{% else %}{{ status(a) }}{% endif %}</span></li>
+  {% endfor %}</ul>
+</section>
+{% endif %}
+{% endblock %}

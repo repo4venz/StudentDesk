@@ -1,0 +1,34 @@
+{% extends "base.html" %}{% from "_macros.html" import jump_form %}{% from "macros.html" import tip %}
+{% block content %}
+<h1>{{ 'Find tests' if is_parent else 'My tests' }} {{ tip('findtests', 'Search tests and questions by date, year, subject, topic and more') }}</h1>
+{% if not is_parent %}{{ jump_form() }}{% endif %}
+<form method="get" class="filterbar">
+  {% if is_parent and kids|length > 1 %}<label>Child <select name="student">{% for k in kids %}<option value="{{ k.id }}" {{ 'selected' if k.id == kid.id }}>{{ k.name }}</option>{% endfor %}</select></label>{% elif is_parent %}<input type="hidden" name="student" value="{{ kid.id }}">{% endif %}
+  <label>Show <select name="view"><option value="tests">Tests and quizzes</option><option value="questions" {{ 'selected' if view == 'questions' }}>Questions</option></select></label>
+  {% if view != 'questions' %}<label>Status <select name="status"><option value="">All</option>{% for v, l in [('todo', 'To do'), ('scheduled', 'Scheduled'), ('completed', 'Completed'), ('available', 'Available to try')] %}<option value="{{ v }}" {{ 'selected' if f.get('status') == v }}>{{ l }}</option>{% endfor %}</select></label>{% endif %}
+  <label>Year <select name="year"><option value="">All</option>{% for y in years %}<option {{ 'selected' if f.get('year') == y }}>{{ y }}</option>{% endfor %}</select></label>
+  <label>Subject <select name="subject"><option value="">All</option>{% for s in subjects %}<option value="{{ s.id }}" {{ 'selected' if f.get('subject') == s.id|string }}>{{ s.year }} {{ s.name }}</option>{% endfor %}</select></label>
+  {% if topics %}<label>Topic <select name="topic"><option value="">All</option>{% for t in topics %}<option value="{{ t.id }}" {{ 'selected' if f.get('topic') == t.id|string }}>{{ t.name }}</option>{% endfor %}</select></label>{% endif %}
+  <label>Type <select name="kind"><option value="">All</option>{% for k in kinds %}<option {{ 'selected' if f.get('kind') == k }}>{{ k }}</option>{% endfor %}</select></label>
+  {% if view != 'questions' %}<label>From <input type="date" name="from" value="{{ f.get('from', '') }}"></label><label>To <input type="date" name="to" value="{{ f.get('to', '') }}"></label>{% endif %}
+  <label>Words <input name="q" value="{{ f.get('q', '') }}" placeholder="e.g. Bunsen"></label>
+  <button class="btn small">Search</button>
+</form>
+{% if view == 'questions' %}
+<section class="sheet"><p class="muted small">{{ questions|length }} question{{ '' if questions|length == 1 else 's' }}{% if questions|length == 200 %} (first 200){% endif %}.</p>
+  <div class="tscroll"><table class="data small"><thead><tr><th>Year and subject</th><th>Topic</th><th>From</th><th>Question</th><th class="num">Marks</th>{% if is_parent %}<th>Answer</th>{% endif %}</tr></thead><tbody>
+  {% for x in questions %}<tr><td class="nowrap">{{ x.year }} {{ x.subject }}</td><td>{{ x.topic or x.section }}</td><td class="nowrap">{{ x.code }} {{ x.qno }}</td><td>{{ (x.text or x.shared or '')[:160] }}</td><td class="num">{{ '%g'|format(x.marks) }}</td>{% if is_parent %}<td class="muted">{{ (x.answer or '')[:120] }}</td>{% endif %}</tr>{% endfor %}
+  </tbody></table></div></section>
+{% else %}
+<p class="stats-line">{% for v, l in [('todo', 'to do'), ('scheduled', 'scheduled'), ('completed', 'completed'), ('available', 'available to try')] %}<span><strong>{{ counts.get(v, 0) }}</strong> {{ l }}</span>{% endfor %}</p>
+<section class="sheet">{% if rows %}<div class="tscroll"><div class="chips filterbar2" role="group" aria-label="Show">{% for k2, l2 in [('all', 'All'), ('untried', 'Not tried yet'), ('tried', 'Done before')] %}<button type="button" class="chip{{ ' on' if k2 == 'all' }}" data-filter="{{ k2 }}" data-target="tests-list">{{ l2 }}</button>{% endfor %}</div>
+<table class="data"><thead><tr><th>Status</th><th>Test</th><th>Year and subject</th><th>Type</th><th>Date</th><th class="num">Marks</th><th></th><th>Times done</th></tr></thead><tbody id="tests-list">
+  {% for r in rows %}<tr data-state="{{ 'tried' if r.tries else 'untried' }}"><td><span class="tag {{ {'completed': 'tag-done', 'todo': 'tag-wait', 'scheduled': 'tag-open', 'available': ''}[r.status] }}">{{ {'completed': 'completed', 'todo': 'to do', 'scheduled': 'scheduled', 'available': 'available'}[r.status] }}</span></td>
+    <td>{{ r.code }} {{ r.title or '' }}{% if r.topic %}<br><span class="muted small">{{ r.topic }}</span>{% endif %}</td><td class="nowrap">{{ r.year }} {{ r.subject }}</td><td>{{ r.kind|kindname }}</td>
+    <td class="nowrap small">{% if r.status == 'scheduled' %}opens {{ fmt_time(r.available_from) }}{% elif r.status == 'completed' %}{{ fmt_time(r.done_at) }}{% elif r.due_date %}due {{ r.due_date }}{% elif r.when %}{{ fmt_time(r.when) }}{% endif %}</td>
+    <td class="num">{% if r.status == 'completed' and r.score is not none and (is_parent or S.show_results == '1') %}{{ '%g'|format(r.score) }} / {% endif %}{{ '%g'|format(r.total_marks or 0) }}</td>
+    <td class="nowrap">{% if is_parent %}{% if r.att_id %}<a href="{{ url_for('parent_attempt', tid=r.att_id) }}">Open</a>{% endif %}
+      {% elif r.status == 'completed' %}<a href="{{ url_for('summary', tid=r.att_id) }}">Results</a>{% elif r.status in ('todo', 'available') %}<form method="post" action="{{ url_for('start', aid=r.id) }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small {{ 'ghost' if r.status == 'available' }}">{{ 'Continue' if r.att_status == 'in_progress' else 'Start' }}</button></form>{% endif %}</td><td class="num">{{ r.tries or 0 }}{% if is_parent and 'viewer' not in caps %}<br><a class="btn small ghost" href="{{ url_for('parent_set_test', student=kid.id, aid=r.id) }}">Set this test</a>{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div>{% else %}<p class="empty">Nothing matches. Try fewer filters.</p>{% endif %}</section>
+{% endif %}
+{% endblock %}

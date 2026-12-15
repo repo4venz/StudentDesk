@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% from "macros.html" import tip %}{% from "_macros.html" import pagination, empty_state %}
+{% block content %}
+<h1>Search question bank {{ tip('question-search', 'Find and edit any question in the question bank') }}</h1>
+<form class="filterbar qsearch" method="get">
+  <label>Words <input name="q" value="{{ f.q or '' }}" placeholder="words in the question, answer or ID"></label>
+  <label>Year <select name="year"><option value="">Any year</option>{% for y in years %}<option {{ 'selected' if f.year == y }}>{{ y }}</option>{% endfor %}</select></label>
+  <label>Subject <select name="subject"><option value="">Any subject</option>{% for s in subjects %}<option value="{{ s.id }}" {{ 'selected' if f.subject == s.id|string }}>{{ s.name }} ({{ s.year }})</option>{% endfor %}</select></label>
+  <label>Topic <select name="topic"><option value="">Any topic</option>{% for t in topics %}<option value="{{ t.id }}" {{ 'selected' if f.topic == t.id|string }}>{{ t.subject }}: {{ t.name }}</option>{% endfor %}</select></label>
+  <label>Section <input name="section" value="{{ f.section or '' }}" placeholder="e.g. Animal cells"></label>
+  <label>Type of work <select name="kind"><option value="">Any</option>{% for k in kinds %}<option value="{{ k }}" {{ 'selected' if f.kind == k }}>{{ k|kindname }}</option>{% endfor %}</select></label>
+  <label>Question type <select name="qtype"><option value="">Any</option>{% for k, l in qtypes %}<option value="{{ k }}" {{ 'selected' if f.qtype == k }}>{{ l }}</option>{% endfor %}</select></label>
+  <label>Marks from <input name="marks_min" value="{{ f.marks_min or '' }}" inputmode="decimal" size="4"></label><label>to <input name="marks_max" value="{{ f.marks_max or '' }}" inputmode="decimal" size="4"></label>
+  <label>Pictures <select name="pics"><option value="">Any</option><option value="with" {{ 'selected' if f.pics == 'with' }}>With pictures</option><option value="without" {{ 'selected' if f.pics == 'without' }}>Without pictures</option></select></label>
+  <label>Test <input name="test" value="{{ f.test or '' }}" placeholder="e.g. Homework 3B"></label>
+  <button class="btn small">Search</button> <a class="btn small ghost" href="{{ url_for('question_search') }}">Clear</a></form>
+<section class="sheet"><p class="muted small">{{ total|plural('question', 'questions') }} found{{ ' (showing 50 a page)' if total > 50 }}.</p>
+{% if rows %}<div class="tscroll"><table class="data small"><thead><tr><th>Question</th><th>Test</th><th>Subject and year</th><th>Section</th><th>Type</th><th class="num">Marks</th><th>Pictures</th><th></th></tr></thead><tbody>
+{% for r in rows %}<tr><td><strong>{{ r.qno }}</strong> {{ r.text[:140] }}{{ '…' if r.text|length > 140 }}<br><code class="small">{{ r.uid or '' }}</code></td><td>{{ r.code }}<br><span class="muted small">{{ r.kind|kindname }}</span></td>
+  <td>{{ r.subject }}<br><span class="muted small">{{ r.year }}{{ (' · ' ~ r.topic) if r.topic }}</span></td><td>{{ r.section }}</td><td>{{ dict(qtypes).get(r.qtype, r.qtype) }}</td><td class="num">{{ '%g'|format(r.marks or 0) }}</td>
+  <td>{{ ((r.images or '').split(';')|select|list|length + (r.answer_images or '').split(';')|select|list|length) or '' }}</td><td><a class="btn small ghost" href="{{ url_for('question_edit', qid=r.id) }}">Edit</a></td></tr>{% endfor %}
+</tbody></table></div>{{ pagination(total, 50, page, 'question_search', dict(f.items())) }}
+{% else %}{{ empty_state('No questions match.', 'Try fewer filters or other words.') }}{% endif %}</section>
+{% endblock %}

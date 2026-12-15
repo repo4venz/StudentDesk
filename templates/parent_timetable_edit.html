@@ -1,0 +1,37 @@
+{% extends "base.html" %}{% from "timetable_grid.html" import ttgrid %}
+{% block content %}
+<p class="crumbs"><a href="{{ url_for('parent_timetables') }}">Timetables</a> / {{ t.name }}</p>
+<h1>{{ t.name }}</h1>
+{% if builtin %}<p class="flash flash-ok">This is the built-in timetable from the photo. To change it, make a copy on the Timetables page and change the copy.</p>{% endif %}
+{% if proposal %}<section class="sheet surprise"><h2>Claude read the photo: please check</h2>
+  {% if proposal.errs %}<ul class="errors">{% for e in proposal.errs %}<li>{{ e }}</li>{% endfor %}</ul><p>Fix these in the photo or use Excel; this can't be saved as it is.</p>
+  {% else %}{{ ttgrid(proposal.grid, [0, 1, 2, 3, 4, 5, 6], T) }}
+  <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="accept"><input type="hidden" name="proposal" value="{{ proposal.tok }}"><button class="btn">Use this timetable</button></form>{% endif %}
+</section>{% endif %}
+<section class="sheet"><h3 class="h3">Monday to Friday</h3>{{ ttgrid(weekdays, [0, 1, 2, 3, 4], T) }}<h3 class="h3">Saturday and Sunday</h3>{{ ttgrid(weekend, [5, 6], T) }}
+  <p><a class="btn small ghost" href="{{ url_for('parent_timetable_excel', tid=t.id) }}">Download as Excel</a>{% if t.image %} <a class="btn small ghost" href="{{ url_for('media', fn=t.image) }}" target="_blank" rel="noopener">See the photo</a>{% endif %}</p></section>
+{% if not builtin %}
+<section class="sheet two">
+  <div><h2>Add a block</h2>
+    <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="add">
+      <p class="days">{% for d in range(7) %}<label class="check inline-check"><input type="checkbox" name="day" value="{{ d }}"> {{ T.DAYS[d][:3] }}</label>{% endfor %}</p>
+      <div class="grid2"><label>From <input type="time" name="start" required></label><label>To <input type="time" name="end" required></label></div>
+      <label>Activity <input name="activity" required maxlength="60" placeholder="e.g. Study"></label>
+      <label>Type <select name="category">{% for k, v in T.CATEGORIES.items() %}<option value="{{ k }}">{{ v[0] }}</option>{% endfor %}</select></label>
+      <button class="btn small">Add (checked for clashes)</button></form></div>
+  <div><h2>Replace from Excel or a photo</h2>
+    <form method="post" enctype="multipart/form-data" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="replace">
+      <label>Excel file <input type="file" name="file" accept=".xlsx" required></label><button class="btn small">Check and replace</button></form>
+    <form method="post" enctype="multipart/form-data" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="photo">
+      <label>Photo of a timetable <input type="file" name="photo" accept="image/*" required></label>
+      {% if can_read %}<label class="check"><input type="checkbox" name="read" value="1" checked> Ask Claude to read it (you check the result before it's used)</label>{% else %}<p class="muted small">The photo is kept for reference. (With a Claude API key, the portal can read photos into blocks.)</p>{% endif %}
+      <button class="btn small">Upload photo</button></form>
+    <form method="post" class="inline-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="rename"><label>Name <input name="name" value="{{ t.name }}"></label><button class="btn small ghost">Rename</button></form></div>
+</section>
+<section class="sheet"><h2>Blocks</h2>
+  <div class="tscroll"><table class="data small"><thead><tr><th>Day</th><th>From</th><th>To</th><th>Activity</th><th>Type</th><th></th></tr></thead><tbody>
+  {% for b in blocks %}<tr><td>{{ T.DAYS[b.day] }}</td><td>{{ T.fmt(b.start) }}</td><td>{{ T.fmt(b.end) }}</td><td>{{ b.activity }}</td><td>{{ T.CATEGORIES[b.category][0] }}</td>
+    <td><form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="delete"><input type="hidden" name="bid" value="{{ b.id }}"><button class="linkbtn">Remove</button></form></td></tr>{% endfor %}
+  </tbody></table></div></section>
+{% endif %}
+{% endblock %}

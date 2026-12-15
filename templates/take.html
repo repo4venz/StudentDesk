@@ -1,0 +1,46 @@
+{% extends "base.html" %}{% from "macros.html" import question %}
+{% block bodyclass %}taking{{ ' exam-mode' if exam }}{% endblock %}
+{% block content %}
+<form method="post" action="{{ url_for('save', tid=a.id) }}" id="paper" data-heartbeat="{{ url_for('heartbeat', tid=a.id) }}" data-idle-after="{{ (S.idle_after or '60')|int }}" data-autosave="{{ url_for('save', tid=a.id) }}" data-csrf="{{ csrf }}" data-limit="{{ limit }}" data-active="{{ active }}"{% if exam %} data-exam="1" data-left="{{ url_for('exam_left', tid=a.id) }}"{% if wall_left is not none %} data-wall="{{ wall_left }}"{% endif %}{% if strict %} data-strict="1"{% endif %}{% endif %}>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="qtimes" id="qtimes" value="{{ qtimes }}">
+  <input type="hidden" name="active" id="active" value="{{ active }}">
+  <input type="hidden" name="flags_sent" value="1">
+  <div class="hud-sentinel" id="hud-sentinel" aria-hidden="true"></div>
+  <div class="examhud" id="hud" aria-label="Time and progress">
+    <div class="hud-time"><span class="hud-label">{{ 'Time left' if limit else 'Time' }}</span><span class="timer" id="timer">{{ fmt_mmss(limit - active if limit else active) }}</span></div>
+    <div class="hud-progress"><span class="hud-label">Answered <span id="done-n">0</span> of {{ qs|length }}</span><span class="bar"><span class="bar-fill" id="done-bar" style="width: 0%"></span></span></div>
+    <div class="hud-flags"><span class="hud-label">Flagged for review</span><span id="flag-list" class="small">none</span></div>
+    <div class="hud-mini" aria-hidden="true"><span id="mini-done">0/{{ qs|length }}</span> answered <span id="mini-flags"></span></div>
+    {% if exam %}<button type="button" class="btn small ghost hud-fs" id="go-full" hidden>Full screen</button>{% endif %}
+  </div>
+  {% if exam %}<p class="flash flash-error alert alert-warning" id="left-warning" role="alert" hidden><span class="alert-icon" aria-hidden="true"></span><span class="alert-text">You left the exam page. This is recorded and your parent can see it. Stay on this page until you hand in.</span></p>{% endif %}
+  {% if exam %}<div class="examcover"><p><strong>{{ me.name }}</strong> &middot; {{ a.subject }}</p><p>{{ a.code }}{% if a.title %}: {{ a.title }}{% endif %} &middot; Total {{ '%g'|format(a.max_score or 0)|plural('mark', 'marks') }}{% if a.time_limit %} &middot; Time allowed {{ a.time_limit|plural('minute', 'minutes') }}{% endif %}</p>
+    <p class="small">Answer all the questions. The marks for each question are shown. Work on your own, without notes. {{ 'When the time is up, your paper is handed in automatically.' if strict else 'If you run over, the timer goes red but you can still finish.' }}</p></div>{% endif %}
+  <div class="paper-head">
+    <div>
+      <p class="crumbs">{{ a.subject }}{% if a.topic %} / {{ a.topic }}{% endif %}</p>
+      <h1>{{ a.code }}{% if a.title %}: {{ a.title }}{% endif %}</h1>{% set i_ = att_ids(a.id) %}<p class="idline">Test ID <code>{{ i_.test }}</code> · Attempt ID <code>{{ i_.attempt }}</code></p>
+      <p class="muted">Attempt {{ a.attempt_no }}. {{ qs|length }} question{{ "" if qs|length == 1 else "s" }}. Answers are saved as you go.</p>
+    </div>
+    <div class="paper-tools">
+      {% if limit and not exam %}<p class="muted small">Time allowed: {{ a.time_limit|plural('minute', 'minutes') }}. If you go over, the timer shows how far over you are; you can still finish.</p>{% endif %}
+      <span class="saved muted small" id="saved"></span>
+      {% if limit %}<p class="pace muted small" id="pace" data-limit="{{ limit }}" data-active="{{ active }}" aria-live="polite"></p>{% endif %}
+    </div>
+  </div>
+  {% set ns = namespace(sec='', shared='') %}
+  {% for d in qs %}
+    {% if d.section != ns.sec %}{% set ns.sec = d.section %}<h2 class="section">{{ d.section }}</h2>{% endif %}
+    {{ question(d, 'take', ns.shared) }}{% set ns.shared = d.shared %}
+  {% endfor %}
+  <div class="paper-foot">
+    <div class="pf-main">
+      <button class="btn" name="action" value="submit" id="handin">Hand in my answers</button>
+      {% if not exam %}<button class="btn ghost" name="action" value="exit">Save and finish later</button>{% endif %}
+    </div>
+    <div class="pf-end endnow"><label class="sr-only" for="end-reason">Why are you ending now?</label><select name="reason" id="end-reason"><option>I've done what I can</option><option>I ran out of time</option><option>It was too hard</option><option>Something else came up</option></select>
+      <button class="btn ghost" name="action" value="end" data-confirm="End now? What you've done so far is handed in and can be marked; questions you haven't answered score 0.">End now</button></div>
+  </div>
+</form>
+{% endblock %}

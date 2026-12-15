@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Database check</h1>
+<section class="sheet narrow-ish">
+  {% if r.ok %}<p class="flash flash-ok">Everything is consistent: every link points to something that exists, every item has its permanent ID, and every test's total matches its questions.</p>
+  {% else %}<p class="flash flash-error">{{ r.problems|length }} problem{{ '' if r.problems|length == 1 else 's' }} found:</p><ul>{% for p in r.problems %}<li>{{ p }}</li>{% endfor %}</ul>{% endif %}
+  <table class="data small">{% for k, v in r.stats.items() %}<tr><td>{{ k|replace('_', ' ')|capitalize }}</td><td>{{ v }}</td></tr>{% endfor %}</table>
+  <p class="muted small">Subjects, topics, tests and questions carry permanent IDs (for example Y7-CHE-T002 or Y7-CHE-Q00015). A question keeps its ID in every test it's used in and across Excel re-uploads, even when its marks differ between tests. The check runs whenever the portal starts; <code>python manage.py db-check</code> runs it from the laptop.</p>
+</section>
+{% endblock %}

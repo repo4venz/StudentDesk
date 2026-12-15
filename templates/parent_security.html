@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Admin</h1>{% set tab = 'overview' %}{% include "admin_nav.html" %}
+<section class="sheet two">
+  <div>
+    <h2>Security checklist</h2>
+    <p class="score">{{ score }}<span>%</span></p>
+    <ul class="checklist">{% for name, ok, fix, _ in items %}<li class="{{ 'ok' if ok else 'todo' }}"><span class="pen">{{ '✓' if ok else '!' }}</span> {{ name }}{% if not ok and fix %}<br><span class="muted small">{{ fix }}</span>{% endif %}</li>{% endfor %}</ul>
+  </div>
+  <div>
+    <h2>Last 24 hours</h2>
+    <p class="stats-line"><span><strong>{{ fails|length }}</strong> failed sign-ins</span><span><strong>{{ bans|length }}</strong> blocked addresses</span><span><strong>{{ sessions|length }}</strong> devices signed in</span></p>
+    {% if fails %}<table class="data small">{% for f in fails[:8] %}<tr><td class="nowrap">{{ f.ts[11:16] }}</td><td>{{ f.username }}</td><td>{{ f.ip }}</td><td class="muted">{{ f.reason }}</td></tr>{% endfor %}</table>{% endif %}
+    <h2>System</h2>
+    <table class="data small">
+      <tr><td>Version</td><td>{{ health.version }} (Python {{ health.python }})</td></tr>
+      <tr><td>Data folder</td><td><code>{{ health.data }}</code> ({{ health.data_mb }} MB; database {{ health.db_mb }} MB; logs {{ health.logs_mb }} MB)</td></tr>
+      <tr><td>Free disk space</td><td>{{ health.free_gb }} GB</td></tr>
+      <tr><td>Backups</td><td>{{ health.backups }}, newest {{ health.last_backup }}</td></tr>
+      <tr><td>Students and questions</td><td>{{ health.students }} students, {{ health.questions|plural('question', 'questions') }}</td></tr>
+    </table>
+  </div>
+</section>
+<section class="sheet">
+  <h2>Devices signed in</h2>
+  <div class="tscroll"><table class="data"><thead><tr><th>Account</th><th>Address</th><th>Device</th><th>Signed in</th><th>Last active</th><th></th></tr></thead>
+    <tbody>{% for x in sessions %}<tr><td>{{ x.username }} <span class="muted small">{{ x.role }}</span></td><td>{{ x.ip }}</td><td class="muted small">{{ x.agent[:60] }}</td><td class="nowrap">{{ fmt_time(x.created_at) }}</td><td class="nowrap">{{ fmt_time(x.last_seen) }}</td>
+      <td>{% if x.id == my_sid %}<span class="muted small">this device</span>{% else %}<form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="revoke"><input type="hidden" name="id" value="{{ x.id }}"><button class="linkbtn">Sign out</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+  <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="revoke_all"><button class="btn small ghost" data-confirm="Sign out every device except this one?">Sign out every other device</button></form>
+</section>
+<section class="sheet" id="signin-settings">
+  <h2>Sign-in, sessions and alerts</h2>
+  <form method="post" class="form settings-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="settings">
+    <fieldset class="group"><legend>Signing out</legend><div class="pair">
+      <label>Sign out after this many idle minutes <input type="number" name="sec_idle_minutes" value="{{ S.sec_idle_minutes }}" min="5" max="720" step="1" inputmode="numeric" required autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other"><span class="hint">Default 30. From 5 to 720.</span></label>
+      <label>Sign in again after this many hours <input type="number" name="sec_session_hours" value="{{ S.sec_session_hours }}" min="1" max="168" step="1" inputmode="numeric" required autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other"><span class="hint">Default 24, even when active. From 1 to 168.</span></label></div></fieldset>
+    <fieldset class="group"><legend>Wrong passwords</legend><div class="pair">
+      <label>Lock an account after this many <input type="number" name="sec_lock_after" value="{{ S.sec_lock_after }}" min="3" max="50" step="1" inputmode="numeric" required autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other"><span class="hint">Default 10. From 3 to 50.</span></label>
+      <label>Keep it locked for this many minutes <input type="number" name="sec_lock_minutes" value="{{ S.sec_lock_minutes }}" min="1" max="1440" step="1" inputmode="numeric" required autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other"><span class="hint">Default 15. From 1 to 1440.</span></label></div></fieldset>
+    <fieldset class="group" id="retention"><legend>Audit log and error log</legend><div class="pair">
+      <label>Keep them for this many days <input type="number" name="log_keep_days" value="{{ S.log_keep_days }}" min="30" max="3650" step="1" inputmode="numeric" required autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other"><span class="hint">Default 182 (about 6 months). From 30 to 3650.</span></label>
+      <p class="hint pair-note">Older ones are deleted automatically every day. Backups keep their own copies.</p></div></fieldset>
+    <p class="muted small">2-step sign-in: from the internet, every account must always use an authenticator app; at home it's optional.</p>
+    <fieldset class="group"><legend>Email every parent and admin when</legend>
+      <label class="check"><input type="checkbox" name="alert_new_device" value="1" {{ 'checked' if S.alert_new_device == '1' }}> a parent account signs in from a new address</label>
+      <label class="check"><input type="checkbox" name="alert_lockout" value="1" {{ 'checked' if S.alert_lockout == '1' }}> an account is locked after wrong passwords</label>
+      <label class="check"><input type="checkbox" name="alert_ban" value="1" {{ 'checked' if S.alert_ban == '1' }}> the firewall blocks an address</label>
+      <label class="check"><input type="checkbox" name="alert_security_change" value="1" {{ 'checked' if S.alert_security_change == '1' }}> security settings, 2-step sign-in or recovery are used or changed (admins also get problem reports)</label>
+      <label class="check"><input type="checkbox" name="weekly_report" value="1" {{ 'checked' if S.weekly_report == '1' }}> a weekly progress report is ready (Sunday evening)</label></fieldset>
+    <div class="form-actions"><button class="btn">Save</button></div></form>
+  <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="report"><button class="btn small ghost">Send the weekly report now</button></form>
+</section>
+<section class="sheet">
+  <h2>Recent security events</h2>
+  {% if events %}<div class="tscroll"><table class="data small"><thead><tr><th>Time</th><th>What</th><th>Details</th><th>Address</th><th>Account</th></tr></thead>
+    <tbody>{% for e in events %}<tr><td class="nowrap">{{ e.ts[5:16]|replace('T', ' ') }}</td><td>{{ e.action }}</td><td>{{ e.detail }}</td><td>{{ e.ip }}</td><td>{{ e.user }}</td></tr>{% endfor %}</tbody></table></div>
+  {% else %}<p class="empty">Nothing to report.</p>{% endif %}
+  <a href="{{ url_for('parent_audit', category='security') }}">Open the full audit log</a>
+</section>
+{% endblock %}

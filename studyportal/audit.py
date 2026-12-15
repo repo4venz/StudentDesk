@@ -1,0 +1,122 @@
+"""Tamper-evident audit log: one JSON line per event in daily files (logs/audit-YYYY-MM-DD.jsonl).
+Each line carries the hash of the line before it, so any edited or deleted line breaks the chain and is detected by verify()."""
+import csv, datetime, hashlib, io, json, os, threading, time, zipfile
+
+FIELDS_V1 = ["ts", "seq", "ip", "user", "role", "category", "action", "detail", "method", "path", "status", "agent"]
+# version 2 entries also record the device (MAC address and name), this laptop's name, the time zone and UTC time, and more
+FIELDS = FIELDS_V1 + ["v", "utc", "zone", "mac", "device", "client", "server", "port", "session", "forwarded", "referrer"]
+
+class AuditLog:
+    def __init__(self, folder):
+        self.folder = folder; os.makedirs(folder, exist_ok=True); self.lock = threading.Lock()
+        self.head_file = os.path.join(folder, ".chain"); self.lock_file = os.path.join(folder, ".lock")
+
+    def _file_lock(self):
+        """A lock shared by every process (the portal, manage.py, tests), so the chain never forks."""
+        for _ in range(400):
+            try:
+                fd = os.open(self.lock_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY); os.close(fd); return True
+            except FileExistsError:
+                try:
+                    if time.time() - os.path.getmtime(self.lock_file) > 10: os.remove(self.lock_file)   # left behind by a crash
+                except OSError: pass
+                time.sleep(0.01)
+        return False
+
+    @staticmethod
+    def digest(prev, entry):
+        keys = FIELDS if entry.get("v") == 2 else FIELDS_V1          # older lines keep verifying
+        body = json.dumps({k: entry.get(k) for k in keys}, sort_keys=True, ensure_ascii=False)
+        return hashlib.sha256((prev + body).encode("utf-8")).hexdigest()
+
+    def write(self, **kw):
+        with self.lock:
+            got = self._file_lock()
+            try:
+                return self._write(kw)
+            finally:
+                if got:
+                    try: os.remove(self.lock_file)
+                    except OSError: pass
+
+    def _write(self, kw):
+        if True:
+            try: self.seq, self.prev = json.load(open(self.head_file))
+            except Exception: self.seq, self.prev = 0, "0" * 64
+            self.seq += 1
+            e = {k: kw.get(k, "") for k in FIELDS}
+            from . import timekeeper
+            e["ts"] = timekeeper.now().isoformat(timespec="seconds"); e["seq"] = self.seq; e["v"] = 2
+            u = timekeeper.utcnow(); e["utc"] = u.strftime("%Y-%m-%dT%H:%M:%SZ")
+            z = timekeeper.STATE.get("tz") or "local"; loc = timekeeper.clock_in(z) if timekeeper.STATE.get("tz") else u.astimezone()
+            e["zone"] = f"{z} (UTC{loc.strftime('%z')[:3]}:{loc.strftime('%z')[3:]})"
+            for k in ("mac", "device", "client", "server", "port", "session", "forwarded", "referrer"): e[k] = str(e.get(k) or "")[:200]
+            from .v36 import scrub
+            e["detail"] = scrub(str(e["detail"]))[:500]; e["agent"] = str(e["agent"])[:160]
+            e["prev"] = self.prev; e["hash"] = self.digest(self.prev, e); self.prev = e["hash"]
+            with open(os.path.join(self.folder, f"audit-{e['ts'][:10]}.jsonl"), "a", encoding="utf-8") as f:
+                f.write(json.dumps(e, ensure_ascii=False) + "\n")
+            with open(self.head_file, "w") as f: json.dump([self.seq, self.prev], f)
+        return e
+
+    def files(self, d1=None, d2=None):
+        out = []
+        for fn in sorted(os.listdir(self.folder)):
+            if fn.startswith("audit-") and fn.endswith(".jsonl"):
+                day = fn[6:16]
+                if (not d1 or day >= d1) and (not d2 or day <= d2): out.append(os.path.join(self.folder, fn))
+        return out
+
+    def read(self, d1=None, d2=None, user="", category="", ip="", text="", limit=500):
+        rows = []
+        for fp in reversed(self.files(d1, d2)):
+            with open(fp, encoding="utf-8") as f: lines = f.readlines()
+            for line in reversed(lines):
+                try: e = json.loads(line)
+                except ValueError: continue
+                if user and e.get("user") != user: continue
+                if category and e.get("category") != category: continue
+                if ip and not str(e.get("ip", "")).startswith(ip): continue
+                if text and text.lower() not in json.dumps(e, ensure_ascii=False).lower(): continue
+                rows.append(e)
+                if len(rows) >= limit: return rows
+        return rows
+
+    def verify(self):
+        """Re-computes the whole chain. Returns (ok, lines_checked, problem)."""
+        prev, n = None, 0
+        for fp in self.files():
+            with open(fp, encoding="utf-8") as f:
+                for i, line in enumerate(f, 1):
+                    n += 1
+                    try: e = json.loads(line)
+                    except ValueError: return False, n, f"{os.path.basename(fp)} line {i} is not valid"
+                    if prev is not None and e.get("prev") != prev: return False, n, f"{os.path.basename(fp)} line {i}: a line before it was removed or changed"
+                    if self.digest(e.get("prev", ""), e) != e.get("hash"): return False, n, f"{os.path.basename(fp)} line {i} was edited"
+                    prev = e["hash"]
+        return True, n, ""
+
+    def csv_bytes(self, rows):
+        b = io.StringIO(); w = csv.writer(b); w.writerow(FIELDS + ["hash"])
+        from .problems import defuse_csv                      # a typed search that looks like a formula can't run in Excel
+        for e in rows: w.writerow([defuse_csv(e.get(k, "")) for k in FIELDS] + [e.get("hash", "")])
+        return b.getvalue().encode("utf-8-sig")
+
+    def zip_bytes(self, d1=None, d2=None):
+        ok, n, problem = self.verify()
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as z:
+            for fp in self.files(d1, d2): z.write(fp, os.path.basename(fp))
+            z.writestr("INTEGRITY.txt", f"Checked {n} log lines on {datetime.datetime.now():%Y-%m-%d %H:%M}: " + ("chain intact, no edits or deletions found." if ok else "PROBLEM: " + problem))
+        return b.getvalue()
+
+    def prune(self, keep_days, today=None):
+        """Deletes whole days older than keep_days (never today's). The chain still verifies: it starts again at the oldest day kept."""
+        from . import timekeeper
+        today = today or timekeeper.now().date()
+        cut = (today - datetime.timedelta(days=int(keep_days))).isoformat(); n = 0
+        for fp in self.files(None, cut):
+            if os.path.basename(fp)[6:16] < cut and os.path.basename(fp)[6:16] < today.isoformat():
+                try: os.remove(fp); n += 1
+                except OSError: pass
+        return n

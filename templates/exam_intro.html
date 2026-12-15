@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% block bodyclass %}taking exam-mode{% endblock %}
+{% block content %}
+<section class="sheet narrow-ish examcover">
+  <h1>{{ x.code }}{% if x.title %}: {{ x.title }}{% endif %}</h1>
+  <p>{{ x.subject }} &middot; {{ x.nq|plural('question', 'questions') }} &middot; {{ '%g'|format(x.total_marks or 0)|plural('mark', 'marks') }}{% if x.time_limit %} &middot; {{ x.time_limit|plural('minute', 'minutes') }}{% endif %}</p>
+  <h2>Instructions to candidates</h2>
+  <ul>
+    <li>This is a practice exam. Treat it like a real one: find a quiet place, put your notes and phone away.</li>
+    <li>Answer all the questions. The marks for each question show how much detail is needed.</li>
+    <li>{% if x.time_limit %}You have {{ x.time_limit|plural('minute', 'minutes') }}. The clock starts when you press Start and keeps running even if you leave the page. When the time is up, your paper is handed in automatically.{% else %}There's no time limit.{% endif %}</li>
+    <li>You can flag questions to come back to. Once you hand in, you can't change your answers.</li>
+    <li>The rest of the portal is closed until you hand in, and leaving the exam page is recorded.</li>
+  </ul>
+  <form method="post" action="{{ url_for('start', aid=x.id) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="begin" value="1">
+    <button class="btn">Start the exam</button> <a href="{{ url_for('student_home') }}">Not now</a></form>
+</section>
+{% endblock %}

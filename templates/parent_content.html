@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Questions</h1>
+<p class="filters">Year: <a class="{{ 'on' if not want }}" href="{{ url_for('parent_content') }}">All</a>{% for y in years %}<a class="{{ 'on' if want == y }}" href="{{ url_for('parent_content', year=y) }}">{{ y }}</a>{% endfor %}</p>
+<section class="sheet two">
+  <div>
+    <h2>Add questions from Excel</h2>
+    <p>Upload a filled-in template, including files made by Claude. You'll see what will be added before anything changes. New subjects are created automatically.</p>
+    <form method="post" action="{{ url_for('parent_upload_questions') }}" enctype="multipart/form-data" class="form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Excel file (.xlsx) <input type="file" name="file" accept=".xlsx" required></label>
+      <label>School year for rows without one <select name="year">{% for y in all_years %}<option {{ 'selected' if y == S.default_year }}>{{ y }}</option>{% endfor %}</select></label>
+      <label>Pictures used by the questions (optional) <input type="file" name="images" accept="image/*" multiple></label>
+      <button class="btn">Check the file</button>
+    </form>
+  </div>
+  <div>
+    <h2>Templates for Claude</h2>
+    <form method="get" action="{{ url_for('parent_export_all') }}" class="inline-form downloadall"><strong>Adding to an existing subject?</strong> Download its questions, answers and marks (with a sheet that briefs Claude):
+      {% set sc = bank_scopes() %}<select name="year" aria-label="Year"><option value="">Every year</option>{% for y in sc|map(attribute='year')|unique %}<option>{{ y }}</option>{% endfor %}</select>
+      <select name="subject" aria-label="Subject"><option value="">Every subject</option>{% for s in sc %}<option value="{{ s.id }}">{{ s.year }} {{ s.name }}</option>{% endfor %}</select>
+      <button class="btn small">Download</button></form>
+    <p><a class="btn small" href="{{ url_for('parent_blank_template') }}" title="For a brand-new subject: an empty file with a prompt for Claude">New subject: empty template + Claude prompt</a> <a class="btn small ghost" href="{{ url_for('parent_template') }}" title="Every column explained, with an example row">Column guide with an example</a> <a class="btn small ghost" href="{{ url_for('parent_blank_evaluation') }}">Blank evaluation template</a> <a class="btn small ghost" href="{{ url_for('parent_export_all') }}">All current questions</a></p>
+    <ol class="steps small">
+      <li>Download the blank template and attach it in a new chat on claude.ai.</li>
+      <li>Copy the prompt below, change the words in {curly brackets}, and send it.</li>
+      <li>Upload the Excel file Claude gives back, using the form on this page.</li>
+    </ol>
+    <label class="block">Prompt to copy <textarea id="claude-prompt" rows="7" readonly>{{ prompt }}</textarea></label>
+    <button type="button" class="btn small ghost" data-copy="claude-prompt">Copy the prompt</button>
+  </div>
+</section>
+{% if not subj and has_seed %}
+<section class="sheet"><h2>Load the question banks</h2><p>Add the Year 7 Biology and Chemistry activities, homework and practice tests.</p>
+  <form method="post" action="{{ url_for('parent_load_banks') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">Load question banks</button></form></section>
+{% endif %}
+{% for name, rows in subj.items() %}
+<section class="sheet">
+  <h2>{{ name }} <span class="muted small">{{ rows|selectattr('active')|list|length }} in use</span></h2>
+  <div class="tscroll"><table class="data">
+    <thead><tr><th>Topic</th><th>Work</th><th>Type</th><th class="num">Questions</th><th class="num">Marks</th><th class="num">Timer</th><th class="num">Attempts</th><th></th></tr></thead>
+    <tbody>{% for r in rows %}<tr class="{{ '' if r.active else 'off' }}">
+      <td>{{ r.topic or '' }}</td><td><a href="{{ url_for('parent_preview', aid=r.id) }}">{{ r.code }}</a> <span class="muted small">{{ r.title }}</span></td><td>{{ r.kind|kindname }}</td>
+      <td class="num">{{ r.nq }}</td><td class="num">{{ '%g'|format(r.total_marks) }}</td><td class="nowrap">{{ (r.time_limit ~ ' min') if r.time_limit else 'counts up' }}</td><td class="num">{{ r.tries }}</td>
+      <td class="nowrap"><a href="{{ url_for('parent_preview', aid=r.id) }}">Open</a> · <a href="{{ url_for('parent_export_assessment', aid=r.id) }}">Excel</a>
+        <form method="post" action="{{ url_for('parent_toggle', aid=r.id) }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="linkbtn">{{ 'Hide' if r.active else 'Show' }}</button></form>
+        <form method="post" action="{{ url_for('parent_delete_assessment', aid=r.id) }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="linkbtn danger-link" data-confirm="Delete {{ r.code }}{% if r.tries %} and the student's {{ r.tries }} attempt(s) at it{% endif %}? A backup is saved first.">Delete</button></form></td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  <details class="danger-zone-left"><summary>Delete the whole subject</summary>
+    <form method="post" action="{{ url_for('parent_delete_subject', sid=rows[0].subject_id) }}" class="inline-form"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Type <strong>{{ name }}</strong> to confirm <input name="confirm_name" autocomplete="off"></label>
+      <button class="btn small danger">Delete {{ name }} and all its results</button></form>
+  </details>
+</section>
+{% endfor %}
+{% endblock %}

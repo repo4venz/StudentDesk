@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="sheet narrow-ish">
+  <h1>Resolve {{ n|plural('entry', 'entries') }}?</h1>
+  {% if changed %}<p class="flash flash-error" role="alert">The list changed since you looked (new entries arrived or some were resolved), so nothing was changed yet. Check the number below.</p>{% endif %}
+  {% if n %}<p>This marks exactly <strong>{{ n|plural('error-log entry', 'error-log entries') }}</strong> as resolved, with your name and the time. Scope: {{ scope.scope }}{% if scope.q %}, words “{{ scope.q }}”{% endif %}, {{ scope['from'] }} to {{ scope.to }}.</p>
+  <form method="post" action="{{ url_for('admin_errors_resolve_all') }}" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">
+    {% for k, v in f.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+    <input type="hidden" name="expected" value="{{ n }}"><input type="hidden" name="confirm" value="1">
+    <p class="buttons"><button class="btn">Yes, resolve {{ n|plural('entry', 'entries') }}</button> <a class="btn ghost" href="{{ url_for('admin_errors', **f) }}">Cancel</a></p></form>
+  {% else %}<p>Nothing matches these filters that is still open.</p><p><a class="btn small" href="{{ url_for('admin_errors', **f) }}">Back to the error log</a></p>{% endif %}
+</section>
+{% endblock %}

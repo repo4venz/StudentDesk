@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="sheet narrow-ish">
+  <h1>2-step sign-in</h1>
+  {% if me.totp_enabled or me.otp_channel %}<p class="muted small">Away from home the code is always needed. At home it's {{ 'asked for' if home_2fa_asks(me) else 'not asked for' }} (an admin chooses this).</p>{% endif %}
+  {% if codes %}
+    <p><strong>Your recovery codes.</strong> Each one works once if you lose your phone. Write them down or print this page and keep them safe. They won't be shown again.</p>
+    <ul class="codes">{% for c in codes %}<li><code>{{ c }}</code></li>{% endfor %}</ul>
+    <p><a class="btn" href="{{ url_for('home') }}">I've saved them</a></p>
+  {% elif me.totp_enabled %}
+    <p><span class="tag tag-done">On</span> Signing in needs your password and a code from your authenticator app. {{ left }} recovery code{{ '' if left == 1 else 's' }} left.</p>
+    <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="codes">
+      <label>Make new recovery codes (current code from the app) <input name="code" inputmode="numeric" autocomplete="one-time-code" style="max-width: 10em"></label><button class="btn small ghost">Make new codes</button></form>
+    <details><summary>Turn 2-step sign-in off</summary>
+      <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="disable">
+        <label>Password <input type="password" name="password" autocomplete="current-password"></label>
+        <label>Current code from the app <input name="code" inputmode="numeric" autocomplete="one-time-code"></label>
+        <button class="btn small danger">Turn off</button></form></details>
+  {% elif secret %}
+    <div class="qr-setup">
+      <div class="qr-frame">{{ qr_svg(uri, 5, 'QR code to add this account to an authenticator app')|safe }}</div>
+      <div>
+        <ol class="steps">
+          <li>Open an authenticator app on your phone: Google Authenticator, Microsoft Authenticator, Authy or another.</li>
+          <li>Add an account and choose <strong>Scan a QR code</strong>, then point the camera at the code.</li>
+          <li>Type the 6-digit code the app shows, below.</li>
+        </ol>
+        <details class="manual-key"><summary>Can't scan? Type the key instead</summary>
+          <p class="small">Choose <strong>Enter a setup key</strong> (time-based) and type: <code class="bigcode">{{ secret|batch(4)|map('join')|join(' ') }}</code></p></details>
+      </div>
+    </div>
+    <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="confirm">
+      <label>Code from the app <input name="code" inputmode="numeric" autocomplete="one-time-code" autofocus pattern="[0-9 ]{6,7}" maxlength="7" required style="max-width: 10em" title="The 6 digits the app shows"></label>
+      <button class="btn">Turn on 2-step sign-in</button></form>
+    <p class="muted small">Keep this page private: anyone who sees the code or key can make codes for your account. The code stops working if you leave without finishing.</p>
+  {% else %}
+    <p>With 2-step sign-in, someone who learns your password still can't get in without your phone. It's strongly recommended, and needed for the parent account when the portal is on the internet.</p>
+    <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="start"><button class="btn">Set up 2-step sign-in</button></form>
+  {% endif %}
+</section>
+{% endblock %}

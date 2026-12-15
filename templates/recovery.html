@@ -1,0 +1,30 @@
+<!DOCTYPE html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Recovery</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
+<body><main class="wrap">
+{% with msgs = get_flashed_messages(with_categories=true) %}{% for cat, m in msgs %}<p class="flash flash-{{ cat }}">{{ m }}</p>{% endfor %}{% endwith %}
+<section class="sheet narrow-ish">
+  <h1>God mode</h1>
+  {% if until %}<p class="flash flash-error">Switched on until {{ until }}. It works only on this laptop, ends after 10 idle minutes, and every action is recorded and emailed to the admins.</p>{% endif %}
+  {% if not signed_in %}
+  <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Username <input name="username" autocomplete="off" required></label>
+    <label>Password <input type="password" name="password" autocomplete="off" required></label>
+    <button class="btn">Continue</button></form>
+  {% else %}
+  <p class="muted">Every action here is written to the audit log and emailed to the admins. Recovery switches itself off after the time you chose.</p>
+  <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="god"><button class="btn">Open the whole portal in god mode</button></form>
+  <p class="muted small">God mode can see and change everything, for up to an hour, only on this laptop.</p>
+  <h2>Recover an account</h2>
+  {% for p in parents %}
+  <details class="note"><summary><strong>{{ p.name }}</strong> ({{ p.username }}, {{ p.role }}){% if p.locked_until and p.locked_until > now %} <span class="tag tag-wait">locked</span>{% endif %}{% if p.totp_enabled %} <span class="tag tag-done">2-step on</span>{% endif %}{% if not p.active %} <span class="tag tag-wait">switched off</span>{% endif %}{% if p.blocked %} <span class="tag tag-wait">blocked</span>{% endif %}</summary>
+    <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="reset"><input type="hidden" name="pid" value="{{ p.id }}">
+      <label>New password <input type="password" name="password" autocomplete="new-password"></label>
+      <label class="check"><input type="checkbox" name="must_change" value="1"> Ask for a new password at the next sign-in</label>
+      <button class="btn small">Set new password</button></form>
+    <p class="actions">{% for act, label in [('unlock', 'Unlock and unblock'), ('no2fa', 'Turn off 2-step sign-in'), ('signout', 'Sign out everywhere')] %}
+      <form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="{{ act }}"><input type="hidden" name="pid" value="{{ p.id }}"><button class="btn small ghost">{{ label }}</button></form>{% endfor %}</p>
+  </details>{% endfor %}
+  <form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="unban"><button class="btn small ghost">Remove all IP blocks and open the firewall</button></form>
+  <form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="finish"><button class="btn small">Finish and switch recovery off</button></form>
+  {% endif %}
+</section></main></body></html>

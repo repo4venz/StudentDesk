@@ -1,0 +1,23 @@
+{% macro mastery_map(m, sid=None, who='student') %}
+{% if m %}<div class="mastery">{% for s in m %}<div class="msubject"><h3>{{ s.subject }} <span class="muted small">{{ s.year }}</span></h3><ul class="mtopics">
+  {% for t in s.topics %}<li class="mtopic lvl-{{ t.level }}"><span class="mname">{{ t.name }}</span><span class="mpct">{{ (t.pct ~ '%') if t.pct is not none and t.level != 'none' else 'not tried' }}</span>
+    {% if t.level in ('red', 'amber', 'none') %}{% if who == 'student' %}<form method="post" action="{{ url_for('student_revise') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="topic_id" value="{{ t.id }}"><button class="btn small ghost">Practise</button></form>
+    {% elif who == 'parent' %}<form method="post" action="{{ url_for('parent_practise_weak') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="sid" value="{{ sid }}"><input type="hidden" name="topic_id" value="{{ t.id }}"><input type="hidden" name="back" value="{{ request.path }}"><button class="btn small ghost">Set practice</button></form>{% endif %}{% endif %}</li>{% endfor %}</ul></div>{% endfor %}</div>
+  <p class="muted small mkey"><span class="key lvl-green"></span> 75% or more <span class="key lvl-amber"></span> 50 to 74% <span class="key lvl-red"></span> under 50% <span class="key lvl-none"></span> not tried yet (from the last 30 marked answers in each topic)</p>
+{% else %}<p class="muted">The map fills in as work is marked.</p>{% endif %}
+{% endmacro %}
+{% macro exam_dates(sid, back) %}
+{% set ex = exams_for(sid) %}
+{% if ex %}<ul class="rows">{% for e in ex %}<li><span><strong>{{ e.title }}</strong> <span class="muted small">{{ e.subject or 'All subjects' }} · {{ e.exam_date }}</span></span>
+  <form method="post" action="{{ url_for('exams_edit') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="sid" value="{{ sid }}"><input type="hidden" name="act" value="delete"><input type="hidden" name="eid" value="{{ e.id }}"><input type="hidden" name="back" value="{{ back }}"><button class="linkbtn" data-confirm="Remove this exam date?">Remove</button></form></li>{% endfor %}</ul>{% endif %}
+<form method="post" action="{{ url_for('exams_edit') }}" class="form exam-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="sid" value="{{ sid }}"><input type="hidden" name="back" value="{{ back }}">
+  <div class="pair"><label>Exam <input name="title" maxlength="80" placeholder="End of year science" required></label><label>Date <input type="date" name="exam_date" min="{{ today_iso() }}" required></label></div>
+  <label>Subject <select name="subject_id"><option value="">All subjects</option>{% for s in exam_subjects() %}<option value="{{ s.id }}">{{ s.name }} ({{ s.year }})</option>{% endfor %}</select></label>
+  <button class="btn small">Add the exam</button></form>
+{% endmacro %}
+{% macro revision_list(sid, days=14, start=True) %}
+{% set pl = plan_for(sid, days) %}
+{% if pl %}<ul class="rows plan">{% for p in pl %}<li><span><strong>{{ p.date.strftime('%a %d %b') }}</strong> · {{ p.subject }}: {{ p.topic }} <span class="muted small">({{ p.minutes }} min, for {{ p.exam }})</span></span>
+  {% if start and loop.first and p.date.isoformat() == today_iso() and me.role == 'student' %}<form method="post" action="{{ url_for('student_revise') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">{% if p.topic_id %}<input type="hidden" name="topic_id" value="{{ p.topic_id }}">{% else %}<input type="hidden" name="subject_id" value="{{ p.subject_id or 'all' }}">{% endif %}<button class="btn small">Start</button></form>{% endif %}</li>{% endfor %}</ul>
+{% else %}<p class="muted small">Add an exam date and a short daily plan appears here: weak topics first and more often, mixed with the others.</p>{% endif %}
+{% endmacro %}

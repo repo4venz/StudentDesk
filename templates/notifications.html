@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Notifications</h1>
+<p class="lead">{% if me.role == 'student' %}Notices about your own work.{% elif 'parent' in caps and 'admin' in caps %}Notices about your children, your family and running the portal.{% elif 'parent' in caps %}Notices about your children and your family.{% else %}Notices about running the portal, and anything sent to you.{% endif %}</p>
+<div class="toolbar">
+  <div class="chips filterbar2" role="group" aria-label="Show">{% for k, l in [('all', 'All'), ('action', 'Action needed'), ('urgent', 'Urgent'), ('important', 'Important'), ('info', 'Information')] %}<button type="button" class="chip{{ ' on' if k == 'all' }}" data-filter="{{ k }}" data-target="note-list">{{ l }}</button>{% endfor %}</div>
+  <div class="toolbar-actions">
+    {% if unread %}<form method="post" action="{{ url_for('notes_seen') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small ghost">Mark all as read</button></form>{% endif %}
+    {% if groups|map(attribute=2)|select|list %}<form method="post" action="{{ url_for('notes_seen') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="clear"><button class="btn small ghost" data-confirm="Clear all your notifications? (Only your own list is cleared.)">Clear all</button></form>{% endif %}
+  </div>
+</div>
+<section class="card"><ul class="rows notes" id="note-list">{% for t in pending_tasks() %}
+  <li data-state="action" class="lvl-{{ t[2] }}"><span><span class="tag lvl-tag-{{ t[2] }}">Action needed</span> <a href="{{ t[1] }}">{{ t[0] }}</a></span><a class="btn small" href="{{ t[1] }}">Go</a></li>{% endfor %}{% for lvl, label, items in groups %}{% for n in items %}
+  <li data-state="{{ lvl }}" class="lvl-{{ lvl }}{{ ' unseen' if not n.seen }}"><span><span class="tag lvl-tag-{{ lvl }}">{{ label }}</span> {% set aud = {'admin': 'Portal', 'parents': 'Your child', 'student': 'You'}.get(n.audience, 'You' if me.role == 'student' else 'Everyone') %}<span class="tag aud">{{ aud }}</span>{% if n.cat and n.cat != aud %} <span class="tag cat">{{ n.cat }}</span>{% endif %} {% if n.link %}<a href="{{ n.link }}">{{ n.text }}</a>{% else %}{{ n.text }}{% endif %}</span><span class="muted small nowrap">{{ fmt_time(n.ts) }}</span></li>
+  {% endfor %}{% endfor %}</ul>{% if not groups|map(attribute=2)|select|list and not pending_tasks() %}<p class="empty">No notifications.</p>{% endif %}</section>
+{% endblock %}

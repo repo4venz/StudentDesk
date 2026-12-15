@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% from "macros.html" import question %}
+{% block content %}
+<p class="crumbs"><a href="{{ url_for('parent_content') }}">Questions</a> / {{ x.subject }}</p>
+<h1>{{ x.code }}{% if x.title %}: {{ x.title }}{% endif %}</h1>
+<form id="marksform" method="post" action="{{ url_for('parent_question_marks', aid=x.id) }}" class="marksbar"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <span class="small">The same question can be worth different marks in different tests. Change the marks below, then</span> <button class="btn small">Save marks for this test only</button></form>
+<p class="muted">{{ x.kind|kindname }}. {{ qs|length|plural('question', 'questions') }}, {{ '%g'|format(x.total_marks)|plural('mark', 'marks') }}. This page shows the mark scheme; the student never sees it while answering.</p>
+<section class="sheet two">
+  <form method="post" action="{{ url_for('parent_set_time', aid=x.id) }}" class="inline-form"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Time limit in minutes (blank = the timer just counts up) <input name="minutes" value="{{ x.time_limit or '' }}" inputmode="numeric" style="max-width: 7em"></label>
+    <button class="btn small">Save time limit</button></form>
+  <div><p class="muted small">To remove questions, tick them below and press Delete selected. Past results are recalculated without them, and a backup is saved first.</p></div>
+</section>
+{% if kids %}<form method="post" action="{{ url_for('parent_assign') }}" class="inline-form sheet"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="aid" value="{{ x.id }}">
+  <span class="lbl">Set this work for</span>{% for k in kids if k.active %}<label class="check inline-check"><input type="checkbox" name="sid" value="{{ k.id }}" {{ 'checked' if loop.length == 1 }}> {{ k.name }}</label>{% endfor %}
+  <label>Due <input type="date" name="due"></label><label>Note <input name="note" maxlength="120"></label><button class="btn small">Scheduled work</button></form>{% endif %}
+<form method="post" action="{{ url_for('parent_delete_questions', aid=x.id) }}" id="delq">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="sheet-tools"><button class="btn small danger" data-confirm="Delete the ticked questions? Past results are recalculated without them.">Delete selected questions</button></div>
+<section class="sheet">
+  {% set ns = namespace(sec='', shared='') %}
+  {% for d in qs %}{% if d.section != ns.sec %}{% set ns.sec = d.section %}<h2 class="section">{{ d.section }}</h2>{% endif %}{{ question(d, 'preview', ns.shared) }}{% set ns.shared = d.shared %}{% endfor %}
+</section>
+</form>
+{% endblock %}
