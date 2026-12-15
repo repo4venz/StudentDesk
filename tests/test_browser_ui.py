@@ -27,6 +27,7 @@ def live(portal):
 def sign_in(page, base, user, pw):
     page.goto(base + "/login"); page.fill("input[name=username]", user); page.fill("input[name=password]", pw)
     with page.expect_navigation(wait_until="load"): page.click("form button")     # wait for the sign-in to land, so the next goto doesn't abort it (seen as a failed request)
+    page.wait_for_load_state("networkidle")     # Firefox fetches the page icons after "load": let them finish too (V37-09)
 
 
 PROBE = """() => {
@@ -53,11 +54,11 @@ def test_pages_render_cleanly_for_every_role(portal, clients, pytestconfig):
                 for w, h in VIEWPORTS:
                     pg = b.new_page(viewport={"width": w, "height": h}); errs, bad = [], []
                     pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None); pg.on("pageerror", lambda e: errs.append(str(e)))
-                    pg.on("response", lambda r: bad.append((r.status, r.url)) if r.status >= 500 else None); pg.on("requestfailed", lambda r: bad.append(("failed", r.url)))
+                    pg.on("response", lambda r: bad.append((r.status, r.url)) if r.status >= 500 else None); pg.on("requestfailed", lambda r: bad.append(("failed", r.url, r.failure)))
                     sign_in(pg, base, *creds[role])
                     extra = [f"/attempt/{portal.ids['in_progress']}"] if role == "student" else ([f"/parent/content/questions/{portal.one('SELECT id FROM questions ORDER BY id LIMIT 1')[0]}/edit"] if role == "parent" else [])
                     for u in pages + extra:
-                        pg.goto(base + u, wait_until="load"); r = pg.evaluate(PROBE)
+                        pg.goto(base + u, wait_until="load"); pg.wait_for_load_state("networkidle"); r = pg.evaluate(PROBE)   # every request, icons included, must finish before the next page (V37-09)
                         for k in ("smallInputs", "smallTargets", "badHeadings"):
                             if r[k]: problems.append((name, role, w, u, k, r[k]))
                         if r["over"] > 0: problems.append((name, role, w, u, "overflow", r["over"]))
