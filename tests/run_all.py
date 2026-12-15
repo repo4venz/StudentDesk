@@ -55,6 +55,21 @@ def activation_email(email_addr):
     return None
 
 
+def set_password_email(email_addr):
+    """Version 37: the newest 'your password was reset' email with a set-password link and code (never the password), as (token, code, body)."""
+    import email as _email
+    for _ in range(60):
+        for box in MAILBOXES:
+            for raw in reversed(list(box)):
+                m = _email.message_from_string(raw)
+                if email_addr and email_addr.lower() in (m.get("To") or "").lower():
+                    body = m.get_payload(decode=True); body = body.decode("utf-8", "replace") if body else str(m.get_payload())
+                    if "/set-password/" in body:
+                        return re.search(r"/set-password/([A-Za-z0-9_-]+)", body).group(1), re.search(r"Type this code: (\d{6})", body).group(1), body
+        time.sleep(0.05)
+    return None, None, ""
+
+
 def activate_by_email(app, username, password, ip="127.0.0.1"):
     """Version 36: an account made while the portal's email works waits for activation. This does what the person does:
     opens the link from the email, types its code, and chooses a password (here the one the admin typed, so older checks carry on unchanged)."""
@@ -938,19 +953,25 @@ def v7_groups(app, D, dbp, con, MAIL):
     rv = signin("riya", "God-Set-Pass-91")
     check("...but nobody else's", rv.post("/parent/students", {"csrf": rv.csrf("/student"), "act": "reset", "sid": stud, "password": "Hacked-Pass-11"}).status_code == 403
           and rv.post("/admin/users", {"csrf": rv.csrf("/student"), "act": "reset", "uid": stud, "password": "Hacked-Pass-11"}).status_code == 403)
+    # Version 37 changed this on purpose: a random password is never shown to anyone; the child gets a link and a one-time code by email instead.
     h = c.text(c.post("/parent/students", {"csrf": c.csrf("/parent/students"), "act": "reset", "sid": stud, "temp": "1"}))
-    tmp = re.search(r"Temporary password for Prangshu</h2>.*?temporary password <code>([^<]+)</code>", h, re.S)
-    check("A parent can reset their child's password with a temporary one, shown once", tmp is not None and con.execute("SELECT must_change_pw FROM users WHERE id = ?", (stud,)).fetchone()[0] == 1)
-    s2 = Client(app); h = s2.text(s2.login("student", tmp.group(1)))
-    check("...and the child must choose their own at the next sign-in", "choose a new password" in h.lower())
-    s2.post("/password", {"csrf": s2.csrf("/password"), "current": tmp.group(1), "new": PW_STUDENT, "confirm": PW_STUDENT})
+    st_ = con.execute("SELECT must_change_pw, pw_random, email FROM users WHERE id = ?", (stud,)).fetchone()
+    check("A parent can give their child a random password that nobody sees, not even the parent", "A random password was set for Prangshu" in h and "<code>" not in h.split("A random password")[1][:400]
+          and (st_["must_change_pw"], st_["pw_random"]) == (1, 1))
+    tok_, code_, body_ = set_password_email(st_["email"])
+    check("...the child is emailed a link and a one-time code, never a password", tok_ is not None and "This email never contains a password" in body_)
+    s2 = Client(app); sp = f"/set-password/{tok_}"; s2.get(sp); s2.post(sp, {"csrf": s2.csrf(sp), "act": "code", "code": code_})
+    h = s2.text(s2.post(sp, {"csrf": s2.csrf(sp), "act": "password", "new": PW_STUDENT, "confirm": PW_STUDENT}))
+    check("...and chooses their own with them, without the old one; the link then stops working", "Password changed" in h and con.execute("SELECT must_change_pw, pw_random FROM users WHERE id = ?", (stud,)).fetchone()[0] == 0
+          and "already been used" in Client(app).text(Client(app).get(sp)))
     riya = con.execute("SELECT id FROM users WHERE username = 'riya'").fetchone()[0]; aunt = signin("aunt", "Willow-Bay-38")
     check("A parent can't reset another family's child", aunt.post("/parent/students", {"csrf": aunt.csrf("/parent/set-test") or aunt.csrf("/account"), "act": "reset", "sid": riya, "password": "Hacked-Pass-11"}).status_code == 403)
     check("Parents can't reset adults' passwords", c.post("/admin/users", {"csrf": c.csrf("/account"), "act": "reset", "uid": 1, "password": "Hacked-Pass-11"}).status_code == 403)
     mum = con.execute("SELECT id FROM users WHERE username = 'mum'").fetchone()[0]; n0 = len(MAIL)
     h = ad.text(ad.post("/admin/users", {"csrf": ad.csrf("/admin/users"), "act": "reset", "uid": mum, "temp": "1"}))
-    check("An admin can reset a parent's password", "Username mum, temporary password" in re.sub(r"<[^>]+>", "", h)); time.sleep(0.5)
-    check("...and the parent is emailed that it happened (never the password itself)", any("mum@example.com" in m and "Your password was reset" in m for m in MAIL[n0:]) and not any(re.search(r"Temporary password", m) for m in MAIL[n0:]))
+    check("An admin can reset a parent's password (a random one, never shown)", "A random password was set for mum" in re.sub(r"<[^>]+>", "", h) and "temporary password" not in h.lower()); time.sleep(0.5)
+    check("...and the parent is emailed a link and code to choose their own (never the password itself)", any("mum@example.com" in m and "Your password was reset" in m for m in MAIL[n0:])
+          and not any(re.search(r"Temporary password", m) for m in MAIL[n0:]) and set_password_email("mum@example.com")[0] is not None)
     check("An admin can set a student's password", "New password set for riya" in ad.text(ad.post("/admin/users", {"csrf": ad.csrf("/admin/users"), "act": "reset", "uid": riya, "password": "Admin-Set-Pass-44"})))
     ad.post("/admin/users", {"csrf": ad.csrf("/admin/users"), "act": "create", "role": "admin", "name": "Admin Two", "username": "admin2", "password": "Second-Admin-Key-9", "email": "a2@example.com", "description": "Helper"})
     check("Admins can't create admin accounts", con.execute("SELECT COUNT(*) FROM users WHERE username = 'admin2'").fetchone()[0] == 0)
@@ -1130,19 +1151,22 @@ def v8_groups(app, D, dbp, con, MAIL):
     env = dict(os.environ, STUDYDESK_DATA=D)
     out = subprocess.run([sys.executable, os.path.join(APP, "manage.py"), "god-mode", "15", "--no-browser"], capture_output=True, text=True, env=env, cwd=APP).stdout
     m1 = re.search(r"Address : (\S+)\s+Username: (\S+)\s+Password: (\S+)", out)
-    check("One command makes a fresh username, password and address, for a set time", m1 is not None and "GOD MODE IS ON" in out and m1.group(2).startswith("god-") and len(m1.group(3)) >= 20)
-    path = "/" + m1.group(1).split("/", 3)[3]
-    check("The address works only on the laptop", Client(app).get(path).status_code == 200 and Client(app, ip=HOME).get(path).status_code == 404)
-    gc = Client(app); gc.get(path); h = gc.text(gc.post(path, {"csrf": gc.csrf(path), "username": m1.group(2), "password": m1.group(3)}))
-    check("The new details sign in, and the console shows when it ends", "Set new password" in h and "Switched on until" in h)
-    gc.post(path, {"csrf": gc.csrf(path), "act": "god"}); check("God mode opens the admin pages", "Dashboard" in gc.text(gc.get("/admin")))
-    with gc.c.session_transaction() as ss: gm = ss["god"]; gm["last"] = time.time() - 700; ss["god"] = gm
-    check("God mode ends after 10 idle minutes", gc.get("/admin", follow=False).status_code in (302, 403))
-    out2 = subprocess.run([sys.executable, os.path.join(APP, "manage.py"), "god-mode", "15", "--no-browser"], capture_output=True, text=True, env=env, cwd=APP).stdout
-    m2 = re.search(r"Address : (\S+)\s+Username: (\S+)\s+Password: (\S+)", out2)
-    check("Each activation replaces the previous details", m2 and m2.group(2) != m1.group(2) and Client(app).get(path).status_code == 404)
-    subprocess.run([sys.executable, os.path.join(APP, "manage.py"), "recovery-off"], capture_output=True, text=True, env=env, cwd=APP)
-    check("recovery-off switches it off at once", Client(app).get("/" + m2.group(1).split("/", 3)[3]).status_code == 404)
+    if m1 is None:      # e.g. not run as a Windows administrator: record a failure saying why, and carry on with the later groups instead of stopping the whole run
+        check("One command makes a fresh username, password and address, for a set time (god-mode needs PowerShell opened as administrator)", False, out.strip()[:200])
+    else:
+        check("One command makes a fresh username, password and address, for a set time", "GOD MODE IS ON" in out and m1.group(2).startswith("god-") and len(m1.group(3)) >= 20)
+        path = "/" + m1.group(1).split("/", 3)[3]
+        check("The address works only on the laptop", Client(app).get(path).status_code == 200 and Client(app, ip=HOME).get(path).status_code == 404)
+        gc = Client(app); gc.get(path); h = gc.text(gc.post(path, {"csrf": gc.csrf(path), "username": m1.group(2), "password": m1.group(3)}))
+        check("The new details sign in, and the console shows when it ends", "Set new password" in h and "Switched on until" in h)
+        gc.post(path, {"csrf": gc.csrf(path), "act": "god"}); check("God mode opens the admin pages", "Dashboard" in gc.text(gc.get("/admin")))
+        with gc.c.session_transaction() as ss: gm = ss["god"]; gm["last"] = time.time() - 700; ss["god"] = gm
+        check("God mode ends after 10 idle minutes", gc.get("/admin", follow=False).status_code in (302, 403))
+        out2 = subprocess.run([sys.executable, os.path.join(APP, "manage.py"), "god-mode", "15", "--no-browser"], capture_output=True, text=True, env=env, cwd=APP).stdout
+        m2 = re.search(r"Address : (\S+)\s+Username: (\S+)\s+Password: (\S+)", out2)
+        check("Each activation replaces the previous details", m2 and m2.group(2) != m1.group(2) and Client(app).get(path).status_code == 404)
+        subprocess.run([sys.executable, os.path.join(APP, "manage.py"), "recovery-off"], capture_output=True, text=True, env=env, cwd=APP)
+        check("recovery-off switches it off at once", m2 is not None and Client(app).get("/" + m2.group(1).split("/", 3)[3]).status_code == 404)
     ps = open(os.path.join(APP, "godmode.ps1")).read(); bat = open(os.path.join(APP, "godmode.bat")).read()
     check("godmode.ps1 and godmode.bat refuse to run without administrator rights", "IsInRole" in ps and "Administrator" in ps and "exit 1" in ps and "net session" in bat and "exit /b 1" in bat)
 

@@ -25,7 +25,8 @@ def live(portal):
 
 
 def sign_in(page, base, user, pw):
-    page.goto(base + "/login"); page.fill("input[name=username]", user); page.fill("input[name=password]", pw); page.click("form button")
+    page.goto(base + "/login"); page.fill("input[name=username]", user); page.fill("input[name=password]", pw)
+    with page.expect_navigation(wait_until="load"): page.click("form button")     # wait for the sign-in to land, so the next goto doesn't abort it (seen as a failed request)
 
 
 PROBE = """() => {
