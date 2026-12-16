@@ -187,12 +187,12 @@ MARK = st.one_of(st.none(), st.integers(-5, 50), st.floats(allow_nan=False, allo
 @example(mark="1e400")
 @given(mark=MARK)
 def test_marks_import_saves_only_marks_from_0_to_the_maximum(portal, mark):
-    """Claude's completed workbook with any value in Marks Awarded: either the whole file is refused and nothing changes, or every saved mark is
+    """Claude's completed workbook with any value in Marks awarded: either the whole file is refused and nothing changes, or every saved mark is
     a real number from 0 to the question's maximum, and the attempt's score adds up."""
     tid = portal.ids["submitted"]
     out = excel_io.export_attempts(portal.con, [tid])
     wb = load_workbook(io.BytesIO(out)); ws = wb["Evaluation"]
-    im = [c.value for c in ws[1]].index("Marks Awarded") + 1
+    im = [str(c.value or "").lower() for c in ws[1]].index("marks awarded") + 1     # 38.0 (D38-27): headers are sentence case; the importer ignores case
     for r in range(2, ws.max_row + 1): ws.cell(r, im).value = 0
     ws.cell(2, im).value = mark
     b = io.BytesIO(); wb.save(b)

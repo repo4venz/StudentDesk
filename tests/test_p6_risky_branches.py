@@ -52,7 +52,8 @@ def test_firewall_an_expired_block_no_longer_applies(portal):
     assert security.firewall_decision(portal.con, {"fw_mode": "open"}, "198.51.100.9", "/") == (True, "ok")
 
 
-@pytest.mark.parametrize("ip, mode, ok", [("192.168.4.20", "home", True), ("10.1.2.3", "home", True), ("203.0.113.7", "home", False),
+# 38.0 (D38-9): the home range defaults to 192.168.0.0/16, so 10.1.2.3 is no longer home and home-only mode refuses it
+@pytest.mark.parametrize("ip, mode, ok", [("192.168.4.20", "home", True), ("10.1.2.3", "home", False), ("203.0.113.7", "home", False),
                                           ("::ffff:192.168.1.5", "home", True), ("192.168.4.20", "allowlist", False), ("203.0.113.7", "open", True)])
 def test_firewall_modes(portal, ip, mode, ok):
     assert security.firewall_decision(portal.con, {"fw_mode": mode}, ip, "/")[0] == ok
@@ -259,6 +260,7 @@ def test_parent_sign_in_from_the_internet_is_refused_when_parents_are_home_only(
     c = R.Client(p.app, ip=R.PUBLIC)
     r = c.login("parent", PW["parent"], ip=R.PUBLIC)
     assert r.request.path == "/login" and "/parent" not in r.request.path
-    assert p.one("SELECT reason FROM login_attempts WHERE username = 'parent' ORDER BY id DESC LIMIT 1")[0] == "parent sign-in from the internet is switched off"
+    # 38.0 (D38-10): fw_parent_home_only becomes the parent's access mode "Home network only", and the refusal says so
+    assert p.one("SELECT reason FROM login_attempts WHERE username = 'parent' ORDER BY id DESC LIMIT 1")[0] == "home network only (access mode)"
     home = R.Client(p.app, ip=R.HOME)
     assert home.login("parent", PW["parent"], ip=R.HOME).request.path.startswith("/parent")

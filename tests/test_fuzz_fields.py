@@ -8,7 +8,7 @@ import pytest
 from hypothesis import assume, given, strategies as st
 from werkzeug.datastructures import MultiDict
 
-from studyportal import fieldrules, otp, security, timetable
+from studyportal import fieldrules, origin, otp, security, timetable
 from tests.fuzz_settings import fuzz
 
 TEXT = st.text(st.characters(codec="utf-8"))                         # what a form can carry: any text without lone surrogates
@@ -117,7 +117,9 @@ def test_firewall_address_checks_never_raise(text):
 @given(st.ip_addresses())
 def test_only_home_network_addresses_count_as_private(a):
     base = getattr(a, "ipv4_mapped", None) or a                       # an IPv6-mapped IPv4 address counts as the IPv4 address
-    want = any(base in n for n in security.HOME_NETS if n.version == base.version)
+    # 38.0 (D38-9): home is the laptop itself plus the home range (setting home_cidrs, default 192.168.0.0/16); the other private ranges
+    # (10/8, 172.16/12, fc00::/7) and link-local addresses no longer count as home. security.HOME_NETS is the pre-38.0 list, kept for reference.
+    want = base.is_loopback or any(base in n for n in origin.home_networks(security.CURRENT) if n.version == base.version)
     assert security.is_private(str(a)) == want
     if want:
         assert base.is_private or base.is_loopback or base.is_link_local, a
