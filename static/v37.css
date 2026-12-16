@@ -136,3 +136,6 @@ input[type=file] { color: var(--text); }
 .marksbar { background: var(--surface-2); border-color: var(--border); color: var(--text); }
 .pace.behind { color: var(--warning); } .pace.ahead, .pace.ontrack { color: var(--success); }
 svg.chart rect.track { fill: var(--border); }
+
+/* SD-024: a value that has no room after its bar (97% and up, always green) sits inside the bar's end, in white */
+svg.chart text.val.in { fill: #FFFFFF; }

@@ -39,15 +39,16 @@ def bars(items, title):
     for i, (label, p, note, href) in enumerate(items):
         y = 8 + step * i; pc = max(0, min(100, p))
         if stack:
-            w = max(2, round(3.6 * pc)); fit = ' textLength="410" lengthAdjust="spacingAndGlyphs"' if len(label) > 62 else ""
-            row = (f'<text x="0" y="{y + 12}" class="lg"{fit}>{_e(label)} </text><rect x="0" y="{y + 19}" width="360" height="16" rx="4" class="track" fill="#EEF1F6"/>'
+            w = max(2, round(3.6 * pc)); fit = ' textLength="408" lengthAdjust="spacingAndGlyphs"' if len(label) > 62 else ""     # names start 2 in, so an A or W isn't cut at the edge (SD-024)
+            row = (f'<text x="2" y="{y + 12}" class="lg"{fit}>{_e(label)} </text><rect x="0" y="{y + 19}" width="360" height="16" rx="4" class="track" fill="#EEF1F6"/>'
                    f'<rect x="0" y="{y + 19}" width="{w}" height="16" rx="4" fill="{band(p)}"/>'
                    f'<text x="{min(366, 6 + w)}" y="{y + 31}" class="val">{p}%</text>')
         else:
             w = max(2, round(2.2 * pc))
-            row = (f'<text x="0" y="{y + 15}" class="lg">{_e(label)} </text><rect x="170" y="{y + 3}" width="220" height="16" rx="4" class="track" fill="#EEF1F6"/>'
+            row = (f'<text x="2" y="{y + 15}" class="lg">{_e(label)} </text><rect x="170" y="{y + 3}" width="220" height="16" rx="4" class="track" fill="#EEF1F6"/>'
                    f'<rect x="170" y="{y + 3}" width="{w}" height="16" rx="4" fill="{band(p)}"/>'
-                   f'<text x="{min(395, 176 + w)}" y="{y + 15}" class="val">{p}%</text>')
+                   + (f'<text x="{176 + w}" y="{y + 15}" class="val">{p}%</text>' if 176 + w + 7.5 * len(f"{p}%") + 2 <= 420
+                      else f'<text x="{164 + w}" y="{y + 15}" class="val in" text-anchor="end">{p}%</text>'))   # no room after the bar: inside its end (SD-024)
         tip = f'<title>{_e(label)}: {p}% {_e(note)}</title>'
         if href:     # the tooltip sits outside the link, so the link holds only the words shown, all in its name (SD-021a, WCAG 2.5.3)
             name = f"{label} {p}%" + (f", {note}" if note else "")

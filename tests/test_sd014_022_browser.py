@@ -9,11 +9,15 @@ SD-021a: on My progress, a subject bar's link name didn't contain the words read
 SD-022: Admin > Settings squeezed the 'not set' badge on a phone so its words spilled out.
 SD-023: in the dark colour schemes the file pickers, the marks bar, the pace line and the chart bar values were too faint
 (fixed light colours under the scheme's light text, or fixed dark text on the scheme's dark background).
+SD-024: a subject at 100% (or close) had its value cut off at the chart's right edge ('100%' showed as '10'), and a name
+starting with A or W lost the foot of its first letter at the left edge.
 Run: pytest tests/test_sd014_022_browser.py --browser chromium --browser firefox"""
 import pytest
 from axe_playwright_python.sync_playwright import Axe
 
-from studyportal import themes
+import os
+
+from studyportal import charts, themes
 from tests.journey_support import site, sign_in  # noqa: F401
 from tests.test_ui_sweep import open_as, PROBE, FOCUS, VIEWPORTS, browser_context_args  # noqa: F401
 from tests.test_route_matrix import samples
@@ -214,4 +218,25 @@ def test_sd023_text_is_readable_in_the_dark_schemes(site, new_context, scheme, m
             if found: bad[f"{persona} {path}"] = found
         ctx.close()
     assert not bad, "\n".join(f"{k}: {v}" for k, v in bad.items())
+
+
+# ------------------------------------------------------------------ SD-024
+STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
+# text outside the chart's box is cut off (a value at the right edge, or the foot of an 'A' or 'W' at the left)
+OUTSIDE = r"""() => { const s = document.querySelector('svg.chart'), vb = s.viewBox.baseVal, out = [];
+  for (const t of s.querySelectorAll('text')) { const b = t.getBBox(); if (b.x < vb.x - 0.5 || b.x + b.width > vb.x + vb.width + 0.5) out.push([t.textContent, Math.round(b.x), Math.round(b.x + b.width), vb.width]); }
+  return out; }"""
+
+
+@pytest.mark.parametrize("scheme,mode", [("classic-navy-teal", "light"), ("dark-study", "dark")], ids=["light", "dark"])
+@pytest.mark.parametrize("viewport", [LAPTOP, PHONE], ids=["laptop", "phone"])
+def test_sd024_a_bar_value_is_never_cut_off_and_stays_readable(new_context, viewport, scheme, mode):
+    css = "".join(open(os.path.join(STATIC, f), encoding="utf-8").read() for f in ("style.css", "ui.css", "themes.css", "v37.css"))
+    page = new_context(viewport=viewport, color_scheme=mode).new_page()
+    for items in ([("Maths", 100, "", "/a"), ("Physics", 98, "", None), ("Biology", 96, "", None), ("Chemistry", 50, "", None), ("Art", 0, "", None)],
+                  [("English Language and Literature Studies", 100, "", "/a"), ("Maths", 99, "", None), ("Art", 3, "", None)]):
+        page.set_content(f'<!doctype html><html lang="en-GB" data-theme="{scheme}"><head><style>{css}</style></head>'
+                         f'<body><main><section class="card">{charts.bars(items, "By subject")}</section></main></body></html>')
+        assert not page.evaluate(OUTSIDE), page.evaluate(OUTSIDE)
+        assert not page.evaluate(CHART_CONTRAST), page.evaluate(CHART_CONTRAST)
 
