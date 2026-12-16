@@ -2,6 +2,7 @@
 the log search (sql_filter), UK dates on pages (uk_date), the small markdown for question text (md), and test and attempt IDs.
 Fixed seed and modest example counts here; FUZZ_LONG=1 for the long exploratory run (tests/fuzz_settings.py)."""
 import datetime
+import html
 import re
 import string
 
@@ -129,8 +130,8 @@ DANGER = st.lists(st.sampled_from(list("<>\"'&*_/=\n ") + ["script", "img", "one
 def test_question_markdown_lets_no_markup_through(text):
     out = content.md(text)
     assert "<" not in ALLOWED.sub("", out) and ">" not in ALLOWED.sub("", out)
-    plain = ALLOWED.sub("", out).replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"').replace("&#x27;", "'").replace("&amp;", "&")
-    assert plain == text.replace("\n", "").replace("**", "") or "**" in text, "md changes more than bold, blanks and line breaks"
+    back = html.unescape(re.sub(r'</?strong>|<span class="blank">|</span>', "", out).replace("<br>", "\n"))
+    assert back == re.sub(r"\*\*(.+?)\*\*", r"\1", text), "md changes more than bold (paired on one line), blanks and line breaks"
 
 
 # ------------------------------------------------------------------------------------------------ test and attempt IDs
