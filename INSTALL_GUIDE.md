@@ -65,6 +65,16 @@ Every upgrade first saves the current program, along with a data backup made at 
 * **Program:** the folder you unzipped. When installed for all users, only administrators can change it.
 * **Guides:** `README.md` (what's new), `ACCESS_GUIDE.md` (who can open which page and do what), `FIRST_SIGN_IN.md` (default admin), and the private super-admin guide for god mode.
 
+## Upgrading to 37.1
+
+Nothing new needs installing, and the database doesn't change. **From 37.0, stop the portal first:** 37.0's own `upgrade_portal` doesn't stop a portal started with `start_portal.bat` (fixed in 37.1).
+
+1. Run `stop_portal.bat` as administrator, and close any window `start_portal.bat` opened. Check that `manage.py server-status` says it isn't running.
+2. Run `upgrade_portal` as administrator as usual.
+3. Start the portal again with `start_portal.bat` (or restart the background task), then check that Admin > Security shows version 37.1.
+
+From 37.1 on, `upgrade_portal` stops the portal itself.
+
 ## Upgrading to 37.0
 
 Run `upgrade_portal` as administrator as usual. Nothing new needs installing. The database moves to version 23 by additions only, after a backup (two new columns: whether a password was set at random, and who issued a set-your-password link). Afterwards:

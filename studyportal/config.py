@@ -2,7 +2,7 @@
 version of the portal never touches the student's work, marks or settings."""
 import os, shutil, sys
 
-VERSION = "37.0"
+VERSION = "37.1"
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def version_on_disk():

@@ -25,7 +25,9 @@ def live(portal):
 
 
 def sign_in(page, base, user, pw):
-    page.goto(base + "/login"); page.fill("input[name=username]", user); page.fill("input[name=password]", pw)
+    page.goto(base + "/login")
+    page.wait_for_load_state("networkidle")     # the sign-in page's own icons too: submitting while Firefox still fetches them cancels them (NS_BINDING_ABORTED, seen under load in the 37.1 run; V37-09 follow-up)
+    page.fill("input[name=username]", user); page.fill("input[name=password]", pw)
     with page.expect_navigation(wait_until="load"): page.click("form button")     # wait for the sign-in to land, so the next goto doesn't abort it (seen as a failed request)
     page.wait_for_load_state("networkidle")     # Firefox fetches the page icons after "load": let them finish too (V37-09)
 

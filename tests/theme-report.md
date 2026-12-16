@@ -17,4 +17,4 @@ Chromium; every page each role reaches from their menus (student: 7, parent: 7, 
 | Charcoal espresso, light mode (espresso-light) | 42 | none | none | none | none | pass |
 | Charcoal espresso, dark mode (charcoal-espresso) | 42 | none | none | none | none | pass |
 
-**12 of 12 scheme and mode combinations pass** in 745 seconds. Firefox: not installed in the test environment, so not run here.
+**12 of 12 scheme and mode combinations pass** in 892 seconds. Firefox: not installed in the test environment, so not run here.

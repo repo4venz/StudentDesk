@@ -1,6 +1,52 @@
-# Student Desk 37.0: student evaluation portal
+# Student Desk 37.1: student evaluation portal
 
 **Installing or upgrading?** See **INSTALL_GUIDE.md**: every installation and configuration script runs as administrator (PowerShell or CMD). **First sign-in:** see FIRST_SIGN_IN.md. **Who can do what:** see **ACCESS_GUIDE.md**.
+
+## What's new in version 37.1
+
+A bug-fix release: the fixes for everything found while testing 37.0 (SD-001 to SD-024, with SD-021a and SD-021b). Nothing new to learn, no database change.
+
+* **Upgrades and stopping the portal:**
+  * `upgrade_portal` and `rollback_portal` now stop the portal however it was started (the background task or `start_portal.bat`). They change nothing if it is still running. Before, a portal left running kept the old program in memory, and some pages failed until it was restarted by hand (SD-001).
+  * `start_portal` and `server-status` warn when an older program is still running.
+  * `stop_portal.bat` says so when Windows refuses to stop the portal (run it as administrator) instead of losing track of it (SD-002).
+* **Security:**
+  * Choosing "this laptop only" keeps the portal on this laptop (SD-003).
+  * A parent can no longer delete a test, question or subject that another family's child has work in (SD-007).
+  * Another family's child's name and schedule are no longer shown to a parent who isn't linked to them (SD-008).
+* **Fewer error pages:**
+  * Setting work no longer fails with "database is locked" when someone else saves at the same moment (SD-009).
+  * Typed numbers are checked strictly everywhere (SD-004).
+  * Make a test without a subject says "Choose a subject." (SD-005).
+* **Pages only offer what each person can do:**
+  * A view-only relative sees a child's details as text, with no set, upload or download-for-Claude tools, and can save their own display and calendar settings (SD-006, SD-012).
+  * The auditor sees Security as read-only values (SD-013).
+  * Fix it shows what happened to a correction instead of the form again (SD-010).
+* **Adding an account** keeps what was typed when something is refused, and the account type list follows the role (SD-011).
+* **Easier to read and use, on a phone too:**
+  * UK dates on every page (SD-015).
+  * Links in sentences are underlined (SD-016).
+  * Every control is at least 44 px on a phone (SD-017).
+  * Section tabs no longer overlap on a phone (SD-018).
+  * The account type in the header is readable (SD-014), and so is the "not set" badge (SD-022).
+  * Screen readers and voice control get the words shown on buttons, chart links and the Time spent rows (SD-019, SD-021).
+  * Wide tables can be scrolled with the keyboard (SD-020).
+  * Text stays readable in the dark colour schemes (SD-023).
+  * Bar charts show long subject names whole, and a 100% value is no longer cut off (SD-021a, SD-024).
+  * A pie slice no longer shows a square box around the chart when it is focused (SD-021b).
+
+**Known issues in 37.1, fixed in 38.0** (found by the 38.0 review; 37.x won't get further fixes):
+
+* **Don't put 37.x on the internet through Cloudflare Tunnel, or turn on "trust proxy".** With either on, the portal believes the address a request claims to come from. A device on the home network could then pose as this laptop, and with port forwarding so could one on the internet. Keep the portal on the home network.
+* Sign-in codes sent by message are kept in the browser's session cookie as an unsalted hash, and 2-step sign-in lets someone in if a message code can't be sent.
+* The suggested ntfy topic name can be guessed. Choose your own.
+* The restore-on-first-run page (`/setup/restore`) doesn't check that it's opened from the home network.
+* "Evaluation uploaded" notices and security alerts reach every family's parents.
+* In the marks Excel file, the Summary sheet's "Marks Obtained" formula is saved as text.
+* The marks importer's refusal shows that another family's attempt ID exists.
+* SFTP off-site backups accept any NAS host key.
+* The email subject prefix setting is saved under one name and read under another.
+* Backups kept on this laptop aren't encrypted: each holds the database and its keys. Admin > Off-site backups says the laptop's data folder protects them, which is only true for the default backup folder. If you change "Folder for backups on this laptop", choose a folder only you can open, not a USB stick or a shared or synced folder.
 
 ## What's new in version 37.0
 

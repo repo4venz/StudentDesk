@@ -139,3 +139,8 @@ svg.chart rect.track { fill: var(--border); }
 
 /* SD-024: a value that has no room after its bar (97% and up, always green) sits inside the bar's end, in white */
 svg.chart text.val.in { fill: #FFFFFF; }
+
+/* SD-021b: the pie slices left the Tab order in SD-021 (their legend row is the keyboard link), so a slice that still gets focus
+   (a script, or a click then a key) shows no square box around the donut, as before 37.0's charts change; the legend rows and bars keep the ring */
+svg.chart a[tabindex="-1"]:focus-visible { outline: none; }
+svg.chart a[tabindex="-1"]:focus-visible circle { opacity: .8; }

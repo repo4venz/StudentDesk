@@ -1430,8 +1430,10 @@ def v9_groups(app, D, dbp, con, MAIL):
     au = signin("auditor1", "Ledger-Check-72")
     check("An auditor can read the audit log, security and users", all(au.get(u, follow=False).status_code == 200 for u in ("/parent/audit", "/parent/security", "/admin/users", "/admin")) and "Add an account" not in au.text(au.get("/admin/users")) and "Users" in au.text(au.get("/admin/users")))
     check("...but can't change settings, the firewall or accounts", au.get("/parent/settings").status_code == 403 and au.get("/parent/firewall").status_code == 403
-          and au.post("/admin/users", {"csrf": au.csrf("/parent/security"), "act": "reset", "uid": stud, "temp": "1"}).status_code == 403 and au.post("/parent/security", {"csrf": au.csrf("/parent/security"), "act": "revoke_all"}).status_code == 403)
-    h = ad.text(ad.post("/admin/users", {"csrf": ad.csrf("/admin/users"), "act": "create", "role": "student", "user_type": "admin", "name": "X", "username": "xx1", "password": "Quiet-Lake-31", "email": "x@example.com", "description": "x"}))
+          and au.post("/admin/users", {"csrf": au.csrf("/account"), "act": "reset", "uid": stud, "temp": "1"}).status_code == 403 and au.post("/parent/security", {"csrf": au.csrf("/account"), "act": "revoke_all"}).status_code == 403)
+    # (37.1, SD-013: Security no longer shows the auditor any form, so the auditor's token comes from their own Account page; the refusals are unchanged)
+    # (37.1, SD-011: a role with one fitting type, Student, now just uses it, so a mismatched type is checked with a role that has a choice)
+    h = ad.text(ad.post("/admin/users", {"csrf": ad.csrf("/admin/users"), "act": "create", "role": "parent", "user_type": "admin", "name": "X", "username": "xx1", "password": "Quiet-Lake-31", "email": "x@example.com", "description": "x"}))
     check("A type that doesn't fit the role is refused", "fits the role" in h and not con.execute("SELECT 1 FROM users WHERE username = 'xx1'").fetchone())
 
     group("PP. Only a portal admin can upgrade")
@@ -1806,7 +1808,7 @@ def v12_groups(app, D, dbp, con):
     check("...and switch forward again", con.execute("SELECT active FROM assessments WHERE id = ?", (cur,)).fetchone()[0] == 1)
     nb0 = signin("neighbour", "Garden-Gate-63"); check("Parents can't use the admin versions page", nb0.get("/admin/versions").status_code == 403)
     au = signin("auditor1", "Ledger-Check-72")
-    check("Auditors can look but not switch", au.get("/admin/versions").status_code == 200 and au.post("/admin/versions", {"csrf": au.csrf("/parent/security"), "aid": fam["id"]}).status_code == 403)
+    check("Auditors can look but not switch", au.get("/admin/versions").status_code == 200 and au.post("/admin/versions", {"csrf": au.csrf("/account"), "aid": fam["id"]}).status_code == 403)   # token: see SD-013 above
     from studyportal import versions as V
     fake_app = os.path.join(TMP, "fake_program"); shutil.copytree(APP, fake_app, ignore=shutil.ignore_patterns("__pycache__", ".venv", "tests"))
     env = dict(os.environ, STUDYDESK_DATA=D)
