@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 id="top">Help with signing in</h1>
+<p class="lead">Help for signing in, choosing a new password, activating a new account, the quick browser check, and signing in from outside the home. Once you've signed in, the full help is under Help.</p>
+<form method="get" class="filterbar"><label>Search this help <input name="q" value="{{ q }}" placeholder="e.g. forgot password, blocked, code"></label><button class="btn small">Search</button>{% if q %} <a href="{{ url_for('help_public') }}">Show all</a>{% endif %}</form>
+{% if q and not arts %}<p class="empty">Nothing matched "{{ q }}". Try other words, or ask a parent or the admin.</p>{% endif %}
+{% if not q %}<section class="sheet"><h2>Contents</h2><ul>{% for a in arts %}<li><a href="#{{ a.id }}">{{ a.title }}</a></li>{% endfor %}</ul></section>{% endif %}
+{% for a in arts %}<section class="sheet helpart" id="{{ a.id }}"><h2>{{ a.title }}</h2><p class="muted">{{ a.summary }}</p><p>{{ a.body }}</p><p class="small"><a href="#top">Back to the top</a></p></section>{% endfor %}
+<p><a class="btn" href="{{ url_for('login') }}">Sign in</a></p>
+{% endblock %}

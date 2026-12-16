@@ -1125,7 +1125,7 @@ def v7_groups(app, D, dbp, con, MAIL):
     ADMIN = {"admin_general", "settings_claude", "admin_errors", "admin_errors_download", "admin_health", "admin_versions", "admin_database", "admin_certs", "admin_home", "admin_offsite", "admin_otp", "admin_time", "admin_users", "parent_audit", "parent_audit_download", "parent_backups", "parent_firewall",
              "parent_firewall_bat", "parent_firewall_windows", "parent_network", "parent_security", "parent_settings", "admin_security_feed", "admin_under_attack", "admin_security_recovery"}
     HIDDEN = {"admin_sms", "settings_email"}            # 38.0 (D38-4): Paid SMS and personal mailboxes are hidden from everyone (404); their data is kept
-    PUBLIC = {"login", "login_code", "login_2fa", "setup", "logout", "forgot_password", "activate_resend"}          # version 36: password reset and activation emails are public pages
+    PUBLIC = {"login", "login_code", "login_2fa", "setup", "logout", "forgot_password", "activate_resend", "help_public"}   # version 36: password reset and activation emails; 38.0: help with signing in
     eps = sorted({r.endpoint for r in app.url_map.iter_rules() if "GET" in r.methods and not r.arguments and r.endpoint != "static"})
     unclassified = [e for e in eps if e not in ANY | STUDENT | PARENT | ADMIN | PUBLIC | HIDDEN]
     check("Every page has a declared access rule", not unclassified, str(unclassified))
@@ -1866,7 +1866,7 @@ def v13_groups():
     clients = AG.make_clients(ga, GD, gx, Client); res = AG.probe(ga, clients); recovery.disarm(GD)
     allowed = {k: {ep for ep, r in res.items() if r[k]} for k, _ in AG.ROLES}
     ANY = {"account", "account_2fa", "password", "help_page", "home", "logout", "settings_hub", "account_notifications", "notifications_page", "ping"}
-    PUBLIC = {"login", "login_code", "login_2fa", "setup", "forgot_password", "activate_resend"}
+    PUBLIC = {"login", "login_code", "login_2fa", "setup", "forgot_password", "activate_resend", "help_public"}          # 38.0: help with signing in is for everyone
     STU = {"student_home", "find_tests", "timetable_page", "student_progress", "student_flashcards", "work_list", "jump", "student_attempts"}
     PAR = {"parent_home", "parent_results", "parent_progress", "parent_activity", "parent_students", "find_tests", "timetable_page", "parent_assignments", "work_list", "parent_time", "jump"}
     PAR_FULL = PAR | {"parent_corrections", "parent_quick_mark", "parent_set_test_preview", "settings_claude", "parent_marking", "parent_set_test", "parent_surprise", "parent_timers", "parent_upload_eval", "parent_timetables", "undo_page", "admin_time",
@@ -1879,7 +1879,7 @@ def v13_groups():
     for k, label in AG.ROLES:
         got = allowed[k] - (PUBLIC if k != "anon" else set()) - {"login", "login_code", "login_2fa", "setup", "forgot_password", "activate_resend"} if k != "anon" else allowed[k]
         want = expect[k] - (PUBLIC if k != "anon" else set())
-        if k == "anon": got, want = allowed[k] - {"login_code", "forgot_password", "activate_resend"}, {"login", "login_2fa"} & allowed[k] | {"login"}
+        if k == "anon": got, want = allowed[k] - {"login_code", "forgot_password", "activate_resend", "help_public"}, {"login", "login_2fa"} & allowed[k] | {"login"}
         check(f"{label}: exactly the pages they need, nothing more", got == want, f"extra {sorted(got - want)}; missing {sorted(want - got)}")
     check("Every page is described in the access guide", all(ep in AG.PAGE_INFO for ep in res), str([ep for ep in res if ep not in AG.PAGE_INFO]))
     check("ACCESS_GUIDE.md matches the portal exactly (regenerate with python tests/access_guide.py)", open(os.path.join(APP, "ACCESS_GUIDE.md"), encoding="utf-8").read() == AG.render(res))
@@ -1906,7 +1906,7 @@ def v13_groups():
                 if href not in seen: queue.append(href)
         return eps
     for k in ("student", "guardian", "viewer", "admin", "auditor"):
-        hidden = sorted((allowed[k] - reach(clients[k])) - {"login", "login_code", "login_2fa", "setup", "logout", "home", "ping", "parent_set_test_preview", "forgot_password", "activate_resend"})       # ping is called by the page, not opened
+        hidden = sorted((allowed[k] - reach(clients[k])) - {"login", "login_code", "login_2fa", "setup", "logout", "home", "ping", "parent_set_test_preview", "forgot_password", "activate_resend", "help_public"})       # ping is called by the page, not opened; help_public is on the sign-in page
         check(f"{dict(AG.ROLES)[k]}: every page they may open is linked from their menus", not hidden, str(hidden))
 
     group("PEN. Penetration tests")

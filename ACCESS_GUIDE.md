@@ -9,7 +9,7 @@ This guide is generated from the portal itself: the test suite signs in as every
 | **Student** | A child. Created by an admin (or on the set-up page) and linked to their parents. | Their own desk, tests, timetable, progress, account and help. They take tests (typing, choosing, rough work, drawing, flags, end early), see their own results and change their own password. They can't see other children, answers before marking, or any parent or admin page. |
 | **Parent or guardian** | A parent or guardian. Created by an admin; linked to their own children. | Everything about their own linked children: results, marking, progress, activity, set and surprise tests (timer, practice or exam mode), timetables, years and subjects on or off, the question bank (upload, download, marks per test), timers, the portal time, Undo, and their children's passwords. Nothing about other families, and no portal settings unless the super admin gives them admin rights. |
 | **Relative (view only)** | A relative with a view-only account (for example a grandparent). Created by an admin. | Sees the progress, results and timetable of the children linked to them. Can't change anything: no tests, no marking, no timetables, no question bank, no passwords. |
-| **Administrator** | Portal administrator. The default admin, the set-up page or the super admin creates admins. Several admins share the same rights. | Settings (email, Claude, network, HTTPS, time, sign-in codes, SMS), security, firewall, audit log, backups, off-site backups, database check, error reports, question versions, and parents' and students' accounts (create, type, rename, reset passwords). Admins don't see children's work or the question bank, and can't manage other admin accounts. Upgrading and rolling back the program also need Windows administrator rights on the laptop. |
+| **Administrator** | Portal administrator. The default admin, the set-up page or the super admin creates admins. Several admins share the same rights. | Settings (email, Claude, network, HTTPS, time, sign-in codes and senders), security, firewall, audit log, backups, off-site backups, database check, error reports, question versions, and parents' and students' accounts (create, type, rename, reset passwords). Admins don't see children's work or the question bank, and can't manage other admin accounts. Upgrading and rolling back the program also need Windows administrator rights on the laptop. |
 | **Auditor** | A read-only admin. Created by the super admin. | Reads the admin dashboard, users, security, audit log, database check, versions and error reports. Can't change anything. |
 | **God mode** | The super admin. Switched on from the laptop only (godmode script as Windows administrator), for a limited time, with one-time details. | Everything parents and admins can do, plus admin accounts: create, rename, reset, remove, give admin rights. Every action is logged and emailed; it ends after 10 idle minutes. |
 
@@ -32,7 +32,9 @@ Signed-out visitors can only open the sign-in pages (and, on a brand-new portal,
 | Default timers; portal time zone |  | ✔ |  | ✔ |  | ✔ |
 | Create parents and students, choose their type, rename them, reset their passwords |  |  |  | ✔ |  | ✔ |
 | Create, rename or reset admin accounts; give admin rights |  |  |  |  |  | ✔ |
-| Settings, network, HTTPS, sign-in codes, SMS, firewall, backups, off-site backups |  |  |  | ✔ |  | ✔ |
+| Connect own Telegram, email, ntfy app or text messages; choose which notices to get | ✔ | ✔ | ✔ | ✔ | ✔ |  |
+| Lock a child's notification groups on |  | ✔ |  |  |  | ✔ |
+| Settings, network, HTTPS, sign-in codes and senders, firewall, backups, off-site backups |  |  |  | ✔ |  | ✔ |
 | Read audit log, security, database check, versions, error reports |  |  |  | ✔ | ✔ | ✔ |
 | Switch a test back to an earlier version of its questions |  |  |  | ✔ |  | ✔ |
 | Upgrade or roll back the program (laptop, Windows administrator + portal admin) |  |  |  | ✔ |  |  |
@@ -53,6 +55,7 @@ God mode is switched on only from the laptop, by a Windows administrator running
 | 2-step sign-in | The authenticator or message code after the password. |  |  |  |  |  |  |  |
 | Reset a forgotten password | A link and a 6-digit code by email from the portal's own mailbox; the same answer whether or not the account exists. | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
 | New activation email | For an account waiting for activation: a new link and code (earlier ones stop working). | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
+| Help with signing in | Help for people who aren't signed in: signing in, resets, activation, the browser check and being blocked from outside. Linked from the sign-in page. | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
 | Set-up page | Only on a brand-new portal, only from home: create the admin, a parent and a student. |  |  |  |  |  |  |  |
 | Sign out | Ends the session. |  | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
 | Home | Sends each person to their own start page. |  | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
@@ -65,9 +68,9 @@ God mode is switched on only from the laptop, by a Windows administrator running
 | Stay signed in | Used by the 'Stay signed in' button before the idle sign-out. |  | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
 | Settings (gear icon) | Every setting this person may change, in one place. |  | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
 | My account | Name, email, description, time zone, sign-in codes. |  | ✔ | ✔ | ✔ | ✔ | ✔ |  |
+| Notifications on my phone or by email | Each person's own Telegram, email, ntfy app and text messages (connect, confirm, test, switch off, disconnect) and which groups of notices they get. Parents also lock their children's groups (view-only relatives see them). |  | ✔ | ✔ | ✔ | ✔ | ✔ |  |
 | 2-step sign-in set-up | Authenticator app and recovery codes. |  | ✔ | ✔ | ✔ | ✔ | ✔ |  |
 | Change password | Change your own password: the current one is needed, except straight after signing in with a password someone set for you and asked you to change (forgotten it? Reset it by email). |  | ✔ | ✔ | ✔ | ✔ | ✔ |  |
-| My email account | Your own mailbox and app password. Parents: also their linked children's. Admins: parents' and students' settings, never their app password; other admins' are private. |  | ✔ | ✔ | ✔ | ✔ | ✔ |  |
 | Claude API keys | A parent's own key (or one per child); admins set parents' keys. Never shared between families. |  |  | ✔ |  | ✔ |  | ✔ |
 | Help | Searchable help written for each type of user; Ask Claude if switched on. |  | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
 
@@ -130,8 +133,7 @@ God mode is switched on only from the laptop, by a Windows administrator running
 | Network | Port, address, the home network range, HTTPS, internet access and the Cloudflare Tunnel port. |  |  |  |  | ✔ |  | ✔ |
 | HTTPS certificates | Free certificates and renewal. |  |  |  |  | ✔ |  | ✔ |
 | Time | Time zone and time servers (parents may change these too). |  |  | ✔ |  | ✔ |  | ✔ |
-| Sign-in codes | Which free code services are offered. |  |  |  |  | ✔ |  | ✔ |
-| Paid SMS | Optional paid text messages. |  |  |  |  | ✔ |  | ✔ |
+| Sign-in codes and senders | The four shared senders (Telegram bot, shared mailbox, ntfy server, Textbelt key) with health checks; which ways people can connect; which ways can carry sign-in codes. |  |  |  |  | ✔ |  | ✔ |
 | Security | Sessions, lockouts, blocked accounts, how long logs are kept (read-only for auditors). |  |  |  |  | ✔ | ✔ | ✔ |
 | Security feed | Every automatic and manual security action; mark rows reviewed or as a false positive (read-only for auditors). |  |  |  |  | ✔ | ✔ | ✔ |
 | Under attack | Live numbers, strict and maintenance mode, the browser check, rate limits, detectors, signing everyone out and blocks (read-only for auditors). |  |  |  |  | ✔ | ✔ | ✔ |
@@ -148,6 +150,13 @@ God mode is switched on only from the laptop, by a Windows administrator running
 | Error log | Every error anyone saw and every background failure: time, code, message shown, technical error (sortable, searchable). |  |  |  |  | ✔ | ✔ | ✔ |
 | Error log download | The filtered error log as CSV. |  |  |  |  | ✔ | ✔ | ✔ |
 | Health | Backups, off-site, restore test, disk, certificate, time, email, errors, database: green, amber or red. |  |  |  |  | ✔ | ✔ | ✔ |
+
+### No longer offered (38.0)
+
+| Page | What it's for | Signed out | Student | Parent or guardian | Relative (view only) | Administrator | Auditor | God mode |
+|---|---|---|---|---|---|---|---|---|
+| Paid SMS (no longer offered) | 38.0: hidden from everyone (404); text messages go through Textbelt (Sign-in codes and senders). Saved settings are kept. |  |  |  |  |  |  |  |
+| My email account (no longer offered) | 38.0: personal mailboxes are hidden from everyone (404); every email goes through the portal's shared mailbox. Mailboxes saved before are kept, unused. |  |  |  |  |  |  |  |
 
 ## Protections that apply to everyone
 

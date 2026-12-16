@@ -318,7 +318,8 @@ art("week-summary", "This week in 2 minutes", "parent", "A short weekly summary 
     "Your home page shows, for the child you're looking at: what went well this week, one thing to practise (with Set a practice on it), and a conversation starter, such as a question they answered well to explain to you. "
     "Worth a gentle look lists anything unusual: answers given very fast, many blanks, or work late at night. Your child sees the same notes on their own progress page, so it supports rather than spies.")
 art("quick-marking", "Marking one answer at a time", "parent", "Mark answers one by one with big buttons: easy on a phone.",
-    "Evaluate work > Evaluate one answer at a time shows one answer, the model answer and a button for each mark. Choose the mark, add feedback if you like, and press Save and next. "
+    "Evaluate work > Evaluate one answer at a time shows one answer, the mark scheme and a button for each mark. Choose the mark, add feedback if you like (and, under Where the marks went, "
+    "the deductions and a model answer: what a full-mark answer looks like), and press Save and next. "
     "Skip (or swipe left on a phone) leaves it for later. When the last answer of a test is marked, the whole test is marked and your child is told.")
 art("claude-limit", "Claude: your family's monthly limit", "parent admin", "Each family can set how many Claude uses a month it allows; parents are warned at 80%.",
     "Settings > Claude API key shows your family's Claude use this month (marking and Ask Claude). Set a monthly limit (0 means none). At 80% your family's parents get a notice; at the limit Claude stops until next month, "
@@ -367,12 +368,33 @@ def grouped(arts):
     order = [n for n, _ in SECTIONS] + ["More help"]
     return [(n, out[n]) for n in order if n in out]
 
+EVERYONE = {"student", "parent", "admin"}          # an article for all three main roles is for every signed-in account
+
+
+def audiences(caps):
+    """Which audiences an account reads (38.0, D38-29). Signed out: 'public' only. Students: their own; parents: parents'; view-only relatives:
+    articles marked 'viewer' (never parent actions they can't take); auditors: articles marked 'auditor' (read-only pages, never admin-only help);
+    admins: everything for admins, parents and students; god mode: everything. Everyone signed in also reads the signed-out articles."""
+    caps = set(caps or ())
+    if not caps: return {"public"}
+    if "god" in caps: return {"public", "student", "parent", "admin", "viewer", "auditor"}
+    if "admin" in caps: return {"public", "student", "parent", "admin", "viewer", "auditor"}
+    if "viewer" in caps: return {"public", "viewer"}
+    if "audit" in caps: return {"public", "auditor"}
+    if "parent" in caps: return {"public", "parent"}
+    if "student" in caps: return {"public", "student"}
+    return {"public"}
+
+
+def visible(a, aud):
+    r = set(a["roles"].split())
+    if r & aud: return True
+    return EVERYONE <= r and bool(aud - {"public"})          # everyone's articles: any signed-in audience
+
+
 def for_role(caps):
-    roles = set()
-    if "student" in caps: roles.add("student")
-    if "parent" in caps: roles.add("parent")
-    if "admin" in caps: roles |= {"admin", "parent", "student"}
-    return [a for a in A if roles & set(a["roles"].split())]
+    aud = audiences(caps)
+    return [a for a in A if visible(a, aud)]
 
 def search(caps, q):
     arts = for_role(caps); words = [w for w in re.findall(r"\w+", (q or "").lower()) if len(w) > 1]
@@ -528,7 +550,7 @@ art("offsite-remote", "Off-site backups to a NAS by SFTP or FTP", "admin", "Copi
 art("offsite-box", "Off-site backups to Box", "admin", "Backups can go to a Box folder through a Server-to-Server Box app, alongside any other destination.",
     "1. In the Box Developer Console (app.box.com/developers/console) choose Create Platform App > Custom App > Server Authentication (Client Credentials Grant). "
     "2. Under Configuration set App Access Level to App Access Only, tick the scope 'Write all files and folders stored in Box', and save. Copy the Client ID and Client Secret. "
-    "3. Ask your Box admin to authorize the app (Admin Console > Integrations > Platform Apps Manager > Add App, using the Client ID); the Enterprise ID is under General Settings. "
+    "3. Ask your Box admin to authorise the app (Admin Console > Integrations > Platform Apps Manager > Add App, using the Client ID); the Enterprise ID is under General Settings. "
     "4. In Box, create a folder for the backups, open Share > Invite people and invite the app's service account (its address is under General Settings > Service Account Info, like AutomationUser_..._@boxdevedition.com) as Editor. "
     "The folder ID is the number at the end of the folder's web address (app.box.com/folder/123456789). "
     "5. In the portal: Admin > Off-site backups > Box. Enter the Client ID, Client Secret (stored encrypted), Enterprise ID and folder ID and press Save settings: Box is then switched on, alongside any other destination. Press Back up off-site now to test. "
@@ -840,3 +862,30 @@ for _name, _ids in SECTIONS:
     if _name == "Getting started": _ids += ["notifications-channels", "channel-telegram", "channel-email", "channel-ntfy", "channel-textbelt", "notification-groups"]
     if _name == "For parents": _ids += ["notification-locks"]
     if _name == "For admins": _ids += ["admin-senders"]
+
+# version 38 (R4, D38-29): audiences for view-only relatives, auditors and signed-out visitors
+def _aud(tokens, ids):
+    for a_ in A:
+        if a_["id"] in ids and tokens not in a_["roles"].split(): a_["roles"] = a_["roles"] + " " + tokens
+
+
+_put("getting-started-viewer", "Getting started: what a view-only relative can see", "viewer", "You can follow your linked children's progress, results and timetable; you can't change anything.",
+    "A view-only account (for example for a grandparent) sees, for each child linked to it: the home page summary, progress and the charts behind it, results and the review page for each piece of marked work (read only), "
+    "time spent, the timetable and notices about those children. You can change your own password, email address, display, calendar link, 2-step sign-in and notifications. You can't set or mark work, change "
+    "timetables, children's settings or passwords, lock a child's notifications, or open the question bank; those buttons aren't shown. Ask a parent or the admin if you need something changed.")
+_put("getting-started-auditor", "Getting started: what an auditor can see", "auditor", "A read-only admin: security, the audit log, users, the database check, versions and error reports, without the buttons.",
+    "An auditor account reads the admin dashboard, Users, Security, the security feed, Under attack and Recovery (without the buttons), the audit log and its search, the error log, the database check, "
+    "versions and Health. It can't change any setting, account, block or backup, and it doesn't get admin notices on Telegram, email, the ntfy app or text messages. Every page an auditor opens is in the audit log.")
+_put("blocked-from-internet", "When you can't sign in from outside the home", "student parent admin public", "Some accounts only work at home, and from outside every account needs 2-step sign-in.",
+    "If signing in works at home but not from outside: your account may be for the home network only (ask a parent or the admin to allow it from the internet), or it needs 2-step sign-in with an authenticator app, "
+    "which you set up at home. The message is the same as for a wrong password on purpose, so strangers can't tell which accounts exist. After several wrong tries from one place, that address is blocked for "
+    "15 minutes (longer if it keeps happening); wait and try again, or sign in at home. 'Slow down' means too many tries in a short time: wait the seconds it says. The quick browser check needs JavaScript switched on.")
+_aud("public", {"signin", "signing-in", "forgot-password", "account-activation", "password-set-link", "emailcode", "browser-check", "rate-limits", "browsers",
+                "session-expired", "twostep", "when-things-go-wrong", "form-limits", "blocked-from-internet"})
+_aud("viewer", {"timetable", "test-ids", "work-list", "due-reminders", "mastery-map", "deductions", "calendar-link", "revision-plan", "review-today", "corrections-when",
+                "confidence", "fix-it", "repeat", "exam-mode", "progress", "progress-analytics", "progress-parent", "week-summary", "child-tabs", "time-idle", "review-page",
+                "notification-locks", "user-types", "integrity", "getting-started-viewer"})
+_aud("auditor", {"admin-navigation", "admin-audit", "log-retention", "log-search", "security-feed", "under-attack", "security-recovery", "admin-database", "error-log",
+                 "error-groups", "health", "user-types", "admin-roles", "admin-users", "admin-blocks", "security-alerts", "admin-passwords", "password-security", "getting-started-auditor"})
+for _name, _ids in SECTIONS:
+    if _name == "Getting started": _ids += ["blocked-from-internet", "getting-started-viewer", "getting-started-auditor"]

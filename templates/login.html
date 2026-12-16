@@ -12,7 +12,8 @@
   </form>
   {% if setup_open %}<p><a href="{{ url_for('setup') }}">New portal? Set it up here</a> (or sign in with the default admin from FIRST_SIGN_IN.md).</p>{% endif %}
   <p class="auth-links"><a href="{{ url_for('forgot_password') }}">Forgot your password? Reset it by email</a>{% if S.email_login == '1' %}<br><a href="{{ url_for('login_code') }}">Forgot your password? Email me a sign-in code</a>{% endif %}<br>
-    <a href="{{ url_for('activate_resend') }}">New account? Get a new activation email</a></p>
+    <a href="{{ url_for('activate_resend') }}">New account? Get a new activation email</a><br>
+    <a href="{{ url_for('help_public') }}">Help with signing in</a></p>
   <p class="muted small">Students: a parent can also set a new password for you on My children.</p>
 </section>
 {% endblock %}

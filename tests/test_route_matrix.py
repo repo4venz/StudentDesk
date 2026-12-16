@@ -123,6 +123,7 @@ EXPECTED = {
     ('/go', 'GET'):                                              "L2222FF222",
     ('/help', 'GET'):                                            "L222222222",
     ('/help/ask', 'POST'):                                       "L222222222",
+    ('/help/signing-in', 'GET'):                                 "2222222222",   # 38.0 R4: help for signed-out visitors (public articles only)
     ('/login', 'GET'):                                           "2333333333",
     ('/login', 'POST'):                                          "2222222222",   # SD-006
     ('/login/2fa', 'GET'):                                       "LLLLLLLLLL",
@@ -321,7 +322,7 @@ def test_every_rule_has_a_permission_check_or_a_reason(portal):
     open_ = {r["endpoint"] for r in inventory(portal.app) if r["cap"] == NO_DECORATOR}
     assert open_ == {"acme_challenge", "activate", "activate_resend", "calendar_feed", "forgot_password", "login", "login_2fa", "login_code", "logout", "media",
                      "recovery_console", "reset_assigned_password", "reset_password", "setup", "setup_restore", "static", "theme_switch",
-                     "verify_email", "telegram_webhook"}, \
+                     "verify_email", "telegram_webhook", "help_public"}, \
         "a route without @login_required must check access itself: review it and add it here"
 
 

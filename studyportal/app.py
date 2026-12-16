@@ -167,7 +167,7 @@ def create_app(db_path=None):
                  "account_notifications": "notifications-channels", "account_notifications_child": "notification-locks", "admin_otp": "admin-senders", "verify_email": "channel-email"}
     def page_help(endpoint):
         from . import help_content as _hc
-        ids = {x_["id"] for x_ in _hc.A}; aid = PAGE_HELP.get(endpoint or "")
+        ids = {x_["id"] for x_ in _hc.for_role(caps(g.get("user")))}; aid = PAGE_HELP.get(endpoint or "")      # 38.0 (D38-29): only an article this reader may see
         if aid in ids: return (aid, "")
         words = (endpoint or "").replace("parent_", "").replace("admin_", "").replace("student_", "").replace("_", " ")
         return ("", words)
@@ -2585,7 +2585,7 @@ def create_app(db_path=None):
         if resp.mimetype == "text/html" and not resp.direct_passthrough and resp.status_code < 500:
             try:
                 page = _fr.add_limits(resp.get_data(as_text=True))
-                if request.endpoint != "help_page":                       # every section heading explains itself (Help itself needs no help)
+                if request.endpoint not in ("help_page", "help_public"):   # every section heading explains itself (Help itself, signed in or out, needs no help; V38-K8)
                     from . import heading_help as _hh
                     page = _hh.add_help(page, request.endpoint or "")
                 resp.set_data(page)
@@ -2639,6 +2639,13 @@ def create_app(db_path=None):
     from . import routes_v38_channels as _v38c                                 # 38.0 (R3): registered last, as it takes over /admin/otp and /account/codes
     _v38c.register(app, dict(login_required=login_required, log=log, audit_event=audit_event, setv=setv, caps=caps, kid_ids=kid_ids))
 
+    @app.route("/help/signing-in")
+    def help_public():
+        """38.0 (R4, D38-29): help for people who aren't signed in: signing in, resets, activation, the browser check and being blocked from outside."""
+        from . import help_content as _hc
+        q = request.args.get("q", "")[:80]
+        arts = _hc.search(set(), q)
+        return render_template("help_public.html", arts=arts, q=q)
     return app
 
 

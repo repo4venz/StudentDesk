@@ -5,7 +5,7 @@ import os, re, sys
 ROLES = [("anon", "Signed out"), ("student", "Student"), ("guardian", "Parent or guardian"), ("viewer", "Relative (view only)"),
          ("admin", "Administrator"), ("auditor", "Auditor"), ("god", "God mode")]
 
-AREAS = [("Signing in", ["login", "login_code", "login_2fa", "forgot_password", "activate_resend", "setup", "logout", "home"]),
+AREAS = [("Signing in", ["login", "login_code", "login_2fa", "forgot_password", "activate_resend", "help_public", "setup", "logout", "home"]),
          ("Everyone's own pages", ["notifications_page", "ping", "settings_hub", "account", "account_notifications", "account_2fa", "password", "settings_claude", "help_page"]),
          ("Student pages", ["student_home", "find_tests", "student_attempts", "timetable_page", "student_progress", "student_flashcards", "work_list", "jump"]),
          ("Parent pages", ["parent_home", "parent_marking", "parent_quick_mark", "parent_corrections", "parent_assignments", "parent_time", "jump", "parent_results", "parent_progress", "parent_activity", "parent_students", "parent_set_test", "parent_set_test_preview", "parent_surprise", "parent_timers",
@@ -21,6 +21,7 @@ PAGE_INFO = {
     "login_code": ("Sign in with an email code", "A 5-digit code by email instead of a password."),
     "forgot_password": ("Reset a forgotten password", "A link and a 6-digit code by email from the portal's own mailbox; the same answer whether or not the account exists."),
     "activate_resend": ("New activation email", "For an account waiting for activation: a new link and code (earlier ones stop working)."),
+    "help_public": ("Help with signing in", "Help for people who aren't signed in: signing in, resets, activation, the browser check and being blocked from outside. Linked from the sign-in page."),
     "login_2fa": ("2-step sign-in", "The authenticator or message code after the password."),
     "setup": ("Set-up page", "Only on a brand-new portal, only from home: create the admin, a parent and a student."),
     "logout": ("Sign out", "Ends the session."),
