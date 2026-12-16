@@ -150,7 +150,7 @@ def totp_verify(secret, code, window=1, who=None):
     """True when the code matches now (one step either side). With who (an account id), a code that was already used, or an older one,
     is refused, so a code seen over someone's shoulder can't be used again inside its 90 seconds."""
     code = re.sub(r"\s", "", code or "")
-    if not secret or not re.fullmatch(r"\d{6}", code or ""): return False
+    if not secret or not re.fullmatch(r"[0-9]{6}", code or ""): return False
     now = time.time(); base = int(now // 30)
     for k in range(-window, window + 1):
         if hmac.compare_digest(totp_code(secret, now + k * 30), code):

@@ -181,7 +181,7 @@ def check_code(con, data_dir, row, code):
     st = token_state(row)
     if st != "ok": return False, st
     code = re.sub(r"\s", "", code or "")
-    if re.fullmatch(r"\d{4,8}", code) and hmac.compare_digest(_hash(data_dir, row["purpose"], "code:" + code), row["code_hash"]):
+    if re.fullmatch(r"[0-9]{4,8}", code) and hmac.compare_digest(_hash(data_dir, row["purpose"], "code:" + code), row["code_hash"]):
         n = con.execute("UPDATE one_time_tokens SET consumed_at = ?, status = 'used' WHERE id = ? AND consumed_at IS NULL", (db.now(), row["id"])).rowcount
         return (n == 1), ("ok" if n == 1 else "used")                        # a second, simultaneous use of the same code finds it already used
     tries = (row["attempts"] or 0) + 1

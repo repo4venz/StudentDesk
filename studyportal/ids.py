@@ -4,7 +4,7 @@ New rows get their IDs from database triggers, so every page that schedules or s
 import re, secrets
 
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-PATTERN = re.compile(r"^(TST|ATT)-(\d{8})-([A-Z0-9]{4})$")
+PATTERN = re.compile(r"^(TST|ATT)-([0-9]{8})-([A-Z0-9]{4})$")
 TYPE_CODES = {"Practice Test": "TST", "Quiz": "QUZ", "Homework": "HWK", "Activity": "ACT", "Surprise Test": "SUR", "Practice": "PRC"}
 
 

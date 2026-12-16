@@ -255,7 +255,7 @@ def register(app, h):
                                  "fw_ban_minutes": "The minutes an address stays blocked"}[k] + f" wasn't changed: use a whole number from {lo} to {hi}.", "error")
                 save_setting("allowed_hosts_extra", ",".join(x.strip().lower() for x in f.get("allowed_hosts_extra", "").split(",") if x.strip()))
                 fr, to = f.get("student_from", "00:00"), f.get("student_to", "23:59")
-                if re.fullmatch(r"\d\d:\d\d", fr) and re.fullmatch(r"\d\d:\d\d", to) and fr < to: save_setting("student_from", fr); save_setting("student_to", to)
+                if re.fullmatch(r"[0-9][0-9]:[0-9][0-9]", fr) and re.fullmatch(r"[0-9][0-9]:[0-9][0-9]", to) and fr < to: save_setting("student_from", fr); save_setting("student_to", to)
                 else: flash("Study hours need a start time before the end time, like 07:00 and 21:30.", "error")
                 save_setting("student_days", "".join(d for d in "0123456" if f.get(f"day{d}")) or "0123456")
                 save_setting("fw_block_until_admin", "1" if f.get("fw_block_until_admin") else "0", "blocks stay until an admin removes them")

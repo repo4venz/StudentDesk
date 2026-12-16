@@ -73,6 +73,24 @@ def question_template():
     ws.freeze_panes = "A2"
     bio = io.BytesIO(); wb.save(bio); return bio.getvalue()
 
+_BAD_CELL = re.compile("[\x00-\x08\x0e-\x1f\ufffe\uffff\ud800-\udfff]")
+
+
+def cell_text(v):
+    """A value a worksheet can hold (V38-B25, SD-031): control characters, U+FFFE and U+FFFF and lone surrogates are dropped (a vertical tab or
+    a form feed becomes a line break), so something typed in an answer, a question or a timetable can never stop a workbook being made."""
+    if isinstance(v, str): v = _BAD_CELL.sub("", v.replace("\x0b", "\n").replace("\x0c", "\n"))
+    return v
+
+
+def put(ws, values):
+    """ws.append for rows that hold the portal's data (see cell_text)."""
+    ws.append([cell_text(v) for v in values])
+
+
+MARKS_TEXT = re.compile(r"\s*([0-9]+(?:\.[0-9]+)?)\s*(?:marks?|points?|pts?)?\s*", re.I | re.ASCII)   # '2', '2.5', '2 marks' (V38-B23)
+
+
 def _s(v):
     if v is None: return ""
     if isinstance(v, float) and v.is_integer(): v = int(v)
@@ -156,8 +174,12 @@ def parse_questions(xlsx_bytes, default_year="Year 7"):
             if not code: errors.append(f"{where}: no Assessment Code or Title."); continue
             if not (q or shared): errors.append(f"{where}: no Question text."); continue
             mtxt = g(row, "Marks")
-            try: marks = float(re.sub(r"[^\d.]", "", mtxt) or "1")
-            except ValueError: errors.append(f"{where}: Marks '{mtxt}' is not a number."); continue
+            # V38-B23 (SD-029): a number, with 'mark(s)' or 'point(s)' if you like; anything else is a row error, never read as another number
+            # ('1,5' used to become 15, '-2' became 2, '10 (2 each)' became 102 and 'two' became 1, without a word)
+            m_ = MARKS_TEXT.fullmatch(mtxt) if mtxt else None
+            marks = float(m_.group(1)) if m_ else (1.0 if not mtxt else None)
+            if marks is None or marks != marks or marks in (float("inf"), float("-inf")):
+                errors.append(f"{where}: Marks '{mtxt[:20]}' isn't a number. Write it like 2, 2.5 or 2 marks."); continue
             if not mtxt: warnings.append(f"{where}: no Marks given, so 1 mark was used.")
             opts = [g(row, f"Option {k}") for k in "ABCD"]
             qt = _norm(g(row, "Question Type"))
@@ -169,7 +191,7 @@ def parse_questions(xlsx_bytes, default_year="Year 7"):
                 ans = letter
             elif not ans: warnings.append(f"{where}: no answer or mark scheme, so marking will be harder.")
             yr = last["Year"] or default_year
-            if re.fullmatch(r"\d{1,2}", yr): yr = f"Year {yr}"
+            if re.fullmatch(r"[0-9]{1,2}", yr): yr = f"Year {yr}"
             key = (subj, yr, code)
             groups.setdefault(key, []).append({"topic": last["Topic"], "title": last["Assessment Title"], "type": _kind(last["Type"]), "time": last["Time Limit (min)"],
                 "section": g(row, "Section"), "qno": g(row, "Q No") or f"Q{len(groups.get(key, [])) + 1}", "qtype": qtype, "shared": shared, "text": q,
@@ -363,9 +385,10 @@ def export_questions(con, assessment_ids):
         a = con.execute("SELECT a.*, s.name AS subject, s.year AS year, t.name AS topic FROM assessments a JOIN subjects s ON s.id = a.subject_id LEFT JOIN topics t ON t.id = a.topic_id WHERE a.id = ?", (aid,)).fetchone()
         for i, q in enumerate(con.execute("SELECT * FROM questions WHERE assessment_id = ? ORDER BY pos", (aid,))):
             o = json.loads(q["options"] or "[]") + ["", "", "", ""]
-            ws.append([a["subject"], a["topic"] or "", a["code"], a["title"] if i == 0 else "", a["kind"], a["time_limit"] or "", q["section"], q["qno"], q["qtype"], q["shared"] or "",
+            put(ws, [a["subject"], a["topic"] or "", a["code"], a["title"] if i == 0 else "", a["kind"], a["time_limit"] or "", q["section"], q["qno"], q["qtype"], q["shared"] or "",
                        q["text"], o[0], o[1], o[2], o[3], q["answer"], q["marks"], q["images"] or "", (q["answer_images"] if "answer_images" in q.keys() else "") or "", q["extra"] or "", a["year"], q["uid"] if "uid" in q.keys() else ""])
     _style_header(ws, len(QCOLS)); _body(ws, 2, len(QCOLS), [12, 22, 16, 22, 13, 10, 20, 7, 10, 24, 50, 14, 14, 14, 14, 40, 7, 18, 34, 9, 18]); ws.freeze_panes = "A2"
+    defuse(wb)                    # V38-B24 (SD-030): text starting '=' or '+' stays text, as in every other workbook the portal makes
     bio = io.BytesIO(); wb.save(bio); return bio.getvalue()
 
 # ---------------------------------------------------------------- answers for Claude
@@ -444,14 +467,14 @@ def export_attempts(con, attempt_ids, settings=None):
             given = q["given"] or ""
             if q["qtype"] == "MCQ" and given:
                 opts = json.loads(q["options"] or "[]"); k = "ABCD".find(given[:1]); given = f"{given}: {opts[k]}" if 0 <= k < len(opts) else given
-            ws.append([a["test_id"], a["attempt_id"], a["username"], a["subject"], f"{a['code']}: {a['title'] or ''}", a["kind"], _ids.type_code(a["kind"]), a["submitted_at"] or "",
+            put(ws, [a["test_id"], a["attempt_id"], a["username"], a["subject"], f"{a['code']}: {a['title'] or ''}", a["kind"], _ids.type_code(a["kind"]), a["submitted_at"] or "",
                        q["section"], q["qno"], q["uid"] or f"Q{q['id']}", question_as_text(q), q["marks"], scheme, given or "(not answered)", q["got"], q["feedback"] or "", q["model_answer"] or "",
                        _g.format_deductions(deds.get(q["id"])), q["working"] or "", f"Yes: open {a['attempt_id']} in Student Desk to see it" if q["drew"] else "No",
                        _g.confidence_label(settings or {}, q["confidence"]) if q["confidence"] else "", "Yes" if q["flagged"] else ""])
             nq += 1
-        det.append([a["test_id"], a["attempt_id"], a["username"], a["subject"], f"{a['code']}: {a['title'] or ''}", a["kind"], _ids.type_code(a["kind"]), nq, a["max_score"] or "", a["submitted_at"] or ""])
+        put(det, [a["test_id"], a["attempt_id"], a["username"], a["subject"], f"{a['code']}: {a['title'] or ''}", a["kind"], _ids.type_code(a["kind"]), nq, a["max_score"] or "", a["submitted_at"] or ""])
         r_ = sm.max_row + 1
-        sm.append([a["test_id"], a["attempt_id"], f"{a['code']}: {a['title'] or ''}", a["max_score"] or "", f"=SUMIFS(Evaluation!P:P,Evaluation!B:B,B{r_})",
+        put(sm, [a["test_id"], a["attempt_id"], f"{a['code']}: {a['title'] or ''}", a["max_score"] or "", f"=SUMIFS(Evaluation!P:P,Evaluation!B:B,B{r_})",
                    a["strengths"] or "", a["improvements"] or "", a["overall"] or ""])
         formulas.add((sm.title, f"E{r_}"))
     _style_header(det, len(DCOLS), row=4); _body(det, 5, len(DCOLS), [20, 20, 14, 14, 30, 14, 10, 10, 10, 18])
@@ -617,7 +640,7 @@ def add_claude_sheet(con, xlsx_bytes, ids, scope):
     """Adds a 'For Claude' sheet in front of a question download: what exists already, the rules, and a prompt to paste,
     so Claude can write NEW questions for existing sections without duplicating or changing anything."""
     wb = load_workbook(io.BytesIO(xlsx_bytes)); ws = wb.create_sheet("For Claude", 0)
-    ws.append([f"Student Desk question bank: {scope}"]); ws.append([])
+    put(ws, [f"Student Desk question bank: {scope}"]); ws.append([])
     prompt = ("I'm attaching my child's question bank from Student Desk (sheet 'Questions'). Please write NEW questions for the sections I name, in exactly the same columns. "
               "Rules: (1) don't change or repeat any existing question; (2) leave 'Question UID' EMPTY for new questions; (3) use exactly the same Subject, Year, Topic and Section names; "
               "(4) put new questions under a NEW Assessment Code (for example the next Quiz or Homework number), never an existing code; (5) give every question Marks, and a mark scheme that "
@@ -632,7 +655,7 @@ def add_claude_sheet(con, xlsx_bytes, ids, scope):
     q = ("SELECT s.year, s.name AS subject, COALESCE(t.name, '') AS topic, COALESCE(q.section, '') AS section, COUNT(*) AS n, MIN(q.marks) AS lo, MAX(q.marks) AS hi, "
          "GROUP_CONCAT(DISTINCT x.code) AS codes FROM questions q JOIN assessments x ON x.id = q.assessment_id JOIN subjects s ON s.id = x.subject_id LEFT JOIN topics t ON t.id = x.topic_id "
          f"WHERE x.id IN ({','.join(str(int(i)) for i in ids) or '-1'}) GROUP BY s.year, s.name, t.name, q.section ORDER BY s.year, s.name, t.pos, q.section")
-    for r in con.execute(q): ws.append([r["year"], r["subject"], r["topic"], r["section"], r["n"], f"{r['lo']:g} to {r['hi']:g}", r["codes"]])
+    for r in con.execute(q): put(ws, [r["year"], r["subject"], r["topic"], r["section"], r["n"], f"{r['lo']:g} to {r['hi']:g}", r["codes"]])
     for c in ws[hdr]: c.font = Font(bold=True)
     ws["A1"].font = Font(bold=True, size=14); ws.column_dimensions["A"].width = 12
     for col, w in zip("BCDEFG", (20, 30, 30, 11, 22, 50)): ws.column_dimensions[col].width = w

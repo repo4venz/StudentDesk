@@ -75,7 +75,7 @@ def test_marks_written_as_a_number_are_read_exactly(marks):
     assert not r["errors"] and [q["marks"] for q in questions_of(r)] == [want]
 
 
-@pytest.mark.xfail(strict=True, reason="SD-029 (open for 38.0): Marks text that isn't a number is read as a different number without a word")
+# SD-029, fixed in 38.0 (V38-B23)
 @fuzz(100)
 @example("1,5")
 @example("-2")
@@ -111,7 +111,7 @@ def first_question(portal):
     return portal.one("SELECT q.id, q.assessment_id FROM questions q WHERE q.assessment_id = ? ORDER BY q.pos LIMIT 1", (portal.ids["assessment"],))
 
 
-@pytest.mark.xfail(strict=True, reason="SD-030 (open for 38.0): the question bank download doesn't turn formula-like text into plain text")
+# SD-030, fixed in 38.0 (V38-B24)
 @fuzz(60)
 @example(text="=HYPERLINK(\"http://example.com\",\"Click for the answer\")", answer="=1+1")
 @given(text=st.one_of(FORMULAS, SHEET_TEXT), answer=st.one_of(FORMULAS, SHEET_TEXT))
@@ -147,7 +147,7 @@ def test_evaluation_download_never_fails_and_has_only_its_own_formula(portal, an
     assert all(t == "Summary" and str(v).startswith("=SUMIFS(Evaluation!P:P") for t, v in formulas), formulas
 
 
-@pytest.mark.xfail(strict=True, reason="SD-031 (open for 38.0): a control character or U+FFFE in an answer breaks the evaluation workbook")
+# SD-031, fixed in 38.0 (V38-B25)
 @pytest.mark.parametrize("answer", ["line one\x0bline two", "bell\x07", "\x1b[31mred", "a\x00b", "noncharacter \ufffe"])
 def test_sd031_evaluation_download_works_whatever_the_answer(portal, answer):
     """Found by test_evaluation_download_never_fails_and_has_only_its_own_formula: openpyxl refuses control characters (the download is a
@@ -157,7 +157,7 @@ def test_sd031_evaluation_download_works_whatever_the_answer(portal, answer):
     load_workbook(io.BytesIO(excel_io.export_attempts(portal.con, [tid])))
 
 
-@pytest.mark.xfail(strict=True, reason="SD-031 (open for 38.0): with 'attach the Excel file' on, handing in such an answer shows the child an error")
+# SD-031, fixed in 38.0 (V38-B25)
 def test_sd031_hand_in_with_a_control_character_works(portal, clients):
     """Through the real pages: the child types (or pastes) an answer with a vertical tab, which pasted soft line breaks can carry, and hands in
     while Admin > Email has 'attach the Excel file' on. The work is handed in, but the child gets the error page, the parent no email, and
@@ -172,7 +172,9 @@ def test_sd031_hand_in_with_a_control_character_works(portal, clients):
     s = clients["student"]; s.get(f"/attempt/{tid}")
     r = s.post(f"/attempt/{tid}/save", {"csrf": csrf_of(s, f"/attempt/{tid}"), f"q{qid}": "line one\x0bline two", "action": "submit"})
     assert p.one("SELECT status FROM attempts WHERE id = ?", (tid,))[0] == "submitted"
-    assert r.status_code == 302, f"the hand-in answered {r.status_code}"
+    from tests.conftest import text
+    # the test client follows the redirect, so a working hand-in ends on the child's 'Handed in' page (status 200), not the error page
+    assert r.status_code == 200 and "Your answers have been sent for marking" in text(r), f"the hand-in answered {r.status_code}"
     assert clients["parent"].get(f"/parent/attempt/{tid}/download").status_code == 200
 
 

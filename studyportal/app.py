@@ -856,7 +856,7 @@ def create_app(db_path=None):
         if request.method == "POST":
             code = request.form.get("code", "").strip()
             ok = "app" in methods and security.totp_verify(user["totp_secret"], code, who=user["id"])
-            if not ok and "sms" in methods and pre.get("sms") is True and re.fullmatch(r"\d{6}", code):
+            if not ok and "sms" in methods and pre.get("sms") is True and re.fullmatch(r"[0-9]{6}", code):
                 ok = _ch.check(g.con, user["id"], "signin_code", code)[0]           # 5 minutes, 5 tries, used up at once (V38-B2)
                 if ok: audit_event("auth", "Signed in with a text-message code", "", user=user["username"])
             if not ok and len(code) > 6 and "app" in methods:
@@ -1146,7 +1146,12 @@ def create_app(db_path=None):
                       "Claude fills in the marks, feedback, a model answer and the reason for each mark lost (Mark deductions).",
                       "Then upload Claude's completed file in the portal: Evaluate > Upload evaluation. You can check or change everything afterwards on the work's review page."]
             if s.get("portal_url"): lines += ["", f"Open in the portal: {s['portal_url'].rstrip('/')}/parent/attempt/{a['id']}"]
-            att = [(f"{a['subject']}_{a['code']}_attempt{a['attempt_no']}.xlsx".replace(" ", "_"), excel_io.export_attempts(g.con, [a["id"]], g.settings))] if s.get("email_attach") == "1" else []
+            att = []
+            if s.get("email_attach") == "1":
+                try: att = [(f"{a['subject']}_{a['code']}_attempt{a['attempt_no']}.xlsx".replace(" ", "_"), excel_io.export_attempts(g.con, [a["id"]], g.settings))]
+                except Exception as e_:                      # V38-B25: the attachment never stops a hand-in; the email says where to get the file instead
+                    lines = [l.replace("The attached Excel file", "The Excel file (it couldn't be attached this time: download it from the portal, Evaluate > All results)", 1) for l in lines]
+                    problems.record(P["data"], "system", "The Excel file for an emailed hand-in couldn't be made", shown="(email sent without it)", user=g.user["username"], area="EXCEL", technical=repr(e_)[:300])
             dbp = app.config["DB_PATH"]
             def done(ok, info):
                 c = db.connect(dbp); db.log(c, None, "Email to parent", ("sent" if ok else info)); c.commit(); c.close()
@@ -3046,7 +3051,7 @@ def register_v12(app, h):
                 if not os.path.isabs(bd): raise ValueError()
                 os.makedirs(bd, exist_ok=True); open(os.path.join(bd, ".write-test"), "w").close(); os.remove(os.path.join(bd, ".write-test"))
             except Exception: flash("Nothing was saved: the backup folder must be a full Windows path the portal can write to, such as D:\\StudentDesk backups.", "error"); return redirect(url_for("admin_offsite") + "#plan")
-        if "offsite_at" in f and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", f.get("offsite_at", "") or ""):
+        if "offsite_at" in f and not re.fullmatch(r"([01][0-9]|2[0-3]):[0-5][0-9]", f.get("offsite_at", "") or ""):
             flash("Nothing was saved: give the time of day as hours and minutes, such as 02:00.", "error"); return redirect(url_for("admin_offsite") + "#plan")
         st = db.get_settings(g.con, DB_PATH_); _off.adopt_legacy(g.con, st, DB_PATH_); st = db.get_settings(g.con, DB_PATH_)
         problems_ = []; passes = {}

@@ -24,12 +24,12 @@ def _email_fp(addr):
 
 def phone_number(cc, number):
     """+<country code><number> without spaces, or '' when it doesn't look like a mobile number."""
-    n = re.sub(r"[^\d+]", "", number or "")
+    n = re.sub(r"[^0-9+]", "", number or "")
     if n.startswith("00"): n = "+" + n[2:]
     if not n.startswith("+"):
         cc = cc if any(cc == c for c, _ in C.COUNTRY_CODES) else "+44"
         n = cc + n.lstrip("0")
-    return n if re.fullmatch(r"\+\d{8,15}", n) else ""
+    return n if re.fullmatch(r"\+[0-9]{8,15}", n) else ""
 
 
 def register(app, h):

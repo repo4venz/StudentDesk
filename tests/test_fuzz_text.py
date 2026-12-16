@@ -169,7 +169,7 @@ def test_an_export_file_name_is_always_safe(test_id, attempt_id, subject, kind):
     assert re.fullmatch(r"[A-Z0-9-]+_[A-Z0-9-]+_[a-z0-9-]{1,30}_[A-Z]{3}\.xlsx", name, re.ASCII), name
 
 
-@pytest.mark.xfail(strict=True, reason="SD-028 (open for 38.0): ids.PATTERN's \\d also matches digits from other scripts")
+# SD-028, fixed in 38.0 (V38-B22): typed IDs take ASCII digits only
 @pytest.mark.parametrize("typed", ["TST-٢٠٢٦١٢١٦-ABCD", "att-2026121٦-abcd", "TST_0000000٠_0000", "TST-２０２６１２１６-ABCD"])
 def test_sd028_other_digits_are_not_an_id(typed):
     """Found by test_a_typed_id_is_either_refused_or_canonical: an ID typed with Arabic-Indic or full-width digits is taken as an ID (and then

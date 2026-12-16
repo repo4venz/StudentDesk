@@ -280,15 +280,15 @@ def migrate_legacy(con, path=None):
     for u in con.execute("SELECT * FROM users").fetchall():
         ch, tgt = u["otp_channel"], (u["otp_target"] or "")
         plain = tgt if tgt and not tgt.startswith("g1:") else ""
-        if ch == "telegram" and re.fullmatch(r"-?\d{5,15}", plain or ""):
+        if ch == "telegram" and re.fullmatch(r"-?[0-9]{5,15}", plain or ""):
             if not row(con, u["id"], "telegram") or not row(con, u["id"], "telegram")["dest"]: connect(con, u["id"], "telegram", plain, True); done["telegram"] += 1
-        elif ch == "textbelt" and re.fullmatch(r"\+\d{8,15}", plain or ""):
+        elif ch == "textbelt" and re.fullmatch(r"\+[0-9]{8,15}", plain or ""):
             if not row(con, u["id"], "sms_textbelt") or not row(con, u["id"], "sms_textbelt")["dest"]:
                 connect(con, u["id"], "sms_textbelt", plain, True); set_enabled(con, u["id"], "sms_textbelt", False); done["sms_textbelt"] += 1
         elif ch == "ntfy" and plain:
             done["ntfy_reset"] += 1
-        phone = re.sub(r"[^\d+]", "", u["phone"] or "")
-        if u["sms_enabled"] and re.fullmatch(r"\+\d{8,15}", phone) and not (row(con, u["id"], "sms_textbelt") and row(con, u["id"], "sms_textbelt")["dest"]):
+        phone = re.sub(r"[^0-9+]", "", u["phone"] or "")
+        if u["sms_enabled"] and re.fullmatch(r"\+[0-9]{8,15}", phone) and not (row(con, u["id"], "sms_textbelt") and row(con, u["id"], "sms_textbelt")["dest"]):
             connect(con, u["id"], "sms_textbelt", phone, True); set_enabled(con, u["id"], "sms_textbelt", False); done["sms_textbelt"] += 1
         if plain:
             con.execute("UPDATE users SET otp_target = ? WHERE id = ?", (seal(con, plain, aad(u["id"], "otp")), u["id"])); done["sealed"] += 1

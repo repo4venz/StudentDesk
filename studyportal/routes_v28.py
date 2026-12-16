@@ -47,11 +47,11 @@ def register(app, h):
                 return redirect(url_for("parent_assignments"))
             due = (f.get("due") or "").strip(); od = (f.get("open_date") or "").strip(); ot = (f.get("open_time") or "").strip() or "00:00"
             problems_ = []
-            if due and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", due): problems_.append("Choose the due date from the calendar.")
+            if due and not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", due): problems_.append("Choose the due date from the calendar.")
             elif due and due < timekeeper.today().isoformat(): problems_.append("The due date can't be in the past.")
             opens = ""
             if od:
-                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", od) or not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", ot): problems_.append("Give the opening date and time from the boxes.")
+                if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", od) or not re.fullmatch(r"([01][0-9]|2[0-3]):[0-5][0-9]", ot): problems_.append("Give the opening date and time from the boxes.")
                 else: opens = f"{od} {ot}:00"
             if opens and due and opens[:10] > due: problems_.append("It must open on or before its due date.")
             if problems_:

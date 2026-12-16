@@ -48,7 +48,7 @@ def verify_code(con, data_dir, row, code):
     st = V.token_state(row)
     if st != "ok": return False, st
     code = re.sub(r"\s", "", code or "")
-    if re.fullmatch(r"\d{4,8}", code) and hmac.compare_digest(V._hash(data_dir, row["purpose"], "code:" + code), row["code_hash"]): return True, "ok"
+    if re.fullmatch(r"[0-9]{4,8}", code) and hmac.compare_digest(V._hash(data_dir, row["purpose"], "code:" + code), row["code_hash"]): return True, "ok"
     tries = (row["attempts"] or 0) + 1
     if tries >= V.MAX_TRIES:
         con.execute("UPDATE one_time_tokens SET attempts = ?, consumed_at = ?, status = 'locked' WHERE id = ?", (tries, db.now(), row["id"])); return False, "locked"

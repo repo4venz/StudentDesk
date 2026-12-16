@@ -96,8 +96,8 @@ def register(app, h):
             opens = ""
             if f.get("open_date"):
                 opens = f"{f['open_date']} {f.get('open_time') or '00:00'}:00"
-                if not re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:00", opens): opens = ""
-            due = f.get("due") if re.fullmatch(r"\d{4}-\d{2}-\d{2}", f.get("due", "")) else None
+                if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:00", opens): opens = ""
+            due = f.get("due") if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", f.get("due", "")) else None
             note = f.get("note", "").strip()[:120]
             asg_id = g.con.execute("INSERT INTO assignments(mode, student_id, assessment_id, due_date, note, created_at, kind, created_by, available_from) VALUES (?, ?,?,?,?,?,?,?,?)",
                           ("exam" if request.form.get("mode") == "exam" else "practice", kid["id"], aid, due, note, db.now(), "test", g.user["id"], opens or None)).lastrowid

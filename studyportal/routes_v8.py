@@ -44,7 +44,7 @@ def register(app, h):
     def when_for(student):
         """Now, in the child's own time zone (or the portal's); ?at=YYYY-MM-DDTHH:MM shows another moment."""
         at = request.args.get("at", "")
-        if re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}", at): return datetime.datetime.fromisoformat(at), True
+        if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}", at): return datetime.datetime.fromisoformat(at), True
         now = timekeeper.now()
         if student["tz"]: now = timekeeper.convert(now, timekeeper.STATE.get("tz") or "", student["tz"])
         return now, False

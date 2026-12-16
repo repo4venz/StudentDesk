@@ -15,7 +15,7 @@ def status(pct):
 
 
 def analytics(con, sid, subject=None, topic=None, d1="", d2=""):
-    d1 = d1 if re.fullmatch(r"\d{4}-\d{2}-\d{2}", d1 or "") else ""; d2 = d2 if re.fullmatch(r"\d{4}-\d{2}-\d{2}", d2 or "") else ""
+    d1 = d1 if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", d1 or "") else ""; d2 = d2 if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", d2 or "") else ""
     tnames = {r["id"]: (r["name"], r["subject_id"]) for r in con.execute("SELECT id, name, subject_id FROM topics")}
     tby = {}
     for i, (n, s_) in tnames.items(): tby.setdefault(s_, {})[re.sub(r"^\d+\.\s*", "", n).strip().lower()] = i

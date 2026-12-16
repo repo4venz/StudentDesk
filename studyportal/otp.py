@@ -22,9 +22,9 @@ def enabled(s):
 def valid_target(channel, target):
     t = (target or "").strip()
     if channel == "email": return bool(re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", t))
-    if channel == "telegram": return bool(re.fullmatch(r"-?\d{5,15}", t))
+    if channel == "telegram": return bool(re.fullmatch(r"-?[0-9]{5,15}", t))
     if channel == "ntfy": return bool(re.fullmatch(r"[A-Za-z0-9_-]{16,64}", t))
-    return bool(re.fullmatch(r"\+\d{8,15}", t))
+    return bool(re.fullmatch(r"\+[0-9]{8,15}", t))
 
 def new_topic(): return "studentdesk-" + secrets.token_urlsafe(15).replace("_", "x").replace("-", "y")
 

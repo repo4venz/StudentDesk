@@ -172,11 +172,12 @@ def from_excel(data):
 def to_excel(name, blocks):
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill, Alignment
+    from .excel_io import put
     wb = Workbook(); ws = wb.active; ws.title = "Timetable"
     ws.append(["Day", "From", "To", "Activity", "Type"]); 
     for c in ws[1]: c.font = Font(bold=True, color="FFFFFF"); c.fill = PatternFill("solid", fgColor="14306F")
     for b in sorted(blocks, key=lambda b: (b["day"], minutes(b["start"]))):
-        ws.append([DAYS[b["day"]], fmt(b["start"]) if b["end"] else "", fmt(b["end"]) if b["end"] != "24:00" else "midnight", b["activity"], CATEGORIES[b["category"]][0]])
+        put(ws, [DAYS[b["day"]], fmt(b["start"]) if b["end"] else "", fmt(b["end"]) if b["end"] != "24:00" else "midnight", b["activity"], CATEGORIES[b["category"]][0]])
     for col, w in zip("ABCDE", (12, 11, 11, 26, 18)): ws.column_dimensions[col].width = w
     h = wb.create_sheet("How to use")
     for line in (name, "", "One row per block. Day can be Monday, Mon-Fri, Weekend, Every day, or a list such as Mon, Wed, Fri.",
@@ -184,7 +185,7 @@ def to_excel(name, blocks):
                  "Type is one of: " + ", ".join(lab for lab, _ in CATEGORIES.values()) + " (or leave it empty and the portal will guess).",
                  "Blocks on the same day must not overlap: the portal checks for clashes when you upload.",
                  "You can also upload a grid laid out like the printed timetable: columns From, To, Monday ... Sunday, one row per time slot."):
-        h.append([line])
+        put(h, [line])
     h.column_dimensions["A"].width = 110; h["A1"].font = Font(bold=True, size=14)
     from .excel_io import defuse
     defuse(wb); bio = io.BytesIO(); wb.save(bio); return bio.getvalue()
@@ -223,7 +224,8 @@ def to_excel_grid(name, blocks):
     from openpyxl.utils import get_column_letter
     wb = Workbook(); ws = wb.active; ws.title = "Timetable"
     thin = Side(style="thin", color="2B2B2B"); box = Border(left=thin, right=thin, top=thin, bottom=thin)
-    ws["A1"] = name; ws["A1"].font = Font(bold=True, size=16); ws.row_dimensions[1].height = 26
+    from .excel_io import put, cell_text
+    ws["A1"] = cell_text(name); ws["A1"].font = Font(bold=True, size=16); ws.row_dimensions[1].height = 26
     row = 3
     for days, label in (([0, 1, 2, 3, 4], "Monday to Friday"), ([5, 6], "Saturday and Sunday")):
         rows = grid(blocks, days)
@@ -236,7 +238,7 @@ def to_excel_grid(name, blocks):
             for c, v in enumerate([fmt(r["start"]), fmt(r["end"])], 1):
                 cell = ws.cell(row, c, v); cell.alignment = Alignment(horizontal="center"); cell.border = box
             for c, b in enumerate(r["cells"], 3):
-                cell = ws.cell(row, c, b["activity"] if b else ""); cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True); cell.border = box
+                cell = ws.cell(row, c, cell_text(b["activity"]) if b else ""); cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True); cell.border = box
                 if b: cell.fill = PatternFill("solid", fgColor=CATEGORIES[b["category"]][1].lstrip("#")); cell.font = Font(bold=b["category"] in ("study", "activity"))
             ws.row_dimensions[row].height = 20; row += 1
         row += 1
@@ -246,11 +248,11 @@ def to_excel_grid(name, blocks):
     lst = wb.create_sheet("Blocks"); lst.append(["Day", "From", "To", "Activity", "Type"])
     for c in lst[1]: c.font = Font(bold=True, color="FFFFFF"); c.fill = PatternFill("solid", fgColor="14306F")
     for b in sorted(blocks, key=lambda b: (b["day"], minutes(b["start"]))):
-        lst.append([DAYS[b["day"]], fmt(b["start"]), fmt(b["end"]) if b["end"] != "24:00" else "midnight", b["activity"], CATEGORIES[b["category"]][0]])
+        put(lst, [DAYS[b["day"]], fmt(b["start"]), fmt(b["end"]) if b["end"] != "24:00" else "midnight", b["activity"], CATEGORIES[b["category"]][0]])
         lst.cell(lst.max_row, 4).fill = PatternFill("solid", fgColor=CATEGORIES[b["category"]][1].lstrip("#"))
     for col, w in zip("ABCDE", (12, 11, 11, 26, 18)): lst.column_dimensions[col].width = w
     h = wb.create_sheet("How to use")
-    for line in (name, "", "The 'Timetable' sheet is for printing. To change the timetable, edit the 'Blocks' sheet (one row per block) and upload this file on Timetables."): h.append([line])
+    for line in (name, "", "The 'Timetable' sheet is for printing. To change the timetable, edit the 'Blocks' sheet (one row per block) and upload this file on Timetables."): put(h, [line])
     h.column_dimensions["A"].width = 110
     from .excel_io import defuse
     defuse(wb); bio = io.BytesIO(); wb.save(bio); return bio.getvalue()

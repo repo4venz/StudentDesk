@@ -158,3 +158,70 @@ def test_b27_the_audit_page_and_audit_zip_report_removed_lines(portal):
     assert "PROBLEM: the newest line was removed" in z.read("INTEGRITY.txt").decode()
     page = text(c.get("/parent/audit?verify=1"))                                         # every page view writes a new line, and the check still finds the gap
     assert "lines were removed" in page or "line was removed" in page or "is missing" in page, page[page.find("Checked"):][:300]
+
+
+# ------------------------------------------------------------------------------------------------ B22 (SD-028): digits from other scripts in typed values
+ARABIC = "٢٠٢٦-١٢-٢٠"          # 2026-12-20 in Arabic-Indic digits
+WIDE = "１２:３０"               # 12:30 in full-width digits
+
+
+def test_b22_set_a_test_ignores_a_due_date_or_opening_time_in_other_digits(portal):
+    p = portal; c = p.client("parent"); sid = p.ids["student"]
+    tid = p.one("SELECT tp.id FROM topics tp JOIN subjects s ON s.id = tp.subject_id WHERE s.name = 'Biology' AND tp.name LIKE '1.%'")[0]
+    c.post("/parent/set-test", {"csrf": c.csrf("/parent/set-test"), "student": sid, "what": f"t:{tid}", "kind": "quiz", "due": ARABIC, "open_date": ARABIC, "open_time": WIDE})
+    a = p.one("SELECT due_date, available_from FROM assignments WHERE student_id = ? ORDER BY id DESC LIMIT 1", (sid,))
+    assert a["due_date"] is None and a["available_from"] is None          # never stored as text that isn't a date
+
+
+def test_b22_ids_ports_and_targets_take_ascii_digits_only():
+    from studyportal import ids, otp
+    assert ids.PATTERN.match("TST-20261216-ABCD") and not ids.PATTERN.match("TST-٢٠٢٦١٢١٦-ABCD")
+    for ch, good, bad in (("telegram", "123456789", "١٢٣٤٥٦٧٨٩"), ("sms", "+447700900123", "+٤٤٧٧٠٠٩٠٠١٢٣")):
+        assert otp.valid_target(ch, good) and not otp.valid_target(ch, bad)
+
+
+def test_b22_progress_date_filter_ignores_other_digits(portal):
+    from studyportal import progress_view
+    p = portal
+    plain = progress_view.analytics(p.con, p.ids["student"], None, None, "", "")
+    assert progress_view.analytics(p.con, p.ids["student"], None, None, ARABIC, ARABIC) == plain     # the filter is ignored, as for any text that isn't a date
+
+
+# ------------------------------------------------------------------------------------------------ B25 (SD-031): control characters in timetable downloads
+def test_b25_timetable_downloads_survive_control_characters():
+    import io
+    from openpyxl import load_workbook
+    from studyportal import timetable as T
+    blocks = [{"day": 0, "start": "16:30", "end": "17:30", "activity": "Maths\x07 revision\x0bpart two", "category": "study"},
+              {"day": 5, "start": "10:00", "end": "11:00", "activity": "Swim\x00ming ￾", "category": "activity"}]
+    for make in (T.to_excel, T.to_excel_grid):
+        wb = load_workbook(io.BytesIO(make("Week\x1b plan", blocks)))
+        cells = [str(c.value) for ws in wb for row in ws.iter_rows() for c in row if c.value is not None]
+        assert any("Maths revision\npart two" in v for v in cells), make.__name__
+        assert any("Swimming " in v for v in cells), make.__name__
+        assert not any(ch in v for v in cells for ch in "\x07\x00\x1b￾"), make.__name__
+
+
+def test_b25_an_excel_file_that_cant_be_made_never_stops_a_hand_in(portal, clients, monkeypatch):
+    """If the attachment can't be built for any reason, the work is still handed in, the parent still gets the email (saying where to
+    download the file instead) and Admin > Problems records why."""
+    from studyportal import excel_io, mailer, problems
+    from tests.conftest import csrf_of
+    p, tid = portal, portal.ids["in_progress"]
+    for k, v in {"email_attach": "1", "parent_email": "dad@example.com", "smtp_host": "smtp.example.com", "smtp_user": "u", "smtp_password": "p",
+                 "smtp_from": "portal@example.com"}.items():
+        p.con.execute("INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (k, v))
+    p.con.commit()
+    def boom(*a, **k): raise ValueError("cannot build the workbook")
+    sent = []
+    monkeypatch.setattr(excel_io, "export_attempts", boom)
+    monkeypatch.setattr(mailer, "send_in_background", lambda s, to, subject, body, att=(), done=None: sent.append((to, body, list(att))))
+    s = clients["student"]; s.get(f"/attempt/{tid}")
+    r = s.post(f"/attempt/{tid}/save", {"csrf": csrf_of(s, f"/attempt/{tid}"), "action": "submit"})
+    assert r.status_code == 200 and "Your answers have been sent for marking" in text(r)
+    assert p.one("SELECT status FROM attempts WHERE id = ?", (tid,))[0] == "submitted"
+    assert len(sent) == 1 and sent[0][2] == []
+    assert "couldn't be attached this time: download it from the portal" in sent[0][1] and "The attached Excel file" not in sent[0][1]
+    from studyportal import config
+    logged = [e for e in problems.entries(config.paths(p.dir)["data"]) if e.get("title") == "The Excel file for an emailed hand-in couldn't be made"]
+    assert logged and "cannot build the workbook" in logged[0].get("technical", "") and logged[0].get("area") == "EXCEL"

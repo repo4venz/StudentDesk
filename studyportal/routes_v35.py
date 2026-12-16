@@ -15,7 +15,7 @@ def register(app, h):
     @login_required("content")
     def question_search():
         f = request.args
-        num = lambda k: (float(f.get(k)) if re.fullmatch(r"\d{1,3}(\.\d)?", f.get(k, "") or "") else None)
+        num = lambda k: (float(f.get(k)) if re.fullmatch(r"[0-9]{1,3}(\.[0-9])?", f.get(k, "") or "") else None)
         where, args = ["x.generated = 0", "x.active = 1"], []
         if f.get("year"): where.append("s.year = ?"); args.append(f["year"][:20])
         if whole_number(f.get("subject", "")): where.append("s.id = ?"); args.append(int(f["subject"]))

@@ -42,7 +42,7 @@ def test_a_port_is_a_number_from_1_to_65535(name, value):
     assert ok == (len(value) <= 5 and (not v or (fieldrules.whole_number(v) and 1 <= int(v) <= 65535))), (value, ok)
 
 
-@pytest.mark.xfail(strict=True, reason="SD-028 (open for 38.0): the port rule's \\d also matches digits from other scripts")
+# SD-028, fixed in 38.0 (V38-B22): the port rule takes ASCII digits only
 @pytest.mark.parametrize("value", ["٥٨٧", "４４３", "8٠80"])
 def test_sd028_other_digits_are_not_a_port(value):
     """Found by test_a_port_is_a_number_from_1_to_65535: '٥٨٧' (587 in Arabic-Indic digits) is accepted as a port and saved as typed, so
@@ -125,7 +125,7 @@ def test_only_home_network_addresses_count_as_private(a):
         assert base.is_private or base.is_loopback or base.is_link_local, a
 
 
-@pytest.mark.xfail(strict=True, reason="SD-028 (open for 38.0): the code-target rules' \\d also match digits from other scripts")
+# SD-028, fixed in 38.0 (V38-B22): code targets take ASCII digits only
 @pytest.mark.parametrize("channel, target", [("sms", "+٤٤٧٧٠٠٩٠٠١٢٣"), ("telegram", "١٢٣٤٥٦٧٨")])
 def test_sd028_other_digits_are_not_a_phone_number_or_chat(channel, target):
     """A phone number or Telegram chat typed in Arabic-Indic digits is accepted and saved, and then no code can reach it."""

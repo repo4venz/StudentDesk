@@ -27,9 +27,9 @@ FORMATS = {
     "email": (EMAIL, "Enter an email address, like name@example.com."),
     "smtp_from": (EMAIL, "Enter the sending email address, like portal@example.com."),
     "parent_email": (re.compile(r"\s*[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+(\s*[,;]\s*[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+)*\s*"), "Enter email addresses separated by commas, like a@example.com, b@example.com."),
-    "port": (re.compile(r"\d{1,5}"), "The port is a number from 1 to 65535, for example 587."),
-    "smtp_port": (re.compile(r"\d{1,5}"), "The port is a number from 1 to 65535, for example 587."),
-    "public_port": (re.compile(r"\d{1,5}"), "The port is a number from 1 to 65535, for example 443."),
+    "port": (re.compile(r"[0-9]{1,5}"), "The port is a number from 1 to 65535, for example 587."),
+    "smtp_port": (re.compile(r"[0-9]{1,5}"), "The port is a number from 1 to 65535, for example 587."),
+    "public_port": (re.compile(r"[0-9]{1,5}"), "The port is a number from 1 to 65535, for example 443."),
 }
 TICK_NAMES = {"email"}          # fields that are also tick boxes on some forms ("email the child about this test")
 SKIP_ENDPOINTS = {"login", "login_code", "login_2fa", "setup", "help_ask", "save_answers", "autosave"}
