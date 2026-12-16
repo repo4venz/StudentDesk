@@ -634,3 +634,21 @@
   }
   document.querySelectorAll("form[data-partial]").forEach(bind);
 })();
+
+// SD-011: on Admin > Users > Add an account, the User type list offers only the types that fit the chosen role
+(function () {
+  document.querySelectorAll("select[data-role-select]").forEach(function (roleSel) {
+    var form = roleSel.form, typeSel = form && form.querySelector("select[data-type-select]");
+    if (!typeSel) return;
+    function sync() {
+      var role = roleSel.value, keep = typeSel.selectedOptions[0], first = null;
+      typeSel.querySelectorAll("optgroup[data-role]").forEach(function (og) {
+        var on = og.getAttribute("data-role") === role;
+        og.disabled = !on; og.hidden = !on;
+        if (on && !first) first = og.querySelector("option");
+      });
+      if (!keep || keep.parentNode.disabled) { if (first) typeSel.value = first.value; }
+    }
+    roleSel.addEventListener("change", sync); sync();
+  });
+})();

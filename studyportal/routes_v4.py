@@ -133,15 +133,20 @@ def register(app, h):
             if act == "create":
                 role = f.get("role"); name = f.get("name", "").strip(); un = f.get("username", "").strip().lower(); pw = f.get("password", "")
                 utype = f.get("user_type") or {"admin": "admin", "parent": "guardian", "student": "student"}.get(role)
-                if utype not in [t for t, _ in USER_TYPES.get(role, [])]: flash("Choose a user type that fits the role.", "error"); return redirect(url_for("admin_users"))
+                fits = [t for t, _ in USER_TYPES.get(role, [])]
+                if utype not in fits and len(fits) == 1: utype = fits[0]           # SD-011: a role with one fitting type (student) just uses it
+                draft = {k: f.get(k, "").strip()[:120] for k in ("role", "user_type", "name", "username", "email", "description", "phone")}
+                draft.update(link_parent=f.getlist("link_parent"), must_change=bool(f.get("must_change")))   # SD-011: a refused form keeps what was typed (never the password)
+                if utype not in fits: flash("Choose a user type that fits the role.", "error"); session["create_draft"] = draft; return redirect(url_for("admin_users") + "#add")
                 probs = security.password_problems(pw, un, 8 if role == "student" else 10)
-                if role == "admin" and not god: flash("Only the super admin (god mode) can create admin accounts.", "error")
-                elif role not in ("admin", "parent", "student"): flash("Choose admin, parent or student.", "error")
-                elif not re.fullmatch(EMAIL_RE, f.get("email", "").strip()): flash("Every account needs an email address (for notifications and sign-in codes).", "error")
-                elif not f.get("description", "").strip(): flash("Give a short description, e.g. 'Mother' or 'Year 8 student'.", "error")
-                elif not re.fullmatch(r"[a-z0-9._-]{3,30}", un): flash("Usernames use 3 to 30 letters, numbers, dots, dashes or underscores.", "error")
-                elif g.con.execute("SELECT 1 FROM users WHERE username = ?", (un,)).fetchone(): flash("That username is already taken.", "error")
-                elif probs: flash("For the password, please " + "; ".join(probs) + ".", "error")
+                err = None
+                if role == "admin" and not god: err = "Only the super admin (god mode) can create admin accounts."
+                elif role not in ("admin", "parent", "student"): err = "Choose admin, parent or student."
+                elif not re.fullmatch(EMAIL_RE, f.get("email", "").strip()): err = "Every account needs an email address (for notifications and sign-in codes)."
+                elif not f.get("description", "").strip(): err = "Give a short description, e.g. 'Mother' or 'Year 8 student'."
+                elif not re.fullmatch(r"[a-z0-9._-]{3,30}", un): err = "Usernames use 3 to 30 letters, numbers, dots, dashes or underscores."
+                elif g.con.execute("SELECT 1 FROM users WHERE username = ?", (un,)).fetchone(): err = "That username is already taken."
+                elif probs: err = "For the password, please " + "; ".join(probs) + "."
                 else:
                     new = g.con.execute("INSERT INTO users(username, name, role, pw_hash, created_at, pw_changed_at, must_change_pw, email, phone, description, user_type) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                                         (un, name or un, role, generate_password_hash(pw), db.now(), db.now(), 1 if f.get("must_change") else 0, f.get("email", "").strip(), f.get("phone", "").strip(),
@@ -158,6 +163,7 @@ def register(app, h):
                         flash(f"Created the {role} account '{un}'. The portal's email isn't set up, so give them the username and password yourself through a safe channel "
                               "(in person or by phone)." + (" At the first sign-in they'll be asked to choose their own." if f.get("must_change") else
                                                             " They can keep using it: you didn't ask them to choose their own."), "ok")
+                if err: flash(err, "error"); session["create_draft"] = draft; return redirect(url_for("admin_users") + "#add")
             elif u is None: abort(404)
             elif act == "details":
                 if not re.fullmatch(EMAIL_RE, f.get("email", "").strip()) or not f.get("description", "").strip():
@@ -227,7 +233,7 @@ def register(app, h):
         names = {u["id"]: u["name"] for u in users}
         link_txt = {p: ", ".join(sorted(names[k] for k in kids if k in names)) for p, kids in links.items()}
         parent_txt = {k: ", ".join(sorted(names[p] for p in ps if p in names)) for k, ps in parents_of.items()}
-        return render_template("admin_users.html", user_types=USER_TYPES, read_only="admin" not in caps(g.user), users=users, links=links, parents_of=parents_of, names=names, link_txt=link_txt, parent_txt=parent_txt, students=[u for u in users if u["role"] == "student"],
+        return render_template("admin_users.html", draft=session.pop("create_draft", None) or {}, user_types=USER_TYPES, read_only="admin" not in caps(g.user), users=users, links=links, parents_of=parents_of, names=names, link_txt=link_txt, parent_txt=parent_txt, students=[u for u in users if u["role"] == "student"],
                                parents=[u for u in users if u["role"] == "parent"], now=db.now(), home_choices=__import__("studyportal.v36", fromlist=["HOME_CHOICES"]).HOME_CHOICES,
                                home_default=__import__("studyportal.v36", fromlist=["portal_home_policy"]).portal_home_policy(g.settings), mail_ok=mailer_configured(g.settings))
 

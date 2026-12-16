@@ -47,6 +47,35 @@ def test_random_password_is_never_shown_and_needs_the_portals_email(site, page):
     assert site.one("SELECT pw_hash FROM users WHERE id = ?", (sid,)) == before
 
 
+def test_add_an_account_the_type_follows_the_role_and_a_refusal_keeps_what_was_typed(site, page):
+    sign_in(page, site, "admin", land="/admin")
+    page.goto(site.url("/admin/users"))
+    f = page.locator("form:has(input[name=act][value=create])")
+    kind = f.locator("select[name=user_type]")
+    expect(kind).to_have_value("guardian")
+    f.locator("select[name=role]").select_option("student")
+    expect(kind).to_have_value("student")                                      # SD-011: the type follows the role
+    expect(f.locator("optgroup[data-role=parent]")).to_be_disabled()
+    f.locator("select[name=role]").select_option("parent")
+    expect(kind).to_have_value("guardian")
+    kind.select_option("viewer"); f.locator("select[name=role]").select_option("parent")
+    expect(kind).to_have_value("viewer")                                       # a fitting choice is kept
+    f.locator("select[name=role]").select_option("student")
+    f.locator("input[name=name]").fill("Young Cousin"); f.locator("input[name=username]").fill("student")   # taken
+    f.locator("input[name=password]").fill("Bright-Star-2026"); f.locator("input[name=email]").fill("cousin@example.com")
+    f.locator("input[name=description]").fill("Year 5 student")
+    nav(page, f.get_by_role("button", name="Create account"))
+    expect(page.get_by_text("That username is already taken.")).to_be_visible()
+    f = page.locator("form:has(input[name=act][value=create])")
+    expect(f.locator("input[name=name]")).to_have_value("Young Cousin")       # what was typed is kept
+    expect(f.locator("input[name=email]")).to_have_value("cousin@example.com")
+    expect(f.locator("select[name=role]")).to_have_value("student"); expect(f.locator("select[name=user_type]")).to_have_value("student")
+    expect(f.locator("input[name=password]")).to_have_value("")                # never the password
+    f.locator("input[name=username]").fill("cousin"); f.locator("input[name=password]").fill("Bright-Star-2026")
+    nav(page, f.get_by_role("button", name="Create account"))
+    assert site.one("SELECT user_type FROM users WHERE username = 'cousin'") == "student"
+
+
 def test_two_step_at_home_for_one_person_and_for_everyone(site, page):
     sign_in(page, site, "admin", land="/admin")
     page.goto(site.url("/admin/users"))
