@@ -30,7 +30,7 @@ def as_(persona, site, new_context, viewport):
 
 
 def ids(site):
-    s = samples(site)
+    s = samples(site.portal)
     return {"ev": site.ids["evaluated"], "sid": s["sid"], "tt": s["tid"]["parent_timetable_edit"]}
 
 
@@ -51,6 +51,22 @@ def test_sd014_the_account_type_in_the_header_is_readable_in_every_scheme(site, 
             assert page.locator("header .whoami .role").is_visible()
             v = axe(page, ["color-contrast"], "header")
             if v: bad[f"{scheme} {mode}"] = v
+    assert not bad, bad
+
+
+# ------------------------------------------------------------------ SD-016
+LINK_PAGES = {"admin": ["/password", "/admin/errors", "/parent/network", "/parent/settings", "/admin/users"],
+              "parent": ["/parent/assignments", "/parent/students", "/timetable", "/parent/set-test", "/parent/timetables/{tt}"],
+              "padmin": ["/parent/timers"], "student": ["/student", "/student/subject/{sid}", "/attempt/{ev}/summary"], "viewer": ["/parent/attempt/{ev}"]}
+
+
+@pytest.mark.parametrize("persona", list(LINK_PAGES))
+def test_sd016_links_in_sentences_are_not_told_apart_by_colour_only(site, new_context, persona):
+    page = as_(persona, site, new_context, LAPTOP); n = ids(site); bad = {}
+    for u in LINK_PAGES[persona]:
+        visit(page, site, u.format(**n))
+        v = axe(page, ["link-in-text-block"])
+        if v: bad[u] = v
     assert not bad, bad
 
 
