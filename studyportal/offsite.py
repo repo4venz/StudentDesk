@@ -16,6 +16,18 @@ DRIVE = "https://www.googleapis.com"
 SCOPE = "https://www.googleapis.com/auth/drive.file"
 MAGIC = b"SDBK1"
 
+# 38.0 R6 (D38-57): copies are named StudentDesk-offsite-<stamp>; copies made before 38.0 (StudyDesk-offsite-...) are still listed, deleted
+# and pruned, in order of the date stamp in the name. A destination saved without a folder keeps the folder it has always used.
+COPY_PREFIX = "StudentDesk-offsite-"
+OLD_FOLDER, OLD_DIR = "StudyDesk backups", "/StudyDesk"
+DRIVE_NAMES = "(name contains 'StudentDesk-offsite-' or name contains 'StudyDesk-offsite-')"
+def is_copy_name(n):
+    import re as _re
+    return bool(_re.fullmatch(COPY_NAME, n or ""))
+def _order(n):
+    import re as _re
+    m = _re.search(r"-offsite-(\d{8}-\d{6})", n or ""); return (m.group(1) if m else "", n or "")
+
 # ---------------------------------------------------------------- encryption
 def _key(passphrase, salt):
     from cryptography.hazmat.primitives import hashes
@@ -38,7 +50,7 @@ def to_folder(src_path, folder, keep, name):
     if not os.path.isdir(folder): raise Problem("The folder can't be reached. Check the NAS is switched on and the folder address is right.", f"Folder not found: {folder}")
     dst = os.path.join(folder, name); tmp = dst + ".part"
     shutil.copyfile(src_path, tmp); os.replace(tmp, dst)             # never leaves half a file behind
-    old = sorted(glob.glob(os.path.join(folder, "StudyDesk-offsite-*")), reverse=True)
+    old = sorted((f for f in glob.glob(os.path.join(folder, "*-offsite-*")) if is_copy_name(os.path.basename(f))), key=lambda f: _order(os.path.basename(f)), reverse=True)
     for f in old[int(keep):]:
         try: os.remove(f)
         except OSError: pass
@@ -89,14 +101,15 @@ def drive_folder(token, name, known_id=""):
     return _call("POST", f"{DRIVE}/drive/v3/files?fields=id", token, meta, {"Content-Type": "application/json"})["id"]
 
 def to_drive(s, src_path, keep, name):
-    token = access_token(s); folder = drive_folder(token, s.get("gdrive_folder") or "StudyDesk backups", s.get("gdrive_folder_id", ""))
+    token = access_token(s); folder = drive_folder(token, s.get("gdrive_folder") or OLD_FOLDER, s.get("gdrive_folder_id", ""))
     boundary = uuid.uuid4().hex
     meta = json.dumps({"name": name, "parents": [folder]}).encode()
     body = (f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n".encode() + meta +
             f"\r\n--{boundary}\r\nContent-Type: application/octet-stream\r\n\r\n".encode() + open(src_path, "rb").read() + f"\r\n--{boundary}--\r\n".encode())
     up = _call("POST", f"{DRIVE}/upload/drive/v3/files?uploadType=multipart&fields=id,name,size", token, body, {"Content-Type": f"multipart/related; boundary={boundary}"})
-    q = urllib.parse.quote(f"'{folder}' in parents and name contains 'StudyDesk-offsite-' and trashed = false")
-    files = sorted(_call("GET", f"{DRIVE}/drive/v3/files?q={q}&fields=files(id,name)&pageSize=200", token).get("files", []), key=lambda f: f["name"], reverse=True)
+    q = urllib.parse.quote(f"'{folder}' in parents and {DRIVE_NAMES} and trashed = false")
+    files = sorted((f for f in _call("GET", f"{DRIVE}/drive/v3/files?q={q}&fields=files(id,name)&pageSize=200", token).get("files", []) if is_copy_name(f.get("name"))),
+                   key=lambda f: _order(f["name"]), reverse=True)
     for f in files[int(keep):]:
         try: _call("DELETE", f"{DRIVE}/drive/v3/files/{f['id']}", token)
         except Exception: pass
@@ -140,7 +153,7 @@ def smb_disconnect(path):
     except Exception: pass
 
 def _prune(names, keep):
-    old = sorted(n for n in names if n.startswith("StudyDesk-offsite-"))
+    old = sorted((n for n in names if is_copy_name(n)), key=_order)
     return old[:-keep] if keep and len(old) > keep else []
 
 def to_ftp(src, s, keep, name):
@@ -150,7 +163,7 @@ def to_ftp(src, s, keep, name):
     ftp.connect(s.get("offsite_remote_host", ""), int(s.get("offsite_remote_port") or 21), timeout=60)
     ftp.login(s.get("offsite_remote_user", ""), s.get("offsite_remote_password", ""))
     if s.get("offsite_ftp_tls") == "1": ftp.prot_p()
-    folder = s.get("offsite_remote_dir") or "/StudyDesk"
+    folder = s.get("offsite_remote_dir") or OLD_DIR
     try: ftp.cwd(folder)
     except ftplib.error_perm: ftp.mkd(folder); ftp.cwd(folder)
     with open(src, "rb") as fh: ftp.storbinary(f"STOR {name}", fh)
@@ -184,14 +197,14 @@ def to_sftp(src, s, keep, name, pin=None):
     except ImportError: raise Problem("A part the portal needs for SFTP isn't installed on this laptop. Run upgrade_portal as administrator to add it, then try again.", "The Python package 'paramiko' is missing.")
     t = sftp_open(paramiko, s, pin)
     try:
-        sf = paramiko.SFTPClient.from_transport(t); folder = s.get("offsite_remote_dir") or "/StudyDesk"
+        sf = paramiko.SFTPClient.from_transport(t); folder = s.get("offsite_remote_dir") or OLD_DIR
         try: sf.stat(folder)
         except IOError: sf.mkdir(folder)
         sf.put(src, folder.rstrip("/") + "/" + name)
         for old in _prune(sf.listdir(folder), keep): sf.remove(folder.rstrip("/") + "/" + old)
         sf.close()
     finally: t.close()
-    return f"SFTP {s.get('offsite_remote_host')}:{s.get('offsite_remote_port')}{s.get('offsite_remote_dir') or '/StudyDesk'}"
+    return f"SFTP {s.get('offsite_remote_host')}:{s.get('offsite_remote_port')}{s.get('offsite_remote_dir') or OLD_DIR}"
 
 def box_client(s):
     """Box with Server-to-Server authentication (Client Credentials Grant), through the official box-sdk-gen SDK."""
@@ -250,7 +263,7 @@ def to_onedrive(src, s, keep, name, save=None):
     code, t = _http("POST", MS_LOGIN.format(tenant=tenant, what="token"), _p.urlencode({"grant_type": "refresh_token", "client_id": s.get("offsite_onedrive_client_id", ""), "refresh_token": s.get("offsite_onedrive_refresh", ""), "scope": MS_SCOPE}).encode(), {"Content-Type": "application/x-www-form-urlencoded"})
     if code != 200 or "access_token" not in t: raise Problem("The OneDrive sign-in has expired or was removed. Sign in to Microsoft again in the OneDrive section.", str(t.get("error_description") or t.get("error") or code)[:500])
     if t.get("refresh_token") and save: save(t["refresh_token"])                     # Microsoft gives a new one each time
-    auth = {"Authorization": "Bearer " + t["access_token"]}; folder = (s.get("offsite_onedrive_folder") or "StudyDesk backups").strip("/")
+    auth = {"Authorization": "Bearer " + t["access_token"]}; folder = (s.get("offsite_onedrive_folder") or OLD_FOLDER).strip("/")
     q = _p.quote(f"{folder}/{name}")
     code, up = _http("POST", f"{MS_GRAPH}/me/drive/root:/{q}:/createUploadSession", b'{"item": {"@microsoft.graph.conflictBehavior": "replace"}}', dict(auth, **{"Content-Type": "application/json"}))
     if code not in (200, 201) or "uploadUrl" not in up: raise Problem("OneDrive didn't accept the upload. Check there's free space in your OneDrive and the folder name is allowed.", f"createUploadSession answered {code}: {str(up)[:300]}")
@@ -467,8 +480,8 @@ def run_multi(con, s, d, db_path, reason):
         pw = s.get(f"offsite_pass_{x}") or ""; tmp = None
         try:
             if pw:
-                name = f"StudyDesk-offsite-{stamp}.sdbk"; tmp = os.path.join(d, "uploads", f"{x}-{name}"); open(tmp, "wb").write(encrypt(open(src, "rb").read(), pw)); up = tmp
-            else: name, up = f"StudyDesk-offsite-{stamp}.zip", src
+                name = f"{COPY_PREFIX}{stamp}.sdbk"; tmp = os.path.join(d, "uploads", f"{x}-{name}"); open(tmp, "wb").write(encrypt(open(src, "rb").read(), pw)); up = tmp
+            else: name, up = f"{COPY_PREFIX}{stamp}.zip", src
             if x == "box": to_box(up, s, keep, name)
             elif x == "remote":
                 if s.get("offsite_remote_kind") == "ftp": to_ftp(up, s, keep, name)
@@ -532,7 +545,7 @@ def start_schedule(db_path):
 
 
 # ---------------------------------------------------------------- copies already off-site: list them, and delete the ones the admin picks
-COPY_NAME = r"StudyDesk-offsite-\d{8}-\d{6}\.(zip|sdbk)"
+COPY_NAME = r"(?:StudentDesk|StudyDesk)-offsite-\d{8}-\d{6}\.(zip|sdbk)"
 LOCAL = lambda path: path            # the folder a NAS share is reached at (tests point this at a local folder)
 
 
@@ -545,11 +558,11 @@ def _when(name):
 def _copies(items):
     import re as _re
     out = [{"name": n, "id": i, "size": sz, "when": _when(n), "encrypted": n.endswith(".sdbk")} for n, i, sz in items if _re.fullmatch(COPY_NAME, n or "")]
-    return sorted(out, key=lambda c: c["name"], reverse=True)
+    return sorted(out, key=lambda c: _order(c["name"]), reverse=True)
 
 
 def _drive_folder_id(s, token):
-    q = urllib.parse.quote(f"name = '{(s.get('gdrive_folder') or 'StudyDesk backups').replace(chr(39), '')}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false")
+    q = urllib.parse.quote(f"name = '{(s.get('gdrive_folder') or OLD_FOLDER).replace(chr(39), '')}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false")
     found = _call("GET", f"{DRIVE}/drive/v3/files?q={q}&fields=files(id,name)", token).get("files", [])
     return s.get("gdrive_folder_id") or (found[0]["id"] if found else "")
 
@@ -591,7 +604,7 @@ def copies(s, x, action="list", names=(), save=None, pin=None):
         ftp.connect(s.get("offsite_remote_host", ""), int(s.get("offsite_remote_port") or 21), timeout=60); ftp.login(s.get("offsite_remote_user", ""), s.get("offsite_remote_password", ""))
         if s.get("offsite_ftp_tls") == "1": ftp.prot_p()
         try:
-            ftp.cwd(s.get("offsite_remote_dir") or "/StudyDesk"); have = _copies((n, n, 0) for n in ftp.nlst())
+            ftp.cwd(s.get("offsite_remote_dir") or OLD_DIR); have = _copies((n, n, 0) for n in ftp.nlst())
             if action == "list": return have
             for n in names:
                 if n not in {c["name"] for c in have}: bad.append(n); continue
@@ -603,7 +616,7 @@ def copies(s, x, action="list", names=(), save=None, pin=None):
         except ImportError: raise Problem("A part the portal needs for SFTP isn't installed on this laptop. Run upgrade_portal as administrator to add it, then try again.", "paramiko is missing")
         t = sftp_open(paramiko, s, pin)
         try:
-            sf = paramiko.SFTPClient.from_transport(t); folder = (s.get("offsite_remote_dir") or "/StudyDesk").rstrip("/")
+            sf = paramiko.SFTPClient.from_transport(t); folder = (s.get("offsite_remote_dir") or OLD_DIR).rstrip("/")
             have = _copies((n, n, 0) for n in sf.listdir(folder))
             if action == "list": sf.close(); return have
             for n in names:
@@ -625,7 +638,7 @@ def copies(s, x, action="list", names=(), save=None, pin=None):
     elif x == "gdrive":
         token = access_token(s); fid = _drive_folder_id(s, token)
         if not fid: return [] if action == "list" else ([], list(names))
-        q = urllib.parse.quote(f"'{fid}' in parents and name contains 'StudyDesk-offsite-' and trashed = false")
+        q = urllib.parse.quote(f"'{fid}' in parents and {DRIVE_NAMES} and trashed = false")
         have = _copies((f["name"], f["id"], int(f.get("size") or 0)) for f in _call("GET", f"{DRIVE}/drive/v3/files?q={q}&fields=files(id,name,size)&pageSize=1000", token).get("files", []))
         if action == "list": return have
         ids = {c["name"]: c["id"] for c in have}
@@ -634,7 +647,7 @@ def copies(s, x, action="list", names=(), save=None, pin=None):
             except Exception: bad.append(n)
     elif x == "onedrive":
         import urllib.parse as _p
-        auth = _onedrive_auth(s, save); folder = (s.get("offsite_onedrive_folder") or "StudyDesk backups").strip("/")
+        auth = _onedrive_auth(s, save); folder = (s.get("offsite_onedrive_folder") or OLD_FOLDER).strip("/")
         code, lst = _http("GET", f"{MS_GRAPH}/me/drive/root:/{_p.quote(folder)}:/children?$select=id,name,size&$top=999", None, auth)
         if code == 404: return [] if action == "list" else ([], list(names))
         if code != 200: raise Problem("OneDrive didn't list the folder. Try again later.", f"children answered {code}: {str(lst)[:300]}")

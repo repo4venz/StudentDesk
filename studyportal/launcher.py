@@ -48,7 +48,7 @@ def outdated_lines(v):
 
 def banner_lines(background=True):
     p, port, scheme, host = settings()
-    L = ["=" * 66, f" Study portal {config.VERSION} is running" + (" in the background." if background else ". Keep this window open."),
+    L = ["=" * 66, f" Student Desk {config.VERSION} is running" + (" in the background." if background else ". Keep this window open."),
          f" Data folder (kept safe between updates): {p['data']}", f" On this laptop:            {scheme}://localhost:{port}"]
     L += [f" On phones/tablets at home: {scheme}://{ip}:{port}" for ip in netsetup.local_ips() if host in ("0.0.0.0", ip)]
     L += ([" Closing this window does NOT stop the portal: it keeps running in the background.",
@@ -80,7 +80,7 @@ def background(run_supervisor):
     log.write(f"\n--- started in the background {datetime.datetime.now():%Y-%m-%d %H:%M:%S} ---\n")
     with open(pid_file(), "w") as f:       # the version lets start_portal and server-status spot an old program left running after an upgrade (SD-001)
         json.dump({"pid": os.getpid(), "port": port, "started": datetime.datetime.now().isoformat(timespec="seconds"), "version": config.VERSION}, f)
-    os.environ["STUDYDESK_BACKGROUND"] = "1"
+    os.environ["STUDENTDESK_BACKGROUND"] = "1"
     child = {}
     def stop(*_):
         if child.get("p") and child["p"].poll() is None: child["p"].terminate()
@@ -101,7 +101,8 @@ def stop_server(confirm=True):
     if not info or not alive(info.get("pid")):
         if answering(port, scheme):
             print("The portal is running, but not from start_portal.bat (it's probably the background task that starts it for every Windows user).\n"
-                  "To stop that, open PowerShell as administrator and run:  Stop-ScheduledTask -TaskName \"Study Desk portal\""); return 1
+                  "To stop that, open PowerShell as administrator and run:  Stop-ScheduledTask -TaskName \"Student Desk portal\"\n"
+                  "(if it was set up before version 38, the task is called \"Study Desk portal\")."); return 1
         try: os.remove(pid_file())
         except OSError: pass
         print("The portal isn't running."); return 0

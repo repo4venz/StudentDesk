@@ -1,6 +1,14 @@
 """Backups: automatic (daily, before updates, before deletions) and manual; restore is applied at the next start."""
-import os, io, json, sqlite3, zipfile, datetime, threading, time, shutil
+import os, io, re, json, sqlite3, zipfile, datetime, threading, time, shutil
 from . import config
+
+# 38.0 R6 (D38-57): backups are named StudentDesk-backup-<stamp>-<reason>.zip. Those made before 38.0 (StudyDesk-backup-...) are still
+# listed, restored and pruned, always in order of the date stamp in the name, so old and new names never shuffle which ones are kept.
+PREFIX, OLD_PREFIX = "StudentDesk-backup-", "StudyDesk-backup-"
+NAME = r"(?:StudentDesk|StudyDesk)-backup-[\w-]+\.zip"
+def is_backup_name(fn): return bool(re.fullmatch(NAME, fn or ""))
+def stamp_of(fn):
+    m = re.match(r"(?:StudentDesk|StudyDesk)-backup-(\d{8}-\d{6})", fn or ""); return m.group(1) if m else ""
 
 def _stamp(): return datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
 
@@ -16,7 +24,7 @@ def backups_dir(data_dir):
 def make_backup(data_dir, reason="manual", keep=1000):
     p = config.ensure_dirs(data_dir)
     if not os.path.exists(p["db"]): return None
-    name = f"StudyDesk-backup-{_stamp()}-{reason}.zip"; out = os.path.join(backups_dir(data_dir), name)
+    name = f"{PREFIX}{_stamp()}-{reason}.zip"; out = os.path.join(backups_dir(data_dir), name)
     tmp = os.path.join(p["uploads"], f"snapshot-{_stamp()}.db")
     src = sqlite3.connect(p["db"]); dst = sqlite3.connect(tmp)
     with dst: src.backup(dst)            # consistent copy even while the portal is running
@@ -41,7 +49,7 @@ def make_backup(data_dir, reason="manual", keep=1000):
 
 def prune(data_dir, keep=30):
     files = list_backups(data_dir)
-    autos = [f for f in files if not f["name"].endswith("-manual.zip")]
+    autos = [f for f in files if is_backup_name(f["name"]) and not f["name"].endswith("-manual.zip")]   # only the portal's own files
     for f in autos[keep:]:
         try: os.remove(f["path"])
         except OSError: pass
@@ -50,11 +58,12 @@ def list_backups(data_dir):
     d = backups_dir(data_dir)
     if not os.path.isdir(d): return []
     out = []
-    for fn in sorted(os.listdir(d), reverse=True):
+    for fn in sorted(os.listdir(d), key=lambda n: (stamp_of(n), n), reverse=True):
         if fn.endswith(".zip"):
             fp = os.path.join(d, fn); st = os.stat(fp)
+            pre = PREFIX if fn.startswith(PREFIX) else OLD_PREFIX
             out.append({"name": fn, "path": fp, "size": st.st_size, "when": datetime.datetime.fromtimestamp(st.st_mtime).strftime("%a %d %b %Y, %H:%M"),
-                        "reason": fn[len("StudyDesk-backup-") + 16:-4]})
+                        "reason": fn[len(pre) + 16:-4] if is_backup_name(fn) else ""})
     return out
 
 def check_backup_zip(data):

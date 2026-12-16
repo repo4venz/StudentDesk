@@ -25,7 +25,7 @@ def _unb64(s): return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
 
 def _sign(key, payload):
     k = key if isinstance(key, bytes) else str(key).encode()
-    return _b64(hmac.new(k, b"studydesk-pow|" + payload.encode(), hashlib.sha256).digest())
+    return _b64(hmac.new(k, b"studentdesk-pow|" + payload.encode(), hashlib.sha256).digest())
 
 
 def challenge(key, purpose, bits=DEFAULT_BITS, now=None):

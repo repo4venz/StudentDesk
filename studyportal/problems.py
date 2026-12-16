@@ -60,7 +60,7 @@ def record(data_dir, kind, title, shown="", technical="", code="", area="", user
             with open(fp, "a", encoding="utf-8") as f: f.write(line)
     except OSError as ex:                                          # never silent: the server log and the Error log page say why
         LAST_FAILURE.update(at=now.isoformat(sep=" ", timespec="seconds"), why=f"{type(ex).__name__}: {ex}"[:300], folder=d)
-        import logging; logging.getLogger("studydesk").error("Couldn't write the error log in %s: %s", d, ex)
+        import logging; logging.getLogger("studentdesk").error("Couldn't write the error log in %s: %s", d, ex)
         return ""
     return eid
 

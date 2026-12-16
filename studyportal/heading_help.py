@@ -85,7 +85,7 @@ H = {
     "Portal": "The portal's name, shown in the header, page titles and emails.",
     "Portal (admins)": "Settings that apply to the whole portal: only admins can change them.",
     "Portal firewall": "The portal's own protection: it blocks addresses that keep failing to sign in or probing for pages.",
-    "Portal name (FQDN)": "The full address people type to reach the portal, for example studydesk.example.com.",
+    "Portal name (FQDN)": "The full address people type to reach the portal, for example studentdesk.example.com.",
     "Practice tests": "Full tests across a subject, to practise for exams.",
     "Practise my mistakes": "A test made from every question you've lost marks on.",
     "Program versions": "Earlier versions of the program kept on this laptop. Roll back to one if an upgrade causes trouble.",

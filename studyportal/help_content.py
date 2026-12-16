@@ -143,7 +143,7 @@ art("admin-email-claude", "Shared email and Claude", "admin", "SMTP for notifica
     "Email: any SMTP server, SSL/TLS (465) or STARTTLS (587); Gmail and Outlook need an app password. Claude: keep the key in the ANTHROPIC_API_KEY environment variable "
     "(most secure) or saved encrypted; set a daily limit. 'Ask Claude for help' on the Help page uses the same key and its own daily limit.")
 art("admin-backups", "Backups, updates and tests", "admin", "Automatic backups; data kept separate from the program; run_tests.bat before updates.",
-    "Data lives in %LOCALAPPDATA%\\\\StudyDesk (or C:\\\\ProgramData\\\\StudyDesk once installed for all users) and is backed up daily, before updates and before deletions. "
+    "Data lives in %LOCALAPPDATA%\\StudentDesk (or C:\\ProgramData\\StudentDesk once installed for all users; see Where the data is kept) and is backed up daily, before updates and before deletions. "
     "Download backups to keep a copy elsewhere; restore from the Backups page. To update, use upgrade_portal as administrator (see Upgrading); run run_tests.bat first to dry-run every feature in temporary folders.")
 
 art("getting-started", "Getting started: what's where", "student", "A quick tour of your menus.",
@@ -445,9 +445,9 @@ art("timetable-parent", "Setting and changing timetables", "parent", "Make, copy
     "and can't overlap; if anything is wrong, nothing is saved and the problems are listed. A photo can be kept with the timetable; with a Claude API key the portal can also read the photo into blocks "
     "for you to check before using. Finally, choose the child and press Give this timetable. The built-in timetable from the photo can't be changed; copy it instead.")
 art("admin-autostart", "Starting at boot for every Windows user", "admin", "install_autostart.ps1 (as administrator) runs the portal as a background task at boot, with a locked-down shared data folder.",
-    "Run start_portal.bat once, close it, then run install_autostart.bat (right-click > Run as administrator). It copies the data to C:\\ProgramData\\StudyDesk, marks it as machine-wide, "
+    "Run start_portal.bat once, close it, then run install_autostart.bat (right-click > Run as administrator). It first moves a data folder from before version 38 (StudyDesk) into StudentDesk and checks it, copies the data to C:\\ProgramData\\StudentDesk, marks it as machine-wide, "
     "re-protects saved secrets with a key file (Windows' per-user protection can't be read by a background task), restricts the data folder to Administrators and SYSTEM, makes the program folder read-only "
-    "for ordinary users (so nobody can change code that runs with system rights), registers the task 'Study Desk portal' (the name it keeps from earlier versions, so upgrades find it) to start at boot and restart if it stops, and opens the firewall for the home network. "
+    "for ordinary users (so nobody can change code that runs with system rights), registers the task 'Student Desk portal' (replacing 'Study Desk portal' from earlier versions; upgrades find either name) to start at boot and restart if it stops, and opens the firewall for the home network. "
     "After that, don't use start_portal.bat. uninstall_autostart.ps1 removes the task and keeps the data.")
 
 art("admin-database", "Database check and permanent IDs", "admin", "Every subject, topic, test and question has a permanent ID, and the database checks every link.",
@@ -565,7 +565,7 @@ art("offsite-box", "Off-site backups to Box", "admin", "Backups can go to a Box 
     "Every destination keeps the backups made within your off-site retention period (182 days by default); older ones are removed automatically. Encrypted backups stay encrypted in Box.")
 
 art("backup-plan", "Backup destinations and schedule", "admin", "Backups stay on the laptop and can also go to several off-site places at once, each with its own passphrase.",
-    "Admin > Off-site backups > Destinations and schedule. Backups on this laptop are always on: by default one a day, deleted after 90 days (about 3 months), in the data folder's 'backups' folder unless you give another full Windows path (for example D:\\StudyDesk backups). "
+    "Admin > Off-site backups > Destinations and schedule. Backups on this laptop are always on: by default one a day, deleted after 90 days (about 3 months), in the data folder's 'backups' folder unless you give another full Windows path (for example D:\\StudentDesk backups). "
     "Off-site: set each destination up in its own section first (Box, SFTP/FTP, NAS by SMB, Google Drive, OneDrive). A destination that isn't fully set up can't be switched on: the table says what it still needs and links to its section. "
     "Once it's set up, tick it; each backup then goes to every destination that's switched on. Give a destination a passphrase (at least 12 characters, typed twice) to encrypt its copies; each can have its own, so keep them all safe. "
     "Off-site copies run daily from 02:00 by default and are deleted after 182 days (about 6 months); admins change all of these. Press Back up off-site now to test every switched-on destination at once: each section then shows its own result. "
@@ -897,3 +897,18 @@ _aud("auditor", {"admin-navigation", "admin-audit", "log-retention", "log-search
                  "error-groups", "health", "user-types", "admin-roles", "admin-users", "admin-blocks", "security-alerts", "admin-passwords", "password-security", "getting-started-auditor"})
 for _name, _ids in SECTIONS:
     if _name == "Getting started": _ids += ["blocked-from-internet", "getting-started-viewer", "getting-started-auditor"]
+
+# version 38 (R6): the new name, and the data folder's one-time move into StudentDesk (D38-51 to D38-57)
+_put("data-folder", "Where the data is kept (the data folder)", "admin", "Version 38 keeps the data in a folder called StudentDesk; the folder from earlier versions is copied once, checked and kept as a spare copy.",
+    "Everything the portal stores (accounts, questions, answers, marks, settings, backups, logs and pictures) is in one data folder, separate from the program: %LOCALAPPDATA%\\StudentDesk, "
+    "or C:\\ProgramData\\StudentDesk once it starts at boot for every Windows user (on a Mac ~/Library/Application Support/StudentDesk, on Linux ~/.local/share/StudentDesk). "
+    "Earlier versions used a folder called StudyDesk. The first time version 38 starts, it copies that folder into StudentDesk, checks every file and every database row, and only then uses it. "
+    "The old folder is left exactly as it was, with a note in it saying where the data went, so nothing can be lost. If the copy can't be finished (for example, the disk is full), nothing changes: "
+    "the portal goes on using the old folder and tries again at the next start. Admin > Health shows the folder in use and how the move went, and warns if the old folder has changed since then "
+    "(an older copy of the portal may still be using it). An admin can also run python manage.py data-folder (add --migrate to move it now, with the portal stopped). "
+    "Rolling back to a version before 38 renames the StudentDesk folder (it's kept), so the older version uses its own folder again; the next upgrade moves it again, with any work done in the meantime. "
+    "Backups are now named StudentDesk-backup-... and off-site copies StudentDesk-offsite-...; older StudyDesk-... files are still listed, restored and tidied away, oldest first by their date. "
+    "If you chose a folder yourself with STUDENTDESK_DATA (or the older STUDYDESK_DATA), that folder is used and never moved. Once you're happy, you can delete the old StudyDesk folder yourself.")
+_aud("auditor", {"data-folder"})
+for _name, _ids in SECTIONS:
+    if _name == "For admins": _ids += ["data-folder"]

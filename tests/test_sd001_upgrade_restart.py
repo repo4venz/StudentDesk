@@ -25,7 +25,8 @@ def script(name):
 @pytest.mark.parametrize("name, first_change", [("upgrade_portal.ps1", "manage.py backup-now"), ("rollback_portal.ps1", "manage.py rollback")])
 def test_scripts_stop_the_portal_however_it_was_started_before_changing_anything(name, first_change):
     s = script(name); change = s.index(first_change)
-    assert s.index('Stop-ScheduledTask -TaskName "Study Desk portal"') < change              # the background task, as before
+    assert s.index('Stop-ScheduledTask -TaskName $Task.TaskName') < change                   # the background task, as before (38.0: by either name)
+    assert s.index('@("Student Desk portal", "Study Desk portal")') < change
     stop = s.find("manage.py stop-server --yes")
     assert 0 <= stop < change, "a portal started with start_portal.bat must be stopped too"
     check = s.find("manage.py server-status", stop)
@@ -36,7 +37,7 @@ def test_scripts_stop_the_portal_however_it_was_started_before_changing_anything
 
 def test_upgrade_script_still_restarts_the_background_task_or_says_how_to_start_it():
     s = script("upgrade_portal.ps1")
-    assert 'Start-ScheduledTask -TaskName "Study Desk portal"' in s and "start_portal.bat" in s
+    assert 'Start-ScheduledTask -TaskName $Task.TaskName' in s and "start_portal.bat" in s
 
 
 # ============================================================================================== start_portal's window and server-status
@@ -66,14 +67,14 @@ def test_start_portal_window_says_an_older_program_is_still_running(running, cap
     assert launcher.show_banner(0) == 2
     out = capsys.readouterr().out
     assert said in out and f"version {config.VERSION} is installed" in out and "stop_portal.bat" in out and "start_portal.bat" in out
-    assert f"Study portal {config.VERSION} is running" not in out, "it must not claim the installed version is the one running"
+    assert f"Student Desk {config.VERSION} is running" not in out, "it must not claim the installed version is the one running"
 
 
 def test_start_portal_window_unchanged_when_the_running_program_is_the_installed_one(running, capsys):
     running(config.VERSION)
     assert launcher.show_banner(0) == 0
     out = capsys.readouterr().out
-    assert f"Study portal {config.VERSION} is running in the background" in out and "is installed" not in out
+    assert f"Student Desk {config.VERSION} is running in the background" in out and "is installed" not in out
 
 
 def test_server_status_says_an_older_program_is_still_running(running):
@@ -85,7 +86,7 @@ def test_server_status_says_an_older_program_is_still_running(running):
 
 def test_background_start_records_the_program_version(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DATA_DIR", str(tmp_path)); monkeypatch.setenv("PORTAL_PORT", str(free_port()))
-    monkeypatch.setenv("STUDYDESK_BACKGROUND", "0")                                       # background() sets it; monkeypatch puts it back
+    monkeypatch.setenv("STUDYDESK_BACKGROUND", "0"); monkeypatch.setenv("STUDENTDESK_BACKGROUND", "0")   # background() sets it; monkeypatch puts it back
     monkeypatch.setattr(launcher.signal, "signal", lambda *a: None)                       # don't replace pytest's own signal handlers
     seen = {}
 

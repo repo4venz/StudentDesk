@@ -315,6 +315,18 @@ def register(app, h):
         n = problems.open_count(DATA, (now - datetime.timedelta(days=7)).strftime("%Y-%m-%d"))
         add("Error log", "green" if not n else "amber" if n <= 5 else "red", f"{n} problem{'s' if n != 1 else ''} this week not yet acknowledged." if n else "No new problems this week.", url_for("admin_errors", kind="serious", view="grouped"))
         chk = db.check(g.con); add("Database", "green" if chk["ok"] else "red", "Checked: all consistent." if chk["ok"] else "; ".join(chk["problems"])[:200], url_for("admin_database"))
+        from . import config as _cfg, datafolder as _df          # 38.0 R6 (D38-55): where the data is, and how the one-time move went
+        mv, pend, hlp = _df.status(DATA), _cfg.PENDING_MOVE, url_for("help_page", q="data folder")
+        if pend and os.path.normcase(os.path.abspath(pend[0])) == os.path.normcase(os.path.abspath(DATA)):
+            add("Data folder", "amber", f"Still using the older folder {DATA}: moving it to {pend[1]} didn't work, so the move will be tried again at the next start. "
+                "Nothing was lost. The error log and the admin notice say why.", url_for("admin_errors"))
+        elif mv and mv.get("old_changed"):
+            add("Data folder", "amber", f"{DATA}. The older folder {mv['from']} has changed since its data was moved here ({uk_date(mv.get('at', ''), True)}): an older copy of "
+                "the portal or a script may still be using it. This portal uses only the folder above, and the older folder is left as it is.", hlp)
+        elif mv:
+            add("Data folder", "green", f"{DATA}. Moved here from {mv['from']} ({uk_date(mv.get('at', ''), True)}): {mv.get('files', 0)} files and {mv.get('rows', 0)} database rows checked. "
+                + ("The older folder is kept as a spare copy." if mv.get("old_present") else "The older folder has since been removed."), hlp)
+        else: add("Data folder", "info", f"{DATA}.", hlp)
         worst = "red" if any(r["level"] == "red" for r in rows) else "amber" if any(r["level"] == "amber" for r in rows) else "green"
         return rows, worst
     app.config["HEALTH"] = health

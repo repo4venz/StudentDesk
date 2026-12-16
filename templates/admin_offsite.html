@@ -60,7 +60,7 @@
     <label>Type <select name="kind"><option value="sftp" {{ 'selected' if S.offsite_remote_kind != 'ftp' }}>SFTP (over SSH, secure)</option><option value="ftp" {{ 'selected' if S.offsite_remote_kind == 'ftp' }}>FTP</option></select></label>
     <div class="pair"><label>Server name or address <input name="host" value="{{ S.offsite_remote_host or '' }}" placeholder="nas.local or 192.168.1.20" required></label><label>Port <input name="port" inputmode="numeric" value="{{ S.offsite_remote_port or '' }}" placeholder="22 for SFTP, 21 for FTP"></label></div>
     <div class="pair"><label>Username <input name="user" value="{{ S.offsite_remote_user or '' }}" required autocomplete="off"></label><label>Password <input type="password" name="password" autocomplete="new-password" {{ 'required' if not S.offsite_remote_password }} placeholder="{{ 'saved: leave empty to keep it' if S.offsite_remote_password else '' }}"></label></div>
-    <label>Folder on the server <input name="folder" value="{{ S.offsite_remote_dir or '/StudyDesk' }}"></label>
+    <label>Folder on the server <input name="folder" value="{{ S.offsite_remote_dir or '/StudentDesk' }}"></label>
     <label class="check"><input type="checkbox" name="tls" value="1" {{ 'checked' if S.offsite_ftp_tls == '1' }}> FTP only: use FTP over TLS (encrypted), if the server supports it</label>
     {% if S.offsite_sftp_hostkey %}<p class="muted small">Server identity remembered on the first copy: <code>{{ S.offsite_sftp_hostkey }}</code>. A copy stops if it changes.
       <label class="check inline-check"><input type="checkbox" name="forget_hostkey" value="1"> Forget the server's identity (only after replacing or reinstalling the server)</label></p>
@@ -71,7 +71,7 @@
   <p class="muted small">Copies go to a shared folder on your NAS. The portal signs in to the share with this username and password (stored encrypted) only while copying.</p>
   {{ dest_status(dests.smb) }}
   <form method="post" action="{{ url_for('admin_offsite_smb') }}" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">
-    <label>NAS folder <input name="smb_path" value="{{ S.offsite_smb_path or '' }}" placeholder="//nas/share/StudyDesk" required></label>
+    <label>NAS folder <input name="smb_path" value="{{ S.offsite_smb_path or '' }}" placeholder="//nas/share/StudentDesk" required></label>
     <div class="pair"><label>NAS username <input name="smb_user" value="{{ S.offsite_smb_user or '' }}" required autocomplete="off"></label>
       <label>NAS password <input type="password" name="smb_password" autocomplete="new-password" {{ 'required' if not S.offsite_smb_password }} placeholder="{{ 'saved: leave empty to keep it' if S.offsite_smb_password else '' }}"></label></div>
     <button class="btn small">Save settings</button></form></section>
@@ -101,7 +101,7 @@
   <form method="post" action="{{ url_for('admin_offsite_onedrive') }}" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="save">
     <div class="pair"><label>Application (client) ID <input name="client_id" value="{{ S.offsite_onedrive_client_id or '' }}" required autocomplete="off" placeholder="12345678-abcd-1234-abcd-1234567890ab"></label>
       <label>Account type <select name="tenant">{% for v, l in [('consumers', 'Personal Microsoft account'), ('organizations', 'Work or school account'), ('common', 'Either')] %}<option value="{{ v }}" {{ 'selected' if (S.offsite_onedrive_tenant or 'consumers') == v }}>{{ l }}</option>{% endfor %}</select></label></div>
-    <label>Folder in OneDrive <input name="folder" value="{{ S.offsite_onedrive_folder or 'StudyDesk backups' }}"></label>
+    <label>Folder in OneDrive <input name="folder" value="{{ S.offsite_onedrive_folder or 'StudentDesk backups' }}"></label>
     <button class="btn small">Save settings</button></form>
   <div class="actions-row">
     {% if S.offsite_onedrive_refresh %}<span class="tag tag-done">Signed in</span>
@@ -115,7 +115,7 @@
   </div></section>
 
 <section class="card" id="copies"><h2>Copies off-site</h2>
-  <p class="muted small">See the backups kept at a destination, and delete the ones you don't need. Only files the portal made (named StudyDesk-offsite-…) are listed or deleted; nothing else in that folder is touched. Old copies are also deleted automatically after your retention period.</p>
+  <p class="muted small">See the backups kept at a destination, and delete the ones you don't need. Only files the portal made (named StudentDesk-offsite-…, or StudyDesk-offsite-… for copies made before version 38) are listed or deleted; nothing else in that folder is touched. Old copies are also deleted automatically after your retention period.</p>
   {% set readyrows = rows|selectattr('ready')|list %}
   {% if readyrows %}<form method="get" class="inline" action="{{ url_for('admin_offsite') }}#copies"><label>Destination <select name="copies" required><option value="" {{ 'selected' if not cx }} disabled>Choose a destination</option>{% for d in readyrows %}<option value="{{ d.key }}" {{ 'selected' if cx == d.key }}>{{ d.name }}</option>{% endfor %}</select></label><button class="btn small">Show its copies</button></form>
   {% else %}<p class="empty">No off-site destination is switched on and set up, so there are no copies to show. Set one up above and switch it on in Destinations and schedule.</p>{% endif %}

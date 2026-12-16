@@ -1,4 +1,4 @@
-/* Study Desk: small progressive enhancements. Written in ES5 so older browsers run it. */
+/* Student Desk: small progressive enhancements. Written in ES5 so older browsers run it. */
 (function () {
   var html = document.documentElement;
   html.className += " js";
@@ -50,9 +50,9 @@
         if (n > 0) msg = n + " question" + (n === 1 ? " has" : "s have") + " no answer yet. " + msg;
       }
       if (btn.getAttribute("data-confirmed") === "1") { btn.removeAttribute("data-confirmed"); }
-      else if (window.StudyDeskConfirm && typeof HTMLDialogElement === "function") {
+      else if (window.StudentDeskConfirm && typeof HTMLDialogElement === "function") {
         if (e.preventDefault) e.preventDefault(); e.returnValue = false;
-        window.StudyDeskConfirm(msg, btn, function () { btn.setAttribute("data-confirmed", "1"); btn.click(); });
+        window.StudentDeskConfirm(msg, btn, function () { btn.setAttribute("data-confirmed", "1"); btn.click(); });
         return false;
       }
       else if (!window.confirm(msg)) { if (e.preventDefault) e.preventDefault(); e.returnValue = false; return false; }
@@ -180,9 +180,9 @@
     var nf = flagList(), nu = countUnanswered(), msg = "Hand in your answers? You can't change them after this.";
     if (nf || nu) msg = "You have " + (nf ? nf + " flagged" : "") + (nf && nu ? " and " : "") + (nu ? nu + " unanswered" : "") + " question" + ((nf + nu) == 1 ? "" : "s") + ". " + msg;
     if (handin.getAttribute("data-confirmed") === "1") { handin.removeAttribute("data-confirmed"); submitting = true; return true; }
-    if (window.StudyDeskConfirm && typeof HTMLDialogElement === "function") {
+    if (window.StudentDeskConfirm && typeof HTMLDialogElement === "function") {
       if (e.preventDefault) e.preventDefault();
-      window.StudyDeskConfirm(msg, handin, function () { handin.setAttribute("data-confirmed", "1"); handin.click(); }, "Hand in");
+      window.StudentDeskConfirm(msg, handin, function () { handin.setAttribute("data-confirmed", "1"); handin.click(); }, "Hand in");
       return false;
     } else if (!window.confirm(msg)) { if (e.preventDefault) e.preventDefault(); return false; }       // very old browsers only
     submitting = true;
@@ -241,7 +241,7 @@
         else if (act === "undo") { strokes.pop(); redraw(); keep(); }
         else if (act === "clear") {
           var wipe = function () { strokes = []; base = null; redraw(); keep(); };
-          if (window.StudyDeskConfirm && typeof HTMLDialogElement === "function") window.StudyDeskConfirm("Clear this drawing? This can't be undone.", b, wipe, "Clear drawing");
+          if (window.StudentDeskConfirm && typeof HTMLDialogElement === "function") window.StudentDeskConfirm("Clear this drawing? This can't be undone.", b, wipe, "Clear drawing");
           else if (window.confirm("Clear this drawing?")) wipe();
         }
       });
@@ -532,7 +532,7 @@
 (function () {
   // one confirm dialog for the whole portal (Escape or Cancel keeps things as they were)
   var dlg = null;
-  window.StudyDeskConfirm = function (msg, btn, go, okLabel) {
+  window.StudentDeskConfirm = function (msg, btn, go, okLabel) {
     if (!dlg) {
       dlg = document.createElement("dialog"); dlg.className = "modal"; dlg.setAttribute("aria-labelledby", "modal-title");
       dlg.innerHTML = '<form method="dialog"><div class="modal-body"><h2 id="modal-title">Please confirm</h2><p data-msg></p></div>' +

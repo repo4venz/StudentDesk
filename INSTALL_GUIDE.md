@@ -56,7 +56,7 @@ Every upgrade first saves the current program, along with a data backup made at 
 
 ## 3. Where things are
 
-* **Data:** `C:\ProgramData\StudyDesk` once installed for all users (only administrators can open it), otherwise `%LOCALAPPDATA%\StudyDesk`. It holds the database, pictures, backups, logs and the password pepper.
+* **Data:** `C:\ProgramData\StudentDesk` once installed for all users (only administrators can open it), otherwise `%LOCALAPPDATA%\StudentDesk` (on a Mac `~/Library/Application Support/StudentDesk`, on Linux `~/.local/share/StudentDesk`). Versions before 38.0 used a folder called `StudyDesk`: see Upgrading to 38.0. It holds the database, pictures, backups, logs and the password pepper.
 * **Off-site backups:** Box (Server-to-Server app, using `box-sdk-gen`), a NAS or server by SFTP or FTP (using `paramiko`), a home NAS by SMB, Google Drive and OneDrive (Admin > Off-site backups). Set each one up in its own section; it can be switched on once it's fully set up. The Python packages they need are installed by install_portal and upgrade_portal.
 * **Logs:** the audit log and the error log (Admin > Error log: every error anyone saw, and every background failure) are in the data folder's `logs` folder. They're kept 182 days (about 6 months) by default and older entries are deleted automatically; admins change this on Admin > Security. Backups include them. The server log (`logs/server.log`) isn't in backups.
 * **Backups:** Admin > Backups lists the backups on this laptop (download, restore, or tick several and delete them). Admin > Off-site backups > Copies off-site lists and deletes copies at each off-site destination.
@@ -64,6 +64,17 @@ Every upgrade first saves the current program, along with a data backup made at 
 * **Health:** Admin > Health shows at a glance whether backups, off-site copies, the weekly restore test, disk space, the certificate, time, email and the database are fine.
 * **Program:** the folder you unzipped. When installed for all users, only administrators can change it.
 * **Guides:** `README.md` (what's new), `ACCESS_GUIDE.md` (who can open which page and do what), `FIRST_SIGN_IN.md` (default admin), and the private super-admin guide for god mode.
+
+## Upgrading to 38.0
+
+Run `upgrade_portal` as administrator as usual. Student Desk now uses its name everywhere, including its data folder:
+
+* **The data folder moves once.** During the upgrade, the data in `StudyDesk` (`C:\ProgramData\StudyDesk`, or `%LOCALAPPDATA%\StudyDesk`) is copied into `StudentDesk` next to it. Every file and every database row is checked before the portal uses the new folder. The old folder is left exactly as it was, with a note `MOVED TO StudentDesk.txt`, as a spare copy: delete it yourself once you're happy. If the copy can't be finished (for example, the disk is full), nothing changes: the portal goes on using the old folder and tries again at each start, and admins get a notice saying why. Admin > Health shows the folder in use and how the move went. `python manage.py data-folder` shows the same; add `--migrate`, with the portal stopped, to move it straight away.
+* **The background task keeps its old name** ("Study Desk portal") after the upgrade, and the 38.0 scripts find it by either name. Run `install_autostart.bat` again (as administrator) if you'd like it renamed to "Student Desk portal"; nothing else changes.
+* **Rolling back** to a version before 38.0 with `rollback_portal` renames the `StudentDesk` folder (it's kept), so the older version uses its own folder again; the next upgrade moves it again, with any work done in the meantime.
+* **New file names:** backups are `StudentDesk-backup-…zip` and off-site copies `StudentDesk-offsite-…`. Older `StudyDesk-…` files are still listed, restored and tidied away, by their date. Off-site destinations keep the folders they already use.
+* **If you set `STUDYDESK_DATA`** to choose the data folder yourself, it still works and that folder is never moved; `STUDENTDESK_DATA` is the new name and wins if both are set.
+* A **new** portal's default admin password is now `StudentDesk-Admin-2026!` (see FIRST_SIGN_IN.md). Existing accounts don't change.
 
 ## Upgrading to 37.1
 

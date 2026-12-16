@@ -5,7 +5,9 @@ A **new portal** starts with a **default admin**. The same account is added to a
 | | |
 |---|---|
 | Username | `admin` (or `admin-default` if the name `admin` is already taken) |
-| Password | `StudyDesk-Admin-2026!` |
+| Password | `StudentDesk-Admin-2026!` |
+
+A default admin added by a version before 38.0 still has the password it was given then, `StudyDesk-Admin-2026!`, until someone changes it.
 
 **This password is printed in this guide, so treat it as known to everyone. Change it straight away.**
 

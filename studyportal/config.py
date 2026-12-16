@@ -1,6 +1,7 @@
 """Where things live. The data folder is kept OUTSIDE the program folder, so installing a new
 version of the portal never touches the student's work, marks or settings."""
 import os, shutil, sys
+from . import datafolder as _df
 
 VERSION = "37.1"
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -15,22 +16,31 @@ def version_on_disk():
     except OSError: pass
     return None
 
+env = _df.env           # STUDENTDESK_<name>, or the older STUDYDESK_<name> (38.0 R6, D38-52)
+PENDING_MOVE = None      # (legacy folder, StudentDesk folder) while the data still waits for its one-time move (38.0 R6)
+
 def machine_data_dir():
     """Where the data lives once the portal is installed to start at boot for every Windows user (install_autostart.ps1)."""
-    base = os.environ.get("PROGRAMDATA") or os.environ.get("ALLUSERSPROFILE")
-    return os.path.join(base, "StudyDesk") if base else None
+    base = _df.machine_base()
+    return os.path.join(base, _df.NAME) if base else None
 
 def default_data_dir():
-    if os.environ.get("STUDYDESK_DATA"):
-        return os.environ["STUDYDESK_DATA"]
-    m = machine_data_dir()
-    if m and os.path.exists(os.path.join(m, "machine.flag")):
-        return m
-    if os.name == "nt":
-        return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "StudyDesk")
-    return os.path.join(os.path.expanduser("~"), ".studydesk")
+    """STUDENTDESK_DATA (or the older STUDYDESK_DATA) if set; else the StudentDesk folder (38.0 R6, D38-54); else, until the one-time move
+    has been done, the folder an older version used (StudyDesk and its variants), so the portal never starts without its data."""
+    global PENDING_MOVE
+    folder, PENDING_MOVE = _df.resolve()
+    return folder
 
 DATA_DIR = default_data_dir()
+
+def move_data_folder():
+    """The one-time move into the StudentDesk folder (38.0 R6, D38-55), when the data is still in a legacy folder. Copies, checks, then
+    switches; the old folder is left as it was. Returns (message for admins or None, ok). Does nothing once done."""
+    global DATA_DIR, PENDING_MOVE
+    if not PENDING_MOVE: return None, True
+    folder, msg, ok = _df.migrate(*PENDING_MOVE)
+    if ok: DATA_DIR, PENDING_MOVE = folder, None
+    return msg, ok
 
 def paths(data_dir=None):
     d = data_dir or DATA_DIR

@@ -1,6 +1,7 @@
 """Command-line tools for the laptop that runs the portal. Run from this folder, e.g.  .venv\\Scripts\\python manage.py status
 
   status              show the data folder, accounts (admin, parents, students), bans and log check
+  data-folder         where the data folder is; --migrate moves it from an old StudyDesk folder into StudentDesk now (38.0)
   unban-all           remove every IP ban and block (if you blocked yourself)
   unlock <username>   unlock an account locked after wrong passwords
   verify-logs         check the audit log has not been edited
@@ -73,7 +74,7 @@ def main(argv):
         print(f"Saved program version {config.VERSION} for rollback: {os.path.basename(d)}"); return
     if cmd0 == "rollback":
         # python manage.py rollback <saved version name> --user <admin> --password-stdin  (run by rollback_portal as administrator)
-        from studyportal import versions, backup as _b
+        from studyportal import versions, backup as _b, datafolder as _df     # imported before the older program files are put back
         name = argv[2] if len(argv) > 2 and not argv[2].startswith("--") else ""
         user, pw = read_credentials(argv); ok, why = verify_admin(p["db"], p["data"], user, pw)
         if not ok: print(f"Refused: {why}. Only a portal admin can roll the portal back."); sys.exit(1)
@@ -81,7 +82,15 @@ def main(argv):
         if not snap: print("Choose one of the saved versions:"); [print("  " + v["name"]) for v in versions.list_snapshots(p["data"])]; sys.exit(1)
         _b.make_backup(p["data"], "before-rollback")
         versions.restore_program(p["data"], name, os.path.dirname(os.path.abspath(__file__)))
-        if snap.get("data_backup") and os.path.exists(os.path.join(p["data"], "backups", snap["data_backup"])):
+        back = _df.back_for_rollback(p["data"]) if _df.older_than_38(snap["version"]) else (p["data"], None, False)
+        if back[1]:                            # 38.0 R6 (D38-56): that version reads its own folder: the untouched one from before the upgrade, or a checked copy
+            p = config.paths(back[0])
+            if not back[2]: note = f"{back[1]}; it holds the data as it was before the upgrade"
+            elif snap.get("data_backup") and os.path.exists(os.path.join(p["data"], "backups", snap["data_backup"])):
+                _b.stage_restore(p["data"], open(os.path.join(p["data"], "backups", snap["data_backup"]), "rb").read())
+                note = f"{back[1]}; the data as it was before that upgrade ({snap['data_backup']}) will be restored when the portal starts"
+            else: note = f"{back[1]}; the data was copied there as it is now (no backup from before that upgrade was found)"
+        elif snap.get("data_backup") and os.path.exists(os.path.join(p["data"], "backups", snap["data_backup"])):
             _b.stage_restore(p["data"], open(os.path.join(p["data"], "backups", snap["data_backup"]), "rb").read())
             note = f"the data as it was before that upgrade ({snap['data_backup']}) will be restored when the portal starts"
         else: note = "the data was left as it is"
@@ -95,12 +104,37 @@ def main(argv):
         audit.AuditLog(os.path.join(p["data"], "logs")).write(category="system", action=f"Upgrade check for {user}", user="(console)", detail=why, status=200 if ok else 403)
         if not ok: print(f"Refused: {why}. Only a portal admin can upgrade the portal."); sys.exit(1)
         if cmd0 == "verify-admin": print("Portal admin confirmed."); return
-        os.environ["STUDYDESK_NO_THREADS"] = "1"
+        os.environ["STUDENTDESK_NO_THREADS"] = "1"
         from studyportal.app import create_app
-        create_app(p["db"])                    # backs up, upgrades the data (add-only, verified), and makes the failsafe admin
+        app = create_app(p["db"])              # moves the data to StudentDesk once (38.0 R6), backs up, upgrades it (add-only, verified), makes the failsafe admin
+        p = app.config["PATHS"]                # the folder the data is in now
         c2 = db.connect(p["db"]); print(f"Upgrade finished: data is now version {c2.execute('PRAGMA user_version').fetchone()[0]}, program version {config.VERSION}.")
         f = os.path.join(p["data"], "UPGRADE_ADMIN.txt")
         if os.path.exists(f): print("\n--- Temporary failsafe admin (keep private; delete it in Admin > Users once you've signed in) ---\n" + open(f).read())
+        return
+    if cmd0 == "data-folder":
+        # python manage.py data-folder [--migrate]   (38.0 R6): where the data is, and the one-time move into the StudentDesk folder
+        from studyportal import datafolder as _df, launcher
+        print("Data folder:", config.DATA_DIR)
+        if config.PENDING_MOVE:
+            print(f"Waiting to be moved: {config.PENDING_MOVE[0]} -> {config.PENDING_MOVE[1]} (at the portal's next start, or now with --migrate).")
+        st = _df.status(config.DATA_DIR)
+        if st:
+            print(f"Moved from {st['from']} on {st['at']}: {st['files']} files and {st['rows']} rows checked."
+                  + ("" if not st["old_present"] else " The old folder is still there" + (", and it has changed since the move (an older version used it)." if st["old_changed"] else ", unchanged (a spare copy).")))
+        if "--migrate" in argv and config.PENDING_MOVE:
+            if os.name == "nt" and os.path.isfile(os.path.join(config.PENDING_MOVE[0], "machine.flag")) and not windows_admin():
+                print("The data is installed for every Windows user: run this in PowerShell or CMD opened as administrator."); sys.exit(1)
+            _, port0, scheme0, _ = launcher.settings()
+            if launcher.answering(port0, scheme0):
+                print("The portal is running. Stop it first (stop_portal.bat, or Stop-ScheduledTask as administrator), then try again. Nothing was changed."); sys.exit(1)
+            msg, ok = config.move_data_folder(); print(msg)
+            if ok:
+                p = config.ensure_dirs(); c3 = db.connect(p["db"])
+                try: db.notify(c3, msg, "/admin/health", audience="admin"); c3.commit()
+                finally: c3.close()
+                audit.AuditLog(os.path.join(p["data"], "logs")).write(category="system", action="Data folder moved to StudentDesk", user="(console)", detail=msg)
+            sys.exit(0 if ok else 1)
         return
     db.init(p["db"]); con = db.connect(p["db"])
     s0 = db.get_settings(con, p["db"]); timekeeper.configure(s0.get("time_tz"), s0.get("ntp_offset") or 0, s0.get("ntp_apply") == "1")

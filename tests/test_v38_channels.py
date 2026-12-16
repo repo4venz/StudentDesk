@@ -14,7 +14,7 @@ from tests import run_all as R
 from tests.conftest import PW, csrf_of, text
 
 TOKEN = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsawX"
-TUNNEL = {"REMOTE_ADDR": "127.0.0.1", "studydesk.listener": "tunnel"}
+TUNNEL = {"REMOTE_ADDR": "127.0.0.1", "studentdesk.listener": "tunnel"}          # serve.py's tunnel listener (origin.LISTENER_KEY, 38.0 R6 name)
 
 
 @pytest.fixture
@@ -162,7 +162,7 @@ def test_ntfy_topic_is_made_by_the_portal_and_confirmed_with_a_code(portal, clie
     assert not C.verified(portal.con, user(portal, "parent"), "ntfy")
     c.post("/account/notifications", {"csrf": csrf_of(c, "/account/notifications"), "act": "confirm", "code": code})
     assert C.verified(portal.con, user(portal, "parent"), "ntfy") and C.destination(portal.con, user(portal, "parent"), "ntfy") == topic
-    assert "studydesk-parent" not in text(c.get("/account"))                                              # no guessable topic offered any more (V38-B4)
+    assert "studydesk-parent" not in text(c.get("/account")) and "studentdesk-parent" not in text(c.get("/account"))                                              # no guessable topic offered any more (V38-B4)
 
 
 def test_telegram_deep_link_binds_a_private_chat_once(portal, clients, ch):

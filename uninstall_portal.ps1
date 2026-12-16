@@ -12,18 +12,22 @@ if (Test-Path $Py) { $Pw | & $Py manage.py verify-admin --user $User --password-
 $Word = Read-Host "Type PURGE to delete everything"
 if ($Word -ne "PURGE") { Write-Host "Nothing was deleted."; exit 1 }
 # 1. stop the portal
-Get-ScheduledTask -TaskName "Study Desk portal" -ErrorAction SilentlyContinue | Stop-ScheduledTask -ErrorAction SilentlyContinue
-Unregister-ScheduledTask -TaskName "Study Desk portal" -Confirm:$false -ErrorAction SilentlyContinue
+foreach ($T in @("Student Desk portal", "Study Desk portal")) {          # its name since 38.0, and the one before
+    Get-ScheduledTask -TaskName $T -ErrorAction SilentlyContinue | Stop-ScheduledTask -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName $T -Confirm:$false -ErrorAction SilentlyContinue
+}
 if (Test-Path $Py) { & $Py manage.py stop-server --yes | Out-Null }
-# 2. delete the data (both possible places)
-foreach ($D in @((Join-Path $env:ProgramData "StudyDesk"), (Join-Path $env:LOCALAPPDATA "StudyDesk"))) {
+# 2. delete the data: StudentDesk (38.0 on) and StudyDesk (before), for all users and for this user, and copies set aside by a move or rollback
+$Places = foreach ($B in @($env:ProgramData, $env:LOCALAPPDATA)) { foreach ($N in @("StudentDesk", "StudyDesk")) {
+  Join-Path $B $N; Get-ChildItem -Path $B -Directory -Filter "$N (*" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName } } }
+foreach ($D in $Places) {
   if (Test-Path $D) {
-    $env:STUDYDESK_DATA = $D
+    $env:STUDENTDESK_DATA = $D; $env:STUDYDESK_DATA = $null
     if (Test-Path $Py) { $Pw | & $Py manage.py purge-data --user $User --password-stdin --confirm PURGE }
     if (Test-Path $D) { Remove-Item $D -Recurse -Force -ErrorAction SilentlyContinue }
   }
 }
-[Environment]::SetEnvironmentVariable("STUDYDESK_DATA", $null, "Machine"); [Environment]::SetEnvironmentVariable("STUDYDESK_MACHINE", $null, "Machine")
+foreach ($V in @("STUDENTDESK_DATA", "STUDENTDESK_MACHINE", "STUDYDESK_DATA", "STUDYDESK_MACHINE")) { [Environment]::SetEnvironmentVariable($V, $null, "Machine") }
 # 3. remove the firewall rule and, last, the program folder itself
 netsh advfirewall firewall delete rule name="Study portal" | Out-Null
 Set-Location $env:TEMP

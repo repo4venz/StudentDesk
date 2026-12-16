@@ -231,14 +231,14 @@ def register(app, h):
                                                               if (r_ := offsite.result(st_, x)) else "no result") for x in offsite.switched_on(st_) or offsite.SHOWN))
                 flash(msg, "ok" if ok else "error")
             elif act == "save":                                   # Google Drive's own settings: the OAuth client and the folder name
-                cid = f.get("gdrive_client_id", "").strip(); sec = f.get("gdrive_client_secret", "").strip(); folder = f.get("gdrive_folder", "").strip() or "StudyDesk backups"
+                cid = f.get("gdrive_client_id", "").strip(); sec = f.get("gdrive_client_secret", "").strip(); folder = f.get("gdrive_folder", "").strip() or "StudentDesk backups"
                 need = [n for n, ok in (("the OAuth client ID", cid), ("the client secret", sec or g.settings.get("gdrive_client_secret"))) if not ok]
                 if need: flash(f"Nothing was saved: Google Drive needs {offsite.and_list(need)} from Google Cloud Console.", "error")
                 else:
                     if g.settings.get("gdrive_refresh") and cid != g.settings.get("gdrive_client_id"):
                         setv("gdrive_refresh", ""); setv("gdrive_folder_id", ""); setv("offsite_on_gdrive", "0")
                         flash("The OAuth client changed, so the old Google sign-in was removed and Google Drive was switched off. Sign in again below.", "ok")
-                    if folder != (g.settings.get("gdrive_folder") or "StudyDesk backups"): setv("gdrive_folder_id", "")
+                    if folder != (g.settings.get("gdrive_folder") or offsite.OLD_FOLDER): setv("gdrive_folder_id", "")
                     setv("gdrive_client_id", cid); setv("gdrive_folder", folder)
                     if sec: setv("gdrive_client_secret", sec)
                     audit_event("settings", "Changed Google Drive settings for off-site backups", cid[:12])

@@ -51,8 +51,8 @@ def make_self_signed(cert_dir, hostname, extra_names=()):
     from cryptography.hazmat.primitives.asymmetric import rsa
     import ipaddress
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, hostname or "studydesk.local")])
-    alt = [x509.DNSName(hostname or "studydesk.local"), x509.DNSName("localhost")] + [x509.DNSName(x) for x in extra_names if x and x != hostname]
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, hostname or "studentdesk.local")])
+    alt = [x509.DNSName(hostname or "studentdesk.local"), x509.DNSName("localhost")] + [x509.DNSName(x) for x in extra_names if x and x != hostname]
     for ip in local_ips() + ["127.0.0.1"]:
         alt.append(x509.IPAddress(ipaddress.ip_address(ip)))
     now = datetime.datetime.now(datetime.timezone.utc)

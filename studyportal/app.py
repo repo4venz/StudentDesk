@@ -16,8 +16,16 @@ KINDS = ["Activity", "Homework", "Quiz", "Practice Test", "Practice"]
 FAILED = {}  # username -> (count, first_failure_time)
 
 
+def _same_folder(a, b):
+    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+
 def create_app(db_path=None):
     app = Flask(__name__, template_folder=os.path.join(BASE, "templates"), static_folder=os.path.join(BASE, "static"))
+    moved = None
+    if config.PENDING_MOVE and (db_path is None or _same_folder(os.path.dirname(os.path.abspath(db_path)), config.PENDING_MOVE[0])):
+        moved, moved_ok = config.move_data_folder()            # 38.0 R6: once, the folder from before 38.0 is copied into StudentDesk, checked, then used
+        if db_path is not None and moved_ok: db_path = config.paths()["db"]
     if db_path is None:
         legacy = config.adopt_legacy_data()
         db_path = config.paths()["db"]
@@ -29,7 +37,14 @@ def create_app(db_path=None):
         with open(P["secret"], "w") as f: f.write(secrets.token_hex(32))
     app.secret_key = open(P["secret"]).read().strip()
     _guard.reset()                                                          # 38.0: a new portal starts with empty detector windows
-    notes = db.init(db_path) + ([legacy] if legacy else [])
+    notes = db.init(db_path) + ([legacy] if legacy else []) + ([moved] if moved else [])
+    if moved:
+        try: audit.AuditLog(os.path.join(P["data"], "logs")).write(category="system", action="Data folder moved to StudentDesk" if not config.PENDING_MOVE else "Data folder not moved", user="(start-up)", detail=moved)
+        except Exception: pass
+        if config.PENDING_MOVE:                                 # the move failed: the Error log keeps why, as well as the admin notice
+            from . import problems as _pr
+            try: _pr.record(P["data"], "system", "Moving the data folder to StudentDesk failed", shown=moved, user="(start-up)", area="DATAFOLDER")
+            except Exception: pass
     boot = db.connect(db_path); bs = db.get_settings(boot, db_path)
     timekeeper.configure(bs.get("time_tz"), bs.get("ntp_offset") or 0, bs.get("ntp_apply") == "1")
     old_ver = boot.execute("SELECT value FROM settings WHERE key = 'app_version'").fetchone()
@@ -74,7 +89,7 @@ def create_app(db_path=None):
         _c = db.connect(db_path); _done, _wait = _bf.apply(_c); _c.commit(); _c.close()
         if _done: AUD.write(category="content", action="Corrected built-in questions", detail=f"{len(_done)} correction(s): " + ", ".join(_done))
     except Exception as _e:
-        import logging; logging.getLogger("studydesk").error("Question bank corrections failed: %s", _e)
+        import logging; logging.getLogger("studentdesk").error("Question bank corrections failed: %s", _e)
 
     def record_here(kind, title, shown="", technical="", code="", status="", extra=None, area=None):
         """Records an error someone saw on a page: who, where, what they were shown, and the technical part."""
@@ -121,7 +136,7 @@ def create_app(db_path=None):
     LIMIT = security.RateLimiter(); HOSTS = {"t": 0, "ips": []}
     BUCKETS = _limits.Buckets(); LIMITED = {}; app.config["BUCKETS"] = BUCKETS; app.config["LIMITED_REF"] = LIMITED
     POW_ENDPOINTS = {"login_code": "code", "forgot_password": "reset", "activate_resend": "activate", "reset_password": "reset", "reset_assigned_password": "reset", "activate": "activate"}
-    if not app.config.get("TESTING_NO_THREADS") and os.environ.get("STUDYDESK_NO_THREADS") != "1":
+    if not app.config.get("TESTING_NO_THREADS") and config.env("NO_THREADS") != "1":
         backup.start_daily_backups(P["data"]); netsetup.start_duckdns_updater(db_path)
         from . import reports
         reports.start_weekly_reports(db_path)
@@ -1397,7 +1412,7 @@ def create_app(db_path=None):
         disk = config.version_on_disk(); stale = bool(disk) and disk != config.VERSION     # SD-001: the program was replaced under this process
         restart = (f"The program files were replaced while the portal kept running: it is still running version {config.VERSION}, but version {disk} is installed. "
                    "Restart the portal: double-click stop_portal.bat (as administrator if it was started that way) and type yes, then double-click start_portal.bat. "
-                   "If it starts at boot for every Windows user, restart the 'Study Desk portal' task as administrator.") if stale else ""
+                   "If it starts at boot for every Windows user, restart the 'Student Desk portal' task as administrator (called 'Study Desk portal' if it was set up before version 38).") if stale else ""
         try:
             g.con.rollback(); fn = report_error(f"Server error on {request.path}", traceback.format_exc() + (f"\n{restart}" if stale else ""), told="Something went wrong on the portal's side (the page shown depends on who it was).")
             from . import problems
@@ -2211,7 +2226,7 @@ def create_app(db_path=None):
 
     # ---------------------------------------------------------------- network and internet access
     def restart_soon():
-        if os.environ.get("STUDYDESK_SUPERVISED") != "1": return False
+        if config.env("SUPERVISED") != "1": return False
         import threading
         threading.Timer(1.5, lambda: os._exit(3)).start()
         return True
@@ -2230,7 +2245,7 @@ def create_app(db_path=None):
             elif part == "https":
                 if f.get("make_selfsigned"):
                     try:
-                        cf, kf = netsetup.make_self_signed(P["certs"], g.settings.get("portal_fqdn") or g.settings.get("public_host") or "studydesk.local", [g.settings.get("public_host")]); setv("cert_file", cf); setv("key_file", kf)
+                        cf, kf = netsetup.make_self_signed(P["certs"], g.settings.get("portal_fqdn") or g.settings.get("public_host") or "studentdesk.local", [g.settings.get("public_host")]); setv("cert_file", cf); setv("key_file", kf)
                         flash("Made a self-signed certificate. Browsers will show a warning the first time; choose to continue.", "ok")
                     except Exception as e: flash(failed("Making a self-signed certificate failed", e, "The self-signed certificate couldn't be made, so nothing was changed")[0], "error")
                 cert, key = request.files.get("cert"), request.files.get("key")
@@ -2294,7 +2309,7 @@ def create_app(db_path=None):
             except OSError: resolve = (False, "")
         fw = g.con.execute("SELECT ts FROM security_events WHERE dedup_key = 'config:forwarded-to-lan' ORDER BY id DESC LIMIT 1").fetchone()   # 38.0
         fwd_warning = fw["ts"][:16] if fw and fw["ts"] >= (timekeeper.now() - datetime.timedelta(days=1)).isoformat(sep=" ") else None
-        return render_template("parent_network.html", ips=netsetup.local_ips(), pub=pub, cert_ok=ok, cert_info=cinfo, supervised=os.environ.get("STUDYDESK_SUPERVISED") == "1", resolve=resolve,
+        return render_template("parent_network.html", ips=netsetup.local_ips(), pub=pub, cert_ok=ok, cert_info=cinfo, supervised=config.env("SUPERVISED") == "1", resolve=resolve,
                                running=f"{request.scheme}://{request.host}", my_ip=g.ip, my_origin=g.origin, suggested=_origin.suggested_ranges(netsetup.local_ips()), fwd_warning=fwd_warning)
 
     @app.route("/parent/network/firewall.bat")
@@ -2329,7 +2344,7 @@ def create_app(db_path=None):
             if f.get("part") == "now":
                 path = backup.make_backup(P["data"], "manual"); log("Made a backup"); flash(f"Backup saved: {os.path.basename(path)}", "ok")
             elif f.get("part") == "delete":
-                names = [n for n in f.getlist("pick") if re.fullmatch(r"StudyDesk-backup-[\w-]+\.zip", n or "")]
+                names = [n for n in f.getlist("pick") if backup.is_backup_name(n)]
                 have = {b_["name"]: b_["path"] for b_ in backup.list_backups(P["data"])}
                 if not names: flash("Tick at least one backup to delete.", "error")
                 elif f.get("confirm") != "1": flash("Nothing was deleted: tick 'Yes, delete the ticked backups' to confirm.", "error")
@@ -2348,7 +2363,7 @@ def create_app(db_path=None):
             elif f.get("part") == "restore":
                 up = request.files.get("file"); name = f.get("name", "")
                 if up and up.filename: data = up.read()
-                elif name and re.match(r"^StudyDesk-backup-[\w-]+\.zip$", name) and os.path.exists(os.path.join(P["backups"], name)): data = open(os.path.join(P["backups"], name), "rb").read()
+                elif name and backup.is_backup_name(name) and os.path.exists(os.path.join(P["backups"], name)): data = open(os.path.join(P["backups"], name), "rb").read()
                 else: flash("Choose a backup file.", "error"); return redirect(url_for("parent_backups"))
                 ok, msg = backup.stage_restore(P["data"], data)
                 if not ok: flash(msg, "error"); return redirect(url_for("parent_backups"))
@@ -2363,7 +2378,7 @@ def create_app(db_path=None):
     def parent_backup_download(name):
         """A backup holds every account (password hashes, 2-step secrets) and the keys that protect them, so it only ever leaves the laptop
         encrypted with a passphrase the admin chooses (.sdbk, which Restore accepts). No page hands out a readable copy, not even in god mode."""
-        if not re.match(r"^StudyDesk-backup-[\w-]+\.zip$", name): abort(404)
+        if not backup.is_backup_name(name): abort(404)
         fp = os.path.join(app.config["PATHS"]["backups"], name)
         if not os.path.exists(fp): abort(404)
         if request.method == "POST":
@@ -2765,7 +2780,7 @@ def backfill_from_history(db_path, data_dir, aud):
                             path=e.get("path", ""), status=st, extra={"from": "the audit log"}, ts=when); n += 1
         con.execute("INSERT OR REPLACE INTO settings(key, value) VALUES ('errors_backfilled_v3', ?)", (str(n),)); con.commit()
     except Exception as ex:
-        import logging; logging.getLogger("studydesk").error("Bringing past errors into the error log failed: %s", ex)
+        import logging; logging.getLogger("studentdesk").error("Bringing past errors into the error log failed: %s", ex)
     finally: con.close()
 
 
@@ -2794,7 +2809,7 @@ def fmt_mmss(s):
     return f"{sign}{h}:{m:02d}:{sec:02d}" if h else f"{sign}{m}:{sec:02d}"
 
 
-DEFAULT_ADMIN = ("admin", "StudyDesk-Admin-2026!")
+DEFAULT_ADMIN = ("admin", "StudentDesk-Admin-2026!")         # a new portal's first admin; it must be changed at first sign-in (D38-58)
 
 def ensure_default_admin(con, data_dir, notes):
     """If the portal has accounts but no admin, add the default admin (password in FIRST_SIGN_IN.md; must be changed at first sign-in, home network only until then)."""
@@ -2986,7 +3001,7 @@ def register_v12(app, h):
                 if st.get("offsite_onedrive_refresh") and (cid != st.get("offsite_onedrive_client_id") or ten != (st.get("offsite_onedrive_tenant") or "consumers")):
                     for k in ("offsite_onedrive_refresh", "offsite_onedrive_device", "offsite_onedrive_code", "offsite_onedrive_uri"): h["setv"](k, "")
                     h["setv"]("offsite_on_onedrive", "0"); flash("The app or account type changed, so the old Microsoft sign-in was removed and OneDrive was switched off.", "ok")
-                h["setv"]("offsite_onedrive_client_id", cid); h["setv"]("offsite_onedrive_tenant", ten); h["setv"]("offsite_onedrive_folder", f.get("folder", "").strip().strip("/") or "StudyDesk backups")
+                h["setv"]("offsite_onedrive_client_id", cid); h["setv"]("offsite_onedrive_tenant", ten); h["setv"]("offsite_onedrive_folder", f.get("folder", "").strip().strip("/") or "StudentDesk backups")
                 log("Set OneDrive for off-site backups", cid[:8] + "...")
                 if not db.get_settings(g.con, DB_PATH_).get("offsite_onedrive_refresh"): flash("Saved. Now press Sign in to Microsoft.", "ok")
                 else: offsite_saved("onedrive", "OneDrive")
@@ -3030,7 +3045,7 @@ def register_v12(app, h):
             try:
                 if not os.path.isabs(bd): raise ValueError()
                 os.makedirs(bd, exist_ok=True); open(os.path.join(bd, ".write-test"), "w").close(); os.remove(os.path.join(bd, ".write-test"))
-            except Exception: flash("Nothing was saved: the backup folder must be a full Windows path the portal can write to, such as D:\\StudyDesk backups.", "error"); return redirect(url_for("admin_offsite") + "#plan")
+            except Exception: flash("Nothing was saved: the backup folder must be a full Windows path the portal can write to, such as D:\\StudentDesk backups.", "error"); return redirect(url_for("admin_offsite") + "#plan")
         if "offsite_at" in f and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", f.get("offsite_at", "") or ""):
             flash("Nothing was saved: give the time of day as hours and minutes, such as 02:00.", "error"); return redirect(url_for("admin_offsite") + "#plan")
         st = db.get_settings(g.con, DB_PATH_); _off.adopt_legacy(g.con, st, DB_PATH_); st = db.get_settings(g.con, DB_PATH_)
@@ -3127,7 +3142,7 @@ def register_v12(app, h):
             from . import offsite as _off
             flash(f"Nothing was saved: the SFTP/FTP server needs {_off.and_list(need)}.", "error"); return redirect(url_for("admin_offsite") + "#sftp")
         for k, v in (("offsite_remote_kind", kind), ("offsite_remote_host", host), ("offsite_remote_port", str(port)), ("offsite_remote_user", f.get("user", "").strip()),
-                     ("offsite_remote_dir", f.get("folder", "").strip() or "/StudyDesk"), ("offsite_ftp_tls", "1" if f.get("tls") and kind == "ftp" else "0")):
+                     ("offsite_remote_dir", f.get("folder", "").strip() or "/StudentDesk"), ("offsite_ftp_tls", "1" if f.get("tls") and kind == "ftp" else "0")):
             h["setv"](k, v)
         if f.get("password"): h["setv"]("offsite_remote_password", f["password"])
         if f.get("forget_hostkey") or host != (g.settings.get("offsite_remote_host") or "") or str(port) != (g.settings.get("offsite_remote_port") or ""):
@@ -3143,7 +3158,7 @@ def register_v12(app, h):
         """Home NAS over SMB: the share address, username and password (stored encrypted)."""
         from . import offsite as _off
         f = request.form; path = f.get("smb_path", "").strip()
-        need = [n for n, ok in (("the NAS folder address, written like //nas/share/StudyDesk", _off.smb_ok(path)), ("the NAS username", f.get("smb_user", "").strip()),
+        need = [n for n, ok in (("the NAS folder address, written like //nas/share/StudentDesk", _off.smb_ok(path)), ("the NAS username", f.get("smb_user", "").strip()),
                                 ("the NAS password", f.get("smb_password") or g.settings.get("offsite_smb_password"))) if not ok]
         if need: flash(f"Nothing was saved: the NAS (SMB) needs {_off.and_list(need)}.", "error")
         else:

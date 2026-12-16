@@ -1,5 +1,5 @@
 @echo off
-title Study portal
+title Student Desk
 cd /d "%~dp0"
 if not exist ".venv\Scripts\python.exe" ( echo The portal isn't installed yet: right-click install_portal.bat and choose "Run as administrator". & pause & exit /b 1 )
 rem Already running (from here or the background task for all users)? Then just show the addresses.

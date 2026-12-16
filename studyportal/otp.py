@@ -26,7 +26,7 @@ def valid_target(channel, target):
     if channel == "ntfy": return bool(re.fullmatch(r"[A-Za-z0-9_-]{16,64}", t))
     return bool(re.fullmatch(r"\+\d{8,15}", t))
 
-def new_topic(): return "studydesk-" + secrets.token_urlsafe(15).replace("_", "x").replace("-", "y")
+def new_topic(): return "studentdesk-" + secrets.token_urlsafe(15).replace("_", "x").replace("-", "y")
 
 def _post(url, data, headers=None, as_json=False):
     body = json.dumps(data).encode() if as_json else (data if isinstance(data, bytes) else urllib.parse.urlencode(data).encode())

@@ -94,7 +94,7 @@ def site(portal, monkeypatch):
                  ("smtp_password", "test-app-secret"), ("smtp_from", "portal@example.com")):
         db.set_setting(portal.con, k, v, portal.db_path)
     portal.con.commit()
-    monkeypatch.delenv("STUDYDESK_SUPERVISED", raising=False)               # a restore or restart must never end the test process
+    monkeypatch.delenv("STUDYDESK_SUPERVISED", raising=False); monkeypatch.delenv("STUDENTDESK_SUPERVISED", raising=False)   # a restore or restart must never end the test process
     clock = dict(timekeeper.STATE)
     srv = create_server(ClientAddress(portal.app), host="127.0.0.1", port=0, threads=8)
     port = srv.socket.getsockname()[1]; th = threading.Thread(target=srv.run, daemon=True); th.start()

@@ -1,4 +1,4 @@
-/* Study Desk: exercise-book design. Plain CSS (no variables) so older browsers render it too.
+/* Student Desk: exercise-book design. Plain CSS (no variables) so older browsers render it too.
    Ink blue #1C3F94 · margin red #D9534F · squared paper #F2F5FA / #DFE6F1 · text #1E2430 · muted #5B6577 · green #23824B · highlighter #FFF3A3 */
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }

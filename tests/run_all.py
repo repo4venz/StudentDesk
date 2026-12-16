@@ -926,7 +926,7 @@ def v6_groups(app, D, dbp, con, MAIL, chem):
     plan(on_smb="", on_gdrive="1", pass_gdrive=PP, pass2_gdrive=PP)
     for i in range(3): ad.post("/admin/offsite", {"csrf": ad.csrf("/admin/offsite"), "act": "now"}); time.sleep(1.1)
     folder = next(f for f in gm.files.values() if f.get("mimeType") == "application/vnd.google-apps.folder")
-    ups = [f for f in gm.files.values() if f.get("name", "").startswith("StudyDesk-offsite-")]
+    ups = [f for f in gm.files.values() if f.get("name", "").startswith("StudentDesk-offsite-")]           # 38.0 R6: the new name
     check("Backups are uploaded to a Google Drive folder, encrypted", folder["name"] == "StudyDesk backups" and ups and all(f["parents"] == [folder["id"]] and f["content"][:5] == b"SDBK1" for f in ups))
     check("Old Drive copies are removed too", len(ups) == 2 and len(gm.uploads) == 3, f"{len(ups)} kept, {len(gm.uploads)} uploaded")
     gm.stop(); offsite.RUNNER, offsite.to_folder = real_run, real_tf
@@ -1272,13 +1272,18 @@ def v8_groups(app, D, dbp, con, MAIL):
 
     group("JJ. Starting at boot for every Windows user")
     from studyportal import config as CF, secure
-    pd = os.path.join(TMP, "programdata"); os.makedirs(os.path.join(pd, "StudyDesk")); old_env = {k: os.environ.get(k) for k in ("PROGRAMDATA", "STUDYDESK_DATA")}
-    os.environ["PROGRAMDATA"] = pd; os.environ.pop("STUDYDESK_DATA", None)
-    before = CF.default_data_dir(); open(os.path.join(pd, "StudyDesk", "machine.flag"), "w").write("x"); after = CF.default_data_dir()
+    pd = os.path.join(TMP, "programdata"); os.makedirs(os.path.join(pd, "StudyDesk")); la = os.path.join(TMP, "localappdata"); os.makedirs(la, exist_ok=True)
+    old_env = {k: os.environ.get(k) for k in ("PROGRAMDATA", "ALLUSERSPROFILE", "LOCALAPPDATA", "STUDYDESK_DATA", "STUDENTDESK_DATA")}; old_pending = CF.PENDING_MOVE
+    os.environ["PROGRAMDATA"] = os.environ["ALLUSERSPROFILE"] = pd; os.environ["LOCALAPPDATA"] = la; os.environ.pop("STUDYDESK_DATA", None); os.environ.pop("STUDENTDESK_DATA", None)
+    before = CF.default_data_dir(); open(os.path.join(pd, "StudyDesk", "machine.flag"), "w").write("x"); after = CF.default_data_dir(); waiting = CF.PENDING_MOVE
+    os.makedirs(os.path.join(pd, "StudentDesk")); open(os.path.join(pd, "StudentDesk", "machine.flag"), "w").write("x"); moved = CF.default_data_dir()   # 38.0 R6: after the one-time move
     for k, v in old_env.items():
         if v is None: os.environ.pop(k, None)
         else: os.environ[k] = v
-    check("Once installed, every Windows account uses the shared data folder", before != after and after == os.path.join(pd, "StudyDesk"))
+    CF.PENDING_MOVE = old_pending
+    check("Once installed, every Windows account uses the shared data folder", before != after and after == os.path.join(pd, "StudyDesk") and before == os.path.join(la, "StudentDesk"))
+    check("...a folder from before 38.0 waits for its one-time move into ProgramData\\StudentDesk, which is used from then on (38.0 R6)",
+          waiting == (os.path.join(pd, "StudyDesk"), os.path.join(pd, "StudentDesk")) and moved == os.path.join(pd, "StudentDesk"))
     md = os.path.join(TMP, "machine-data"); os.makedirs(md); shutil.copy(os.path.join(HERE, "fixtures", "portal_v5.db"), os.path.join(md, "portal.db"))
     db.init(os.path.join(md, "portal.db")); y = db.connect(os.path.join(md, "portal.db"))
     y.execute("INSERT OR REPLACE INTO settings(key, value) VALUES ('smtp_password', ?)", ("plain:" + __import__("base64").b64encode(b"mail-secret-1").decode(),)); y.commit()
@@ -2238,7 +2243,7 @@ def v16_groups():
     a.post("/admin/otp", {"csrf": a.csrf("/admin/otp"), "act": "ntfy", "ntfy_server": "https://ntfy.sh", "ntfy_token": "tk_settings_group_1"})
     h = s.text(s.get("/account")); hn = s.text(s.post("/account/notifications", {"csrf": s.csrf("/account/notifications"), "act": "connect", "channel": "ntfy"}))
     check("Phone notification (ntfy) shows where and how to set it up: the app, a private topic made by the portal, then a code (38.0: on Notifications)",
-          "Send me a code" in h and "studydesk-student-" not in h and all(x in hn for x in ("Install the free", "ntfy", "subscribe to this topic", "Type this code below to confirm")) and re.search(r'value="sd-[0-9a-f]{32}"', hn))
+          "Send me a code" in h and "studydesk-student-" not in h and "studentdesk-student-" not in h and all(x in hn for x in ("Install the free", "ntfy", "subscribe to this topic", "Type this code below to confirm")) and re.search(r'value="sd-[0-9a-f]{32}"', hn))
 
 def v17_groups():
     group("V17. Finding and setting tests, notifications, banner, idle sign-out, help, backups")
@@ -2472,7 +2477,7 @@ def v19_groups():
         def stat(self, p_): raise IOError()
         def mkdir(self, p_): calls.append(("mkdir", p_))
         def put(self, src, dst): calls.append(("put", dst, os.path.getsize(src)))
-        def listdir(self, p_): return ["StudyDesk-offsite-1.zip", "StudyDesk-offsite-2.zip", "StudyDesk-offsite-3.zip"]
+        def listdir(self, p_): return ["StudyDesk-offsite-20260101-000000.zip", "StudyDesk-offsite-20260102-000000.zip", "StudyDesk-offsite-20260103-000000.zip"]   # only the portal's own names are pruned (38.0 R6)
         def remove(self, p_): calls.append(("remove", p_))
         def close(self): pass
     class FakeTransport:
@@ -2484,7 +2489,8 @@ def v19_groups():
     db.set_setting(yx, "offsite_encrypt", "0", ydb); db.set_setting(yx, "offsite_keep", "2", ydb); db.set_setting(yx, "offsite_keep_days", "2", ydb); yx.commit()
     ok_, msg_ = offsite.run(ydb, "test"); del sys.modules["paramiko"]
     check("...the SFTP backup connects on that port, signs in, uploads, keeps only the newest copies and closes", ok_ and calls[0] == ("connect", ("nas.local", 2222)) and ("login", "backup", True) in calls
-          and any(c_[0] == "put" and c_[1].startswith("/backups/StudyDesk/StudyDesk-offsite-") and c_[2] > 0 for c_ in calls) and ("remove", "/backups/StudyDesk/StudyDesk-offsite-1.zip") in calls and calls[-1] == ("close",), msg_)
+          and any(c_[0] == "put" and c_[1].startswith("/backups/StudyDesk/StudentDesk-offsite-") and c_[2] > 0 for c_ in calls) and ("remove", "/backups/StudyDesk/StudyDesk-offsite-20260101-000000.zip") in calls
+          and not any(c_[0] == "remove" and "20260102" in c_[1] for c_ in calls) and calls[-1] == ("close",), msg_)
     a.post("/admin/offsite/remote", {"csrf": a.csrf("/admin/offsite"), "kind": "ftp", "host": "192.168.1.20", "port": "2121", "user": "ftpuser", "password": "ftp-secret-8", "folder": "/StudyDesk", "tls": "1"})
     fcalls = []
     class FakeFTP:
@@ -2539,7 +2545,7 @@ def v20_groups():
     cfg = next(c_[1] for c_ in calls if c_[0] == "config")
     check("Box uses Server-to-Server authentication (Client Credentials Grant) with the app's details", cfg["client_id"] == "cid123" and cfg["client_secret"] == "box-secret-9" and cfg["enterprise_id"] == "777" and ("auth",) in calls)
     up = [c_ for c_ in calls if c_[0] == "upload"]
-    check("...uploads the backup into the chosen folder", ok_ and up and up[0][1].startswith("StudyDesk-offsite-") and up[0][2] == "4242" and up[0][3] > 0, msg_)
+    check("...uploads the backup into the chosen folder", ok_ and up and up[0][1].startswith("StudentDesk-offsite-") and up[0][2] == "4242" and up[0][3] > 0, msg_)
     dels = {c_[1] for c_ in calls if c_[0] == "delete"}
     check("...and keeps only the newest versions (other files in the folder are left alone)", dels == {"id0", "id1"})
     calls.clear(); fold = os.path.join(TMP, "v20-folder"); os.makedirs(fold)
@@ -2549,10 +2555,11 @@ def v20_groups():
     db.set_setting(zx, "offsite_pass_smb", "Family-Backup-Phrase-38", zdb); zx.commit()      # 38.0 (D38-15): every copy that leaves the laptop is encrypted, so a destination needs its passphrase to be switched on
     a.post("/admin/offsite/smb", {"csrf": a.csrf("/admin/offsite"), "smb_path": "//nas/share/StudyDesk", "smb_user": "nasuser", "smb_password": "nas-secret-20"})
     ok2, msg2 = offsite.run(zdb, "test")
-    check("Box takes a copy of every backup alongside the other switched-on destinations", ok2 and any(c_[0] == "upload" for c_ in calls) and any(f_.startswith("StudyDesk-offsite-") for f_ in os.listdir(fold)) and "Box" in msg2 and "NAS (SMB)" in msg2, msg2)
+    check("Box takes a copy of every backup alongside the other switched-on destinations", ok2 and any(c_[0] == "upload" for c_ in calls) and any(f_.startswith("StudentDesk-offsite-") for f_ in os.listdir(fold)) and "Box" in msg2 and "NAS (SMB)" in msg2, msg2)
     for i in range(4): open(os.path.join(fold, f"StudyDesk-offsite-2025010{i}-000000.zip"), "w").write("x")
     offsite.run(zdb, "test"); offsite.RUNNER, offsite.to_folder = real_run, real_tf
-    check("Every storage keeps several versions (the newest, up to the number chosen)", len([f_ for f_ in os.listdir(fold) if f_.startswith("StudyDesk-offsite-")]) == 2)
+    kept_ = sorted(f_ for f_ in os.listdir(fold) if offsite.is_copy_name(f_))
+    check("Every storage keeps several versions (the newest, up to the number chosen, by date whatever the name)", len(kept_) == 2 and not any("2025010" in f_ for f_ in kept_))
     sys.modules["box_sdk_gen"] = None       # "not installed" even where it is (as in .venv): removing the stand-in let the real SDK contact Box (V37-11)
     db.set_setting(zx, "offsite_on_smb", "0", zdb); zx.commit()
     ok3, msg3 = offsite.run(zdb, "test"); r3 = offsite.result(db.get_settings(zx, zdb), "box")
@@ -2690,7 +2697,7 @@ def v21_groups():
     ok_, msg_ = offsite.run(qdb, "test"); offsite._http = real_http
     puts = [c_ for c_ in calls if c_[0] == "PUT"]; total_ = sum(c_[2] for c_ in puts)
     check("...every backup is uploaded to OneDrive with Microsoft Graph (an upload session), old copies are removed, and the new sign-in token is kept",
-          ok_ and any("createUploadSession" in c_[1] and "SD%20backups/StudyDesk-offsite-" in c_[1] for c_ in calls) and puts and puts[-1][3].endswith(f"/{total_}") and ("DELETE", "https://graph.microsoft.com/v1.0/me/drive/items/old1", 0, None) in calls
+          ok_ and any("createUploadSession" in c_[1] and "SD%20backups/StudentDesk-offsite-" in c_[1] for c_ in calls) and puts and puts[-1][3].endswith(f"/{total_}") and ("DELETE", "https://graph.microsoft.com/v1.0/me/drive/items/old1", 0, None) in calls
           and db.get_settings(qx, qdb)["offsite_onedrive_refresh"] == "R2", msg_)
     hp3 = a.get("/admin/offsite").get_data(as_text=True)
     check("Google Drive: one section, 'not set up yet' (with a link to it) until signed in, and sign-in greyed out until the client ID and secret are saved",
@@ -3235,8 +3242,8 @@ def v29_groups():
     check("Messages are banners by meaning (success, information, warning, error), announced to screen readers, each with a close button", 'class="flash flash-error alert alert-error closable" role="alert"' in p.post("/parent/timers", {"csrf": p.csrf("/parent/timers"), "timer_quiz": "abc", "timer_homework": "marks", "timer_activity": "none", "timer_practice": "marks", "timer_surprise": "marks"}).get_data(as_text=True)
           and "Problem: " in h and 'data-close' in hr + h)
     js = open(os.path.join(APP, "static", "app.js")).read(); css = open(os.path.join(APP, "static", "ui.css")).read()
-    check("No plain browser pop-ups: every confirmation uses the portal's own dialog (the browser's is only a fallback for very old browsers)", js.count("StudyDeskConfirm(") >= 3 and "window.alert" not in js
-          and all("else" in line for line in js.split("\n") if "window.confirm(" in line and "StudyDeskConfirm" not in line))
+    check("No plain browser pop-ups: every confirmation uses the portal's own dialog (the browser's is only a fallback for very old browsers)", js.count("StudentDeskConfirm(") >= 3 and "window.alert" not in js
+          and all("else" in line for line in js.split("\n") if "window.confirm(" in line and "StudentDeskConfirm" not in line))
     check("The Student Desk palette: navy #0B2536, teal #0D9488 (deeper #0F766E behind white text, for contrast), amber #D99B26, slate #F8FAFC; numbers in tabular figures",
           all(c_ in css for c_ in ("#0B2536", "#0D9488", "#0F766E", "#D99B26", "#F8FAFC")) and "tabular-nums" in css)
     check("The product name for new portals is Student Desk (an existing portal keeps the name it has)", '"portal_name": "Student Desk"' in open(os.path.join(APP, "studyportal", "db.py")).read())

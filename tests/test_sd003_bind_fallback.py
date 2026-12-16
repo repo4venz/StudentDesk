@@ -11,7 +11,7 @@ from studyportal import config, db
 @pytest.fixture
 def started(tmp_path, monkeypatch):
     """Runs serve.main() against a temporary data folder with the given settings and busy addresses; returns where it listened and the notices."""
-    monkeypatch.setattr(config, "DATA_DIR", str(tmp_path)); monkeypatch.delenv("PORTAL_PORT", raising=False)
+    monkeypatch.setattr(config, "DATA_DIR", str(tmp_path)); monkeypatch.setattr(config, "PENDING_MOVE", None); monkeypatch.delenv("PORTAL_PORT", raising=False)
     monkeypatch.setenv("STUDYDESK_NO_THREADS", "1")
 
     def run(settings, busy):

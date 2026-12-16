@@ -16,8 +16,8 @@ if ($LASTEXITCODE -ne 0) { exit 1 }
 # 2. stop the portal, back up, replace the program (the data folder is never touched), install anything new
 # Stop it however it was started: the background task, or start_portal.bat. A portal left running would keep the old program in memory
 # and meet the new pages on disk, so some pages would fail until it restarts (SD-001). If it can't be stopped, nothing is changed.
-$Task = Get-ScheduledTask -TaskName "Study Desk portal" -ErrorAction SilentlyContinue
-if ($Task) { Stop-ScheduledTask -TaskName "Study Desk portal" }
+$Task = @("Student Desk portal", "Study Desk portal") | ForEach-Object { Get-ScheduledTask -TaskName $_ -ErrorAction SilentlyContinue } | Select-Object -First 1   # its name since 38.0, or before
+if ($Task) { Stop-ScheduledTask -TaskName $Task.TaskName }
 & $Py manage.py stop-server --yes
 $Running = $true
 for ($i = 0; $i -lt 15; $i++) { & $Py manage.py server-status | Out-Null; if ($LASTEXITCODE -ne 0) { $Running = $false; break }; Start-Sleep -Seconds 2 }
@@ -25,7 +25,7 @@ if ($Running) { Write-Host "The portal is still running, so it can't be upgraded
 & $Py manage.py backup-now
 & $Py manage.py snapshot-program          # keep this version of the program, so an admin can roll back
 $Zip = (Resolve-Path $Zip).Path
-$Tmp = Join-Path $env:TEMP ("studydesk-upgrade-" + [guid]::NewGuid()); New-Item -ItemType Directory -Force -Path $Tmp | Out-Null
+$Tmp = Join-Path $env:TEMP ("studentdesk-upgrade-" + [guid]::NewGuid()); New-Item -ItemType Directory -Force -Path $Tmp | Out-Null
 # Unzip without Expand-Archive (on some Windows PowerShell 5.1 machines it fails with "Cannot find an overload for ExtractToDirectory")
 try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -41,4 +41,4 @@ robocopy $Src.FullName $App /E /XD .venv /NFL /NDL /NJH /NJS | Out-Null
 # 3. upgrade the data (add-only, verified, backed up) and make the temporary failsafe admin
 $Pw | & $Py manage.py upgrade --user $User --password-stdin
 Remove-Item $Tmp -Recurse -Force
-if ($Task) { Start-ScheduledTask -TaskName "Study Desk portal"; Write-Host "The portal has been restarted." } else { Write-Host "Start the portal again with start_portal.bat." }
+if ($Task) { Start-ScheduledTask -TaskName $Task.TaskName; Write-Host "The portal has been restarted." } else { Write-Host "Start the portal again with start_portal.bat." }

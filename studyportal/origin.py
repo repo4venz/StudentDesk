@@ -16,7 +16,7 @@ origin is one of:
 import ipaddress, threading
 
 DEFAULT_HOME = "192.168.0.0/16"
-LISTENER_KEY = "studydesk.listener"
+LISTENER_KEY = "studentdesk.listener"
 FORWARD_HEADERS = ("X-Forwarded-For", "Forwarded", "X-Real-IP", "CF-Connecting-IP", "True-Client-IP", "X-Client-IP", "X-Forwarded-Host")
 PRIVATE = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")]
 MAX_RANGES = 8

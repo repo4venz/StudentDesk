@@ -1,5 +1,5 @@
 """Local stand-ins used by the test suite: a Let's Encrypt (ACME) server with a DuckDNS endpoint, and an NTP time server."""
-import base64, datetime, hashlib, http.server, json, socket, struct, threading, time, urllib.parse, urllib.request
+import base64, datetime, hashlib, http.server, json, re, socket, struct, threading, time, urllib.parse, urllib.request
 from cryptography import x509
 from cryptography.x509.oid import NameOID
 from cryptography.hazmat.primitives import hashes, serialization
@@ -123,7 +123,8 @@ class MockGoogle:
                         if f.get("mimeType") == "application/vnd.google-apps.folder" and f"name = '{f['name']}'" in q: out.append(f)
                     elif "in parents" in q:
                         parent = q.split("'")[1]
-                        if parent in f.get("parents", []) and "StudyDesk-offsite-" in f.get("name", ""): out.append(f)
+                        wanted = re.findall(r"name contains '([^']+)'", q)        # like Drive: any of the 'name contains' terms (38.0 R6: both prefixes)
+                        if parent in f.get("parents", []) and any(w in f.get("name", "") for w in wanted): out.append(f)
                 self.reply(200, {"files": [{"id": f["id"], "name": f["name"]} for f in out]})
             def do_DELETE(self):
                 if not self.authed(): return self.reply(401, {})

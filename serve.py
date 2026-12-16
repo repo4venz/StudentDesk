@@ -65,7 +65,7 @@ def main():
         print("!! The web server (waitress) isn't installed. Run the upgrade or install again; the portal can't start without it."); sys.exit(1)
     scheme = "https" if https else "http"
     from studyportal import launcher
-    _bl = launcher.banner_lines(background=os.environ.get("STUDYDESK_BACKGROUND") == "1")
+    _bl = launcher.banner_lines(background=config.env("BACKGROUND") == "1")
     if s.get("internet_mode") != "off" and s.get("public_host"): _bl.insert(next(i for i, l in enumerate(_bl) if l.startswith((" Closing", " To stop"))), f" Over the internet:         {s.get('portal_url') or s.get('public_host')}")
     if tunnel: _bl.append(f" Cloudflare Tunnel listener: http://127.0.0.1:{tunnel} (point cloudflared's ingress here)")
     print("\n".join(_bl), flush=True)

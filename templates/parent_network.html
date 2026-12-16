@@ -88,14 +88,14 @@
       <li>You need a free Cloudflare account and a domain name that uses Cloudflare for its DNS.</li>
       <li>Simplest way: in the Cloudflare dashboard, open Zero Trust > Networks > Tunnels, create a tunnel, choose Windows, and run the install command it shows (as administrator) on this laptop.</li>
       <li>Add a public hostname, e.g. <code>{{ S.public_host or 'study.yourdomain.co.uk' }}</code>, with service <code>http://127.0.0.1:{{ S.tunnel_port }}</code> (the tunnel port above, not the home-network port {{ S.port }}).</li>
-      <li>Or with the command line: <code>cloudflared tunnel login</code>, then <code>cloudflared tunnel create studydesk</code>, then <code>cloudflared tunnel route dns studydesk {{ S.public_host or 'study.yourdomain.co.uk' }}</code>, and a <code>config.yml</code> in your .cloudflared folder:
+      <li>Or with the command line: <code>cloudflared tunnel login</code>, then <code>cloudflared tunnel create studentdesk</code>, then <code>cloudflared tunnel route dns studentdesk {{ S.public_host or 'study.yourdomain.co.uk' }}</code>, and a <code>config.yml</code> in your .cloudflared folder:
 <pre>tunnel: &lt;tunnel ID&gt;
 credentials-file: C:\Users\&lt;you&gt;\.cloudflared\&lt;tunnel ID&gt;.json
 ingress:
   - hostname: {{ S.public_host or 'study.yourdomain.co.uk' }}
     service: http://127.0.0.1:{{ S.tunnel_port }}
   - service: http_status:404</pre>
-        Then run <code>cloudflared tunnel run studydesk</code>. Cloudflare's guide explains running it as a Windows service: developers.cloudflare.com, section Tunnel.</li>
+        Then run <code>cloudflared tunnel run studentdesk</code>. A tunnel made before version 38 may be called studydesk: keep using the name it has. Cloudflare's guide explains running it as a Windows service: developers.cloudflare.com, section Tunnel.</li>
       <li>Keep this portal on HTTP (HTTPS off above); "Listen on: This laptop only" is the most private choice with a tunnel.</li>
       <li>In Cloudflare, also switch on Bot Fight Mode and add a rate-limiting rule for <code>/login</code>; the full checklist is in Help: Cloudflare Tunnel set-up.</li>
     </ol>

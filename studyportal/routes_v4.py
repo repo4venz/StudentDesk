@@ -2,7 +2,7 @@
 import datetime, json, os, re, secrets, threading, time
 from flask import g, request, session, redirect, url_for, render_template, flash, abort, Response
 from .passwords import generate_password_hash, check_password_hash
-from . import db, security, timekeeper, sms, acme, netsetup, backup
+from . import db, security, timekeeper, sms, acme, netsetup, backup, config
 
 
 def start_background(db_path):
@@ -85,7 +85,7 @@ USER_TYPES = {"admin": [("admin", "Administrator: settings, security and account
 def register(app, h):
     login_required, log, setv, audit_event, caps = h["login_required"], h["log"], h["setv"], h["audit_event"], h["caps"]
     DBP = app.config["DB_PATH"]
-    if not app.config.get("TESTING_NO_THREADS") and os.environ.get("STUDYDESK_NO_THREADS") != "1":
+    if not app.config.get("TESTING_NO_THREADS") and config.env("NO_THREADS") != "1":
         start_background(DBP)
 
     def save(key, value, label=None):

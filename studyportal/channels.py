@@ -14,7 +14,7 @@
   (D38-20); a paid key lifts that.
 """
 import base64, datetime, hashlib, hmac, json, os, re, secrets, threading, time, urllib.parse, urllib.request
-from . import db, timekeeper
+from . import db, timekeeper, config
 
 CHANNELS = ("telegram", "email", "ntfy", "sms_textbelt")
 NAMES = {"telegram": "Telegram", "email": "Email", "ntfy": "Phone notifications (ntfy app)", "sms_textbelt": "Text messages (Textbelt)"}
@@ -525,7 +525,7 @@ def on_notice(con, text, link="", student_id=None, audience="all", level=None, r
         else: body = text + (f"\n\nOpen it: {url}" if url else "") + "\n\nChange what you get under My account > Notifications."
         jobs.append((u["id"], c, d, body))
     path = db_path_of(con)
-    sync = SYNC or os.environ.get("STUDYDESK_NO_THREADS") == "1"
+    sync = SYNC or config.env("NO_THREADS") == "1"
 
     def run():
         results = []
@@ -542,7 +542,7 @@ def on_notice(con, text, link="", student_id=None, audience="all", level=None, r
         except Exception:
             pass
         return results
-    if SYNC or os.environ.get("STUDYDESK_NO_THREADS") == "1": return run()
+    if SYNC or config.env("NO_THREADS") == "1": return run()
     threading.Thread(target=run, daemon=True, name="notice-delivery").start()
     return jobs
 

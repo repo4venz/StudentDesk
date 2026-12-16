@@ -199,7 +199,7 @@ DEFAULTS = {"portal_name": "Student Desk", "claude_model": "claude-sonnet-5-5", 
             "telegram_webhook_secret": "", "telegram_webhook_url": "", "channel_aes_key": "", "textbelt_free_per_day": "1", "offsite_require_encryption": "1", "offsite_sftp_hostkey": "", "breach_check": "1",
             "email_login": "1",
             "offsite_mode": "multi", "offsite_folder": "", "offsite_time": "02:00", "offsite_keep": "14", "offsite_encrypt": "1", "offsite_passphrase": "",
-            "offsite_last": "", "offsite_status": "", "gdrive_client_id": "", "gdrive_client_secret": "", "gdrive_refresh": "", "gdrive_folder": "StudyDesk backups", "gdrive_folder_id": "",
+            "offsite_last": "", "offsite_status": "", "gdrive_client_id": "", "gdrive_client_secret": "", "gdrive_refresh": "", "gdrive_folder": "StudentDesk backups", "gdrive_folder_id": "",
             "smtp_from_name": "", "sec_2fa_home": "skip", "offsite_onedrive_last_error": "", "offsite_onedrive_last_error_at": "", "offsite_gdrive_last_error": "", "offsite_gdrive_last_error_at": "",
             "acme_domain": "", "acme_email": "", "acme_method": "dns", "acme_staging": "1", "acme_port80": "0", "acme_auto": "1", "acme_status": "", "acme_log": ""}
 SECRET_KEYS = {"channel_aes_key", "ntfy_token", "telegram_webhook_secret", "offsite_onedrive_refresh", "offsite_pass_onedrive", "offsite_pass_box", "offsite_pass_remote", "offsite_pass_smb", "offsite_pass_gdrive", "offsite_pass_folder", "offsite_box_client_secret", "offsite_remote_password", "offsite_smb_password", "claude_key", "smtp_password", "duckdns_token", "sms_twilio_token", "sms_webhook_secret", "telegram_bot_token", "textbelt_key", "offsite_passphrase", "gdrive_client_secret", "gdrive_refresh", "offsite_onedrive_device"}
