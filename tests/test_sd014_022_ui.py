@@ -64,6 +64,7 @@ def test_sd015_the_work_list_shows_uk_dates_to_a_parent_and_a_relative(clients):
 def test_sd015_admin_health_shows_when_email_was_last_sent_the_uk_way(clients, monkeypatch):
     monkeypatch.setattr(mailer, "configured", lambda s: True)
     monkeypatch.setitem(mailer.STATUS, "ok_at", "2026-12-16 01:12:44")
+    monkeypatch.setitem(mailer.STATUS, "fail_at", "")                    # no email has failed since (other tests in the same run may have left one)
     when = (timekeeper.now() - datetime.timedelta(days=1)).isoformat(sep=" ", timespec="seconds")
     monkeypatch.setattr(backup, "restore_status", lambda d: {"ok": True, "when": when, "text": "Restored and checked"})
     a = clients["admin"]
