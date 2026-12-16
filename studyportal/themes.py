@@ -77,6 +77,13 @@ TOKENS["espresso-light"] = dict(TOKENS["warm-slate"], **{"bg-canvas": "#F5F1EB",
 for _k, _t in TOKENS.items():                                     # information banners use the scheme's accent
     _t.update({"info-bg": _t["bg-selected"], "info-fg": _t["accent-primary"], "info-border": _t["accent-indicator"]})
 
+# chart series colours (38.0, subject-wise marks chart): one fixed order, a light and a dark set, chosen so neighbours stay apart for
+# colour-blind readers and every colour has 3:1 against the chart's surfaces in every scheme (checked in PAIRS_AA below)
+_SERIES_LIGHT = {"chart-1": "#257DE0", "chart-2": "#D9560F", "chart-3": "#00896E", "chart-4": "#A97400", "chart-5": "#C9407F", "chart-6": "#2F7D1F"}
+_SERIES_DARK = {"chart-1": "#338CED", "chart-2": "#E76624", "chart-3": "#00A888", "chart-4": "#D28E05", "chart-5": "#E24D8B", "chart-6": "#0AAC23"}
+for _k, _t in TOKENS.items():
+    _t.update(_SERIES_DARK if _t["scheme"] == "dark" else _SERIES_LIGHT)
+
 
 def valid(key):
     """A scheme a person or admin may choose (the six in NAMES); anything else is refused."""
@@ -138,6 +145,7 @@ PAIRS_AA = [("text-primary", "bg-canvas", 4.5), ("text-primary", "bg-surface", 4
             ("highlight-fg", "highlight-bg", 4.5), ("success-fg", "success-bg", 4.5), ("warning-fg", "warning-bg", 4.5), ("error-fg", "error-bg", 4.5), ("info-fg", "info-bg", 4.5),
             ("text-primary", "highlight-bg", 4.5), ("text-primary", "success-bg", 4.5), ("text-primary", "error-bg", 4.5), ("text-primary", "info-bg", 4.5), ("text-primary", "warning-bg", 4.5),
             ("border-strong", "bg-surface", 1.4), ("bg-surface", "success-fg", 3.0), ("bg-surface", "error-fg", 3.0), ("bg-surface", "accent-indicator", 3.0)]
+PAIRS_AA += [(f"chart-{n}", bg, 3.0) for n in range(1, 7) for bg in ("bg-surface", "bg-subtle", "bg-canvas")]     # chart bars are graphics: 3:1
 
 
 def check():

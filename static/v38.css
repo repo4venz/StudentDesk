@@ -50,3 +50,48 @@ table.confstates td { vertical-align: middle; }
   .deds { padding: var(--s2); }
   .pastsearch > * { flex: 1 1 100%; }
 }
+
+/* ------------------------------------------------------------------ 38.0 R5: surprise tests: lengths with Custom, and the live summary (step 4) */
+.sizes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); }
+.sizes > * { min-width: 0; }
+.inline-field { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s1); margin: 0; }
+.inline-field input { width: 6.5em; max-width: 100%; }
+#pick, #pick-h { scroll-margin-top: var(--s6); }
+.summary-panel { margin: var(--s4) 0 var(--s3); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.summary-panel h2 { margin-top: 0; }
+.summary-panel h3 { margin: var(--s3) 0 var(--s1); font-size: 1rem; }
+.summary-stats { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); margin: 0 0 var(--s2); color: var(--text-2); }
+.summary-stats > span { min-width: 0; }
+.summary-stats strong { color: var(--text); font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.summary-panel .rows li > span:last-child { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.summary-notes { margin: var(--s2) 0 0; padding-left: 1.2em; color: var(--text-2); }
+.summary-notes:empty { display: none; }
+.summary-notes li { overflow-wrap: anywhere; }
+.summary-notes .field-error { color: var(--danger); }
+
+/* ------------------------------------------------------------------ 38.0 R5: Overview, marks over time (overall) beside marks over time (subject wise) */
+body.overview .sheet.two.charts-two { grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); align-items: start; }
+.charts-two svg.chart { max-width: 100%; }
+svg.chart.mbars .grid { stroke: var(--border-subtle); stroke-width: 1; }
+/* the overall line chart (macros.html chart()): its navy line and white points were hard-coded and nearly invisible in the dark schemes (V38-B17) */
+svg.chart .line { stroke: var(--chart-1); }
+svg.chart .dot { fill: var(--surface); stroke: var(--danger); }
+svg.chart:not(.mbars) .grid { stroke: var(--border-subtle); }
+svg.chart:not(.mbars) text.ax { fill: var(--text-muted); }
+svg.chart.mbars .base { stroke: var(--border-strong); stroke-width: 1; }
+svg.chart.mbars text.ax { fill: var(--text-muted); font-size: 11px; }
+svg.chart.mbars .hit-area { fill: transparent; }
+svg.chart.mbars .hit:hover .hit-area { fill: var(--bg-hover); }
+svg.chart.mbars .s1 { fill: var(--chart-1); } svg.chart.mbars .s2 { fill: var(--chart-2); } svg.chart.mbars .s3 { fill: var(--chart-3); }
+svg.chart.mbars .s4 { fill: var(--chart-4); } svg.chart.mbars .s5 { fill: var(--chart-5); } svg.chart.mbars .s6 { fill: var(--chart-6); }
+.chart-legend { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); margin: var(--s2) 0 0; padding: 0; list-style: none; color: var(--text-2); font-size: .9rem; }
+.chart-legend li { display: inline-flex; align-items: center; gap: var(--s1); min-width: 0; overflow-wrap: anywhere; }
+.chart-legend .sw { flex: none; width: .8rem; height: .8rem; border-radius: 3px; }
+.sw-1 { background: var(--chart-1); } .sw-2 { background: var(--chart-2); } .sw-3 { background: var(--chart-3); }
+.sw-4 { background: var(--chart-4); } .sw-5 { background: var(--chart-5); } .sw-6 { background: var(--chart-6); }
+.chart-table { margin-top: var(--s2); }
+.chart-table summary { cursor: pointer; color: var(--primary); }
+.chart-table table { margin-top: var(--s2); }
+@media (forced-colors: active) {
+  svg.chart.mbars path, .chart-legend .sw { forced-color-adjust: none; }
+}

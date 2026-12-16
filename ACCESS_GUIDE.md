@@ -104,7 +104,8 @@ God mode is switched on only from the laptop, by a Windows administrator running
 | My children | Year, goals, practice or exam mode, missed questions coming back, passwords (typed, or random and never shown). |  |  | ✔ | ✔ |  |  | ✔ |
 | Set tests | Build a test for a child: kind, timer, practice or exam mode, opening and due dates. |  |  | ✔ |  |  |  | ✔ |
 | Test preview | Questions, marks and minutes of the test being chosen on Set a test. |  |  | ✔ |  |  |  | ✔ |
-| Surprise test | Pick topics or questions; the portal sets marks and timer. |  |  | ✔ |  |  |  | ✔ |
+| Surprise test | Pick topics or questions and a length (10, 20, 40, 60 marks or Custom); a summary shows exactly the test before it is set. |  |  | ✔ |  |  |  | ✔ |
+| Surprise test summary | The questions, marks, timer and subjects of the surprise test being chosen (step 4), for the parent's own children. |  |  | ✔ |  |  |  | ✔ |
 | Timers | Default timer for each kind of test. |  |  | ✔ |  |  |  | ✔ |
 | Upload marks | Upload the marking spreadsheet (checked by the integrity guard). |  |  | ✔ |  |  |  | ✔ |
 | Timetables | Make, copy, upload or photograph timetables and give them to a child. |  |  | ✔ |  |  |  | ✔ |

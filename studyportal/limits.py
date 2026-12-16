@@ -13,7 +13,7 @@ GROUPS = {
                {"POST"}, (10, 10), (5, 8)),
     "codes":  ({"login_code", "forgot_password", "activate_resend", "account_codes"},
                {"POST"}, (4, 5), (3, 4)),
-    "search": ({"question_search", "student_attempts", "parent_results", "help_page", "parent_audit", "admin_errors", "jump"},
+    "search": ({"question_search", "student_attempts", "parent_results", "help_page", "parent_audit", "admin_errors", "jump", "parent_surprise_preview"},
                {"GET"}, (60, 40), None),
     "upload": ({"parent_upload_eval", "parent_upload_questions", "parent_upload_import", "admin_restore_file", "admin_restore_test"},
                {"POST"}, (8, 6), None),

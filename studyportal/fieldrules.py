@@ -8,7 +8,7 @@ LIMITS = {
     "year": 20, "year_custom": 20, "portal_name": 80, "portal_url": 300, "portal_fqdn": 253, "public_host": 253, "smtp_host": 253, "host": 253, "ntfy_server": 300,
     "sms_webhook_url": 500, "smb_path": 300, "user": 128, "smb_user": 128, "folder": 300, "gdrive_folder": 200, "tz_custom": 64, "srv_custom": 500, "target": 254,
     "client_id": 200, "gdrive_client_id": 200, "enterprise_id": 30, "folder_id": 30, "user_id": 30, "note": 200, "title": 200, "sms_twilio_sid": 64, "sms_twilio_from": 20,
-    "port": 5, "smtp_port": 5, "public_port": 5, "offsite_every_days": 4, "offsite_keep_days": 4, "backup_every_days": 4, "backup_keep_days": 4, "minutes": 6,
+    "port": 5, "smtp_port": 5, "public_port": 5, "offsite_every_days": 4, "offsite_keep_days": 4, "backup_every_days": 4, "backup_keep_days": 4, "minutes": 6, "custom_marks": 4, "seed": 10,
     "susp_2fa_max": 4, "susp_forbidden_max": 4, "q": 200, "code": 60, "cap": 6,
 }
 SECRETS = ("password", "new", "new_password", "smtp_password", "passphrase", "client_secret", "gdrive_client_secret", "smb_password", "sms_twilio_token",

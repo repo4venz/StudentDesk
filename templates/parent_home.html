@@ -64,7 +64,10 @@
     {% if goals.goal_count %}{{ bar(100 if goals.count >= goals.goal_count else pct(goals.count, goals.goal_count)) }}{% endif %}{% endif %}
     {{ calendar(cal) }}</div>
 </section>
-<section class="sheet"><h2>Marks over time</h2>{{ chart(pts) }}</section>
+<section class="sheet two charts-two">
+  <div><h2>Marks over time (overall)</h2>{{ chart(pts) }}</div>
+  <div><h2>Marks over time (subject wise)</h2>{{ chart_months(months, 'Percentage of marks scored each month by subject, last six months')|safe }}</div>
+</section>
 
 {% if stu %}{% set pd = progress_for(stu.id) %}<section class="card"><h2>{{ stu.name }} at a glance</h2><div class="two-col">{{ chart_pie(pd.segs, 'Where the work is')|safe }}
   {{ chart_bars(pd.subject_plain[:6], 'Average score by subject')|safe }}</div><p><a class="btn small ghost" href="{{ url_for('parent_progress', student=stu.id) }}">See the full progress</a></p></section>{% endif %}

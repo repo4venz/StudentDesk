@@ -204,6 +204,7 @@ EXPECTED = {
     ('/parent/subject/<int:sid>/delete', 'POST'):                "LF33FFF33F",
     ('/parent/surprise', 'GET'):                                 "LF22FFF22F",
     ('/parent/surprise', 'POST'):                                "LF33FFF33F",
+    ('/parent/surprise/preview', 'GET'):                         "LF22FFF22F",
     ('/parent/time', 'GET'):                                     "LF222FF22F",
     ('/parent/timers', 'GET'):                                   "LF22FFF22F",
     ('/parent/timers', 'POST'):                                  "LF33FFF33F",

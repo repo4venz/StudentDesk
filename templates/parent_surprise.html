@@ -1,8 +1,8 @@
 {% extends "base.html" %}{% from "macros.html" import tip %}
 {% block content %}
-<h1>Surprise tests {{ tip('surprise', 'Choose topics or questions; the portal sets marks and the timer') }}</h1>
+<h1>Surprise tests {{ tip('surprise', 'Choose topics or questions and a length, check the summary, then set it') }}</h1>
 {% if kids|length > 1 %}<form method="get" class="switcher"><label>Child <select name="student" data-autosubmit="1">{% for k in kids %}<option value="{{ k.id }}" {{ 'selected' if k.id == kid.id }}>{{ k.name }}</option>{% endfor %}</select></label> <button class="btn small ghost">Show</button></form>{% endif %}
-<p>{{ kid.name }} is in <strong>{{ year }}</strong>. The portal sets the marks (from the question bank) and the timer (about a minute per mark).</p>
+<p>{{ kid.name }} is in <strong>{{ year }}</strong>. The marks come from the question bank. The timer is your default for surprise tests (<a href="{{ url_for('parent_timers') }}">Timers</a>) unless you type one in step 3.</p>
 <section class="sheet two">
   <div><h2>Areas to revise</h2>
     {% if weak %}<ul class="rows">{% for pct, sname, t in weak %}<li><span>{{ sname }}: {{ t.name }}</span><span class="tag tag-wait">{{ pct }}%</span></li>{% endfor %}</ul>
@@ -10,28 +10,43 @@
   <div><h2>Not tried yet</h2>
     {% if untried %}<ul class="rows">{% for sname, t in untried %}<li><span>{{ sname }}: {{ t.name }}</span></li>{% endfor %}</ul>{% else %}<p class="muted">Every topic has been tried.</p>{% endif %}</div>
 </section>
-<form method="post" class="sheet" id="surprise"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="student" value="{{ kid.id }}">
+<form method="post" class="sheet" id="surprise" data-preview="{{ url_for('parent_surprise_preview') }}" data-pick="{{ url_for('parent_surprise') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="student" value="{{ kid.id }}"><input type="hidden" name="seed" value="{{ seed }}">
   <h2>1. Choose subjects and topics</h2>
   {% for s in subjects %}<fieldset><legend>{{ s.name }}</legend>
-    {% for t in s.topics %}<label class="check"><input type="checkbox" name="topic" value="{{ t.id }}" {{ 'checked' if t.id in picked or (not picked and t.pct is not none and t.pct < 65) }}> {{ t.name }} <span class="muted small">({{ t.nq|plural('question', 'questions') }}{% if t.pct is not none %}, {{ t.pct }}% so far{% endif %})</span></label>{% endfor %}
+    {% for t in s.topics %}<label class="check"><input type="checkbox" name="topic" value="{{ t.id }}" {{ 'checked' if t.id in ticked }}> {{ t.name }} <span class="muted small">({{ t.nq|plural('question', 'questions') }}{% if t.pct is not none %}, {{ t.pct }}% so far{% endif %})</span></label>{% endfor %}
   </fieldset>{% else %}<p class="empty">No subjects for {{ year }} yet. Upload them under Questions.</p>{% endfor %}
   <h2>2. Length</h2>
-  <p>{% for k, v in sizes.items() %}<label class="check inline-check"><input type="radio" name="size" value="{{ k }}" {{ 'checked' if k == 'standard' }}> {{ k|title }} (about {{ v|plural('mark', 'marks') }})</label>{% endfor %}</p>
-  {% if questions %}<h2>Or pick individual questions</h2><p class="muted small">Tick questions to use exactly those. Marks are fixed by the portal.</p>
-    <div class="tscroll"><table class="data small">{% for q in questions %}<tr><td><label class="tick"><input type="checkbox" name="qid" value="{{ q.id }}" aria-label="Use {{ q.code }} {{ q.qno }}"></label></td><td class="nowrap">{{ q.topic }}</td><td class="nowrap">{{ q.code }} {{ q.qno }}</td><td>{{ (q.text or q.shared or '')[:110] }}</td><td class="num">{{ '%g'|format(q.marks) }}</td></tr>{% endfor %}</table></div>{% endif %}
+  {% set cur = fv.size if fv.size in sizes or fv.size == 'custom' else 'standard' %}
+  <p class="sizes">{% for k, v in sizes.items() %}<label class="check inline-check"><input type="radio" name="size" value="{{ k }}" {{ 'checked' if k == cur }}> {{ size_labels[k] }} (about {{ v|plural('mark', 'marks') }})</label>{% endfor %}
+    <label class="check inline-check"><input type="radio" name="size" value="custom" {{ 'checked' if cur == 'custom' }}> Custom</label>
+    <label class="inline-field">about <input type="number" name="custom_marks" id="custom_marks" min="1" max="{{ custom_max }}" step="1" inputmode="numeric" value="{{ fv.custom_marks }}" aria-label="Custom length in marks, from 1 to {{ custom_max }}"{% if choice_errors.custom_marks %} aria-invalid="true"{% endif %}> marks</label></p>
+  <p class="muted small">The portal takes whole questions from the ticked topics until it reaches the length, so the total can be a little over or under.</p>
+  <div id="pick">{% if questions %}<h2 id="pick-h" tabindex="-1">Or pick individual questions</h2><p class="muted small">Tick questions to use exactly those. Marks are fixed by the portal.</p>
+    <div class="tscroll"><table class="data small">{% for q in questions %}<tr><td><label class="tick"><input type="checkbox" name="qid" value="{{ q.id }}" aria-label="Use {{ q.code }} {{ q.qno }}" {{ 'checked' if q.id in picked_q }}></label></td><td class="nowrap">{{ q.topic }}</td><td class="nowrap">{{ q.code }} {{ q.qno }}</td><td>{{ (q.text or q.shared or '')[:110] }}</td><td class="num">{{ '%g'|format(q.marks) }}</td></tr>{% endfor %}</table></div>
+  {% elif pick_asked %}<p class="empty" id="pick-h" tabindex="-1">{{ 'No questions in the ticked topics yet. Choose other topics.' if picked else 'Tick at least one topic first, then show its questions.' }}</p>{% endif %}</div>
   <h2>3. Details (optional)</h2>
-  <div class="grid2"><label>Title <input name="title" placeholder="Surprise test" maxlength="60"></label><label>Note for {{ kid.name }} <input name="note" maxlength="120"></label></div>
-  <label class="check"><input type="checkbox" name="email" value="1" {{ 'checked' if kid.email }}> Email {{ kid.name }} about it{% if not kid.email %} (add their email on My children first){% endif %}</label>
-  <label>Timer in minutes <input name="minutes" inputmode="numeric" size="5" placeholder="default"> <span class="muted small">leave empty for your default (<a href="{{ url_for('parent_timers') }}">Timers</a>), 0 for no time limit</span></label>
+  <div class="grid2"><label>Title <input name="title" placeholder="Surprise test" maxlength="60" value="{{ fv.title }}"></label><label>Note for {{ kid.name }} <input name="note" maxlength="120" value="{{ fv.note }}"></label></div>
+  <label class="check"><input type="checkbox" name="email" value="1" {{ 'checked' if fv.email }}> Email {{ kid.name }} about it{% if not kid.email %} (add their email on My children first){% endif %}</label>
+  <label>Timer in minutes <input type="number" name="minutes" id="minutes" min="0" max="{{ timer_max }}" step="1" inputmode="numeric" placeholder="default" value="{{ fv.minutes }}"{% if choice_errors.minutes %} aria-invalid="true"{% endif %}> <span class="muted small">a whole number from 0 to {{ timer_max }}: leave it empty for your default (<a href="{{ url_for('parent_timers') }}">Timers</a>), 0 for no time limit</span></label>
   <fieldset class="modes"><legend>How should it run?</legend>
-    <label class="check"><input type="radio" name="mode" value="practice" checked> <strong>Practice mode</strong> (relaxed): the timer is shown, the child can go over the time (the timer goes negative) and hand in when ready.</label>
-    <label class="check"><input type="radio" name="mode" value="exam"> <strong>Exam mode</strong> (like school): instructions first, the rest of the portal closed, leaving the page recorded, and the paper handed in automatically when time runs out.</label></fieldset>
-  <div class="actions"><button class="btn">Set the surprise test</button>
-    <button class="btn ghost" formmethod="get" formaction="{{ url_for('parent_surprise') }}" name="pick" value="1">Show questions for the ticked topics</button></div>
+    <label class="check"><input type="radio" name="mode" value="practice" {{ 'checked' if fv.mode != 'exam' }}> <strong>Practice mode</strong> (relaxed): the timer is shown, the child can go over the time (the timer goes negative) and hand in when ready.</label>
+    <label class="check"><input type="radio" name="mode" value="exam" {{ 'checked' if fv.mode == 'exam' }}> <strong>Exam mode</strong> (like school): instructions first, the rest of the portal closed, leaving the page recorded, and the paper handed in automatically when time runs out.</label></fieldset>
+  <section class="summary-panel" id="summary" aria-labelledby="summary-h">
+    <h2 id="summary-h">4. Check before setting</h2>
+    <p class="summary-stats" aria-live="polite"><span><strong data-sum="questions">{{ summary.n }}</strong> <span data-sum="questions-word">{{ 'question' if summary.n == 1 else 'questions' }}</span></span>
+      <span><strong data-sum="marks">{{ '%g'|format(summary.total) }}</strong> <span data-sum="marks-word">{{ 'mark' if summary.total == 1 else 'marks' }}</span></span>
+      <span>Timer: <strong data-sum="timer">{{ summary.timer or 'set when questions are chosen' }}</strong></span></p>
+    <h3>Questions by subject</h3>
+    <ul class="rows" data-sum="subjects">{% for name, c in summary.subjects %}<li><span>{{ name }}</span><span>{{ c|plural('question', 'questions') }}</span></li>{% endfor %}</ul>
+    <p class="empty" data-sum="none"{% if summary.n %} hidden{% endif %}>Nothing chosen yet: tick a topic, or pick questions.</p>
+    <ul class="summary-notes" data-sum="notes">{% for n in summary.notes %}<li>{{ n }}</li>{% endfor %}{% for e in choice_errors.values() %}<li class="field-error">{{ e }}</li>{% endfor %}</ul>
+  </section>
+  <div class="actions"><button class="btn" data-set>Set the surprise test</button>
+    <button class="btn ghost" formmethod="get" formaction="{{ url_for('parent_surprise') }}#pick" formnovalidate name="pick" value="1">Show questions for the ticked topics</button></div>
 </form>
 <section class="sheet"><h2>Surprise tests for {{ kid.name }}</h2>
   {% if tests %}<div class="tscroll"><table class="data"><thead><tr><th>Set</th><th>Test</th><th class="num">Marks</th><th>Timer</th><th>Status</th><th></th></tr></thead><tbody>
-  {% for t in tests %}<tr><td class="nowrap">{{ fmt_time(t.created_at) }}</td><td>{{ t.title }}</td><td class="num">{{ '%g'|format(t.total_marks) }}</td><td>{{ t.time_limit }} min</td>
+  {% for t in tests %}<tr><td class="nowrap">{{ fmt_time(t.created_at) }}</td><td>{{ t.title }}</td><td class="num">{{ '%g'|format(t.total_marks) }}</td><td>{{ '%d min'|format(t.time_limit) if t.time_limit else 'no time limit' }}</td>
     <td>{% if not t.tid %}<span class="tag tag-open">not started</span>{% elif t.status == 'evaluated' %}<span class="tag tag-done">{{ '%g'|format(t.score) }} / {{ '%g'|format(t.total_marks) }}</span>{% elif t.status == 'submitted' %}<span class="tag tag-wait">to mark</span>{% else %}<span class="tag tag-open">in progress</span>{% endif %}</td>
     <td class="nowrap">{% if t.tid and t.status in ('submitted', 'evaluated') %}<a href="{{ url_for('parent_download_one', tid=t.tid) }}">Download for Claude</a> · <a href="{{ url_for('parent_attempt', tid=t.tid) }}">Open</a>{% endif %}</td></tr>{% endfor %}
   </tbody></table></div>
@@ -39,3 +54,4 @@
   {% else %}<p class="muted">None yet.</p>{% endif %}
 </section>
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='surprise.js') }}"></script>{% endblock %}

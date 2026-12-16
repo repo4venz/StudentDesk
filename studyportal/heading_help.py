@@ -67,6 +67,10 @@ H = {
     "Make a new timetable": "Creates a weekly timetable for a child, or for everyone.",
     "Marked work": "Work that has been evaluated, newest first, with the score.",
     "Marks over time": "One point per evaluated piece of work, as a percentage: a rising line means things are improving.",
+    "Marks over time (overall)": "One point per evaluated piece of work, as a percentage: a rising line means things are improving.",          # 38.0 R5
+    "Marks over time (subject wise)": "The percentage of marks scored in each subject, month by month, for the last six months. On a computer, point to a bar for its marks; Show as a table lists them all.",
+    "Questions by subject": "How many of the test's questions come from each subject. It changes as you change the topics, the length or the picked questions.",
+    "Or pick individual questions": "Tick questions to use exactly those instead of a length. They come from the topics ticked in step 1.",
     "Mixed topics": "Tests that cover several topics of the subject at once.",
     "Monday to Friday": "The timetable for school days.",
     "More detail": "Tables with every topic, section and question, for a closer look.",

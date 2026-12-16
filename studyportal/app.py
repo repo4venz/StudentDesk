@@ -292,7 +292,7 @@ def create_app(db_path=None):
                       "account_display", "account_calendar", "theme_switch",                          # SD-006: the relative's own display and calendar choices
                       "login", "login_code", "login_2fa", "forgot_password", "activate_resend", "activate", "reset_password", "reset_assigned_password",
                       "setup", "setup_restore", "recovery_console"}                                   # SD-006: sign-in and password-link pages answer as for anyone
-    VIEWER_NO = {"parent_set_test", "parent_surprise", "parent_upload_eval", "parent_timetables", "parent_timetable_edit", "admin_time", "undo_page", "parent_timers", "parent_marking", "parent_corrections", "parent_quick_mark", "parent_assignment_edit"}
+    VIEWER_NO = {"parent_set_test", "parent_surprise", "parent_surprise_preview", "parent_upload_eval", "parent_timetables", "parent_timetable_edit", "admin_time", "undo_page", "parent_timers", "parent_marking", "parent_corrections", "parent_quick_mark", "parent_assignment_edit"}
     STUDENT_ANYTIME = {"take", "save", "summary", "status", "logout", "password", "account_2fa", "media", "static", "home"}
 
     @app.before_request
@@ -1536,12 +1536,14 @@ def create_app(db_path=None):
 
     TEST_KINDS = {"quiz": ("Quiz", 10), "activity": ("Activity", 15), "homework": ("Homework", 20), "practice": ("Practice Test", 30), "mixed": ("Practice Test", 40)}
 
-    def pick_questions(pool, target_marks, by_count=False):
-        """Takes questions from each topic in turn until the target is reached (target = marks, or number of questions)."""
+    def pick_questions(pool, target_marks, by_count=False, rng=None):
+        """Takes questions from each topic in turn until the target is reached (target = marks, or number of questions).
+        rng: a seeded random.Random, so the same choice picks the same questions again (the surprise-test summary, 38.0 R5)."""
+        rng = rng or random
         topics = {}
         for r in pool: topics.setdefault(r["tname"] or "General", []).append(r)
-        for v in topics.values(): random.shuffle(v)
-        order = list(topics); random.shuffle(order); out, total = [], 0
+        for v in topics.values(): rng.shuffle(v)
+        order = list(topics); rng.shuffle(order); out, total = [], 0
         first = True                      # every chosen topic gets at least one question, even if one big question alone would reach the target
         while (total < target_marks or first) and any(topics.values()):
             for t in order:
@@ -1664,6 +1666,48 @@ def create_app(db_path=None):
                 "pct": round(100.0 * r["score"] / r["max_score"]), "name": f"{r['subject']}: {r['code']}"} for r in evaluated if r["max_score"] and r["score"] is not None][-20:]
         return pts
 
+    MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+    MONTHS_LONG = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+
+    def subject_months(sid, n=6):
+        """Marks scored each month by subject, the last n calendar months (this one included), for the Overview's subject-wise chart (38.0, D38-49).
+        Same rule as the by-section figures: evaluated attempts, marked questions worth marks. A question copied into a mixed test (a surprise
+        test) counts for the subject of the question it came from. A blank subject name shows as "Other subject"; past six subjects, the five
+        with the most marks available are kept and the rest join "Other subjects". Series keep the order the subjects were added in."""
+        now = timekeeper.now(); y, m = now.year, now.month; keys = []
+        for _ in range(n):
+            keys.insert(0, (y, m)); y, m = (y, m - 1) if m > 1 else (y - 1, 12)
+        months = [{"key": f"{yy:04d}-{mm:02d}", "label": MONTHS[mm - 1] + (f" {yy}" if i == 0 or mm == 1 else ""), "long": f"{MONTHS_LONG[mm - 1]} {yy}"}
+                  for i, (yy, mm) in enumerate(keys)]
+        start = months[0]["key"] + "-01"; yy, mm = keys[-1]; end = f"{yy + (mm == 12):04d}-{mm % 12 + 1:02d}-01"
+        when = "COALESCE(t.submitted_at, t.evaluated_at, t.started_at)"
+        rows = g.con.execute(
+            f"SELECT substr({when}, 1, 7) AS ym, CASE WHEN so.id IS NOT NULL THEN so.name ELSE s.name END AS subj, "
+            "CASE WHEN so.id IS NOT NULL THEN so.id ELSE s.id END AS subj_id, SUM(r.marks) AS got, SUM(q.marks) AS mx "
+            "FROM responses r JOIN questions q ON q.id = r.question_id JOIN attempts t ON t.id = r.attempt_id JOIN assessments x ON x.id = t.assessment_id "
+            "LEFT JOIN subjects s ON s.id = x.subject_id LEFT JOIN questions oq ON oq.id = q.source_qid LEFT JOIN assessments ox ON ox.id = oq.assessment_id "
+            "LEFT JOIN subjects so ON so.id = ox.subject_id "
+            f"WHERE t.student_id = ? AND t.status = 'evaluated' AND r.marks IS NOT NULL AND q.marks > 0 AND {when} >= ? AND {when} < ? "
+            "GROUP BY ym, subj, subj_id", (sid, start, end)).fetchall()
+        subj = {}                                            # name -> {"first": lowest subject id, "max": marks available, "cells": {ym: [got, max]}}
+        for r in rows:
+            name = (r["subj"] or "").strip() or "Other subject"
+            e = subj.setdefault(name, {"first": r["subj_id"] if r["subj_id"] is not None else 10 ** 12, "max": 0.0, "cells": {}})
+            if r["subj_id"] is not None: e["first"] = min(e["first"], r["subj_id"])
+            e["max"] += r["mx"] or 0; c = e["cells"].setdefault(r["ym"], [0.0, 0.0]); c[0] += r["got"] or 0; c[1] += r["mx"] or 0
+        names = list(subj)
+        if len(names) > 6:
+            keep = sorted(names, key=lambda k: (-subj[k]["max"], k.casefold()))[:5]
+            other = {"first": 10 ** 13, "max": 0.0, "cells": {}}
+            for k in names:
+                if k in keep: continue
+                for ym, (a, b) in subj.pop(k)["cells"].items():
+                    c = other["cells"].setdefault(ym, [0.0, 0.0]); c[0] += a; c[1] += b
+            subj["Other subjects"] = other
+        order = sorted(subj, key=lambda k: (k in ("Other subject", "Other subjects"), subj[k]["first"], k.casefold()))
+        return {"months": months, "series": [{"name": k, "n": i + 1, "cells": {ym: (round(a, 2), round(b, 2)) for ym, (a, b) in subj[k]["cells"].items()}}
+                                             for i, k in enumerate(order)]}
+
     @app.route("/student/progress")
     @login_required("student")
     def student_progress():
@@ -1684,7 +1728,7 @@ def create_app(db_path=None):
                "twofa": bool(g.user["totp_enabled"]), "online": g.settings.get("internet_mode", "off") != "off"}
         acts = g.con.execute("SELECT a.*, u.name FROM activity a LEFT JOIN users u ON u.id = a.user_id WHERE (a.user_id = ?" + in_kids("a.user_id").replace(" AND", " OR") + ") ORDER BY a.id DESC LIMIT 10", (g.user["id"],)).fetchall()
         return render_template("parent_home.html", stu=stu, st=st, notes=notes, waiting=waiting, acts=acts, secs=section_stats(stu["id"]) if stu else None,
-                               pts=chart_points(st["evaluated"]) if st else [], nbank=g.con.execute("SELECT COUNT(*) FROM assessments WHERE generated = 0").fetchone()[0],
+                               pts=chart_points(st["evaluated"]) if st else [], months=subject_months(stu["id"]) if stu else None, nbank=g.con.execute("SELECT COUNT(*) FROM assessments WHERE generated = 0").fetchone()[0],
                                assign=tracking.assignments(g.con, stu["id"]) if stu else [], goals=tracking.goals(g.con, g.settings, stu["id"]) if stu else None,
                                cal=tracking.calendar(g.con, stu["id"]) if stu else None, sec=sec)
 
@@ -2811,7 +2855,7 @@ def register_v12(app, h):
     login_required, log, J, caps, guarded, report_error = h["login_required"], h["log"], h["journal"], h["caps"], h["guarded"], h["report_error"]
 
     from . import charts as _charts
-    app.jinja_env.globals.update(chart_pie=_charts.pie, chart_bars=_charts.bars, chart_trend=_charts.trend)
+    app.jinja_env.globals.update(chart_pie=_charts.pie, chart_bars=_charts.bars, chart_trend=_charts.trend, chart_months=_charts.month_bars)
 
     def progress_for(sid):
         """Everything the progress pages show for one child: where the work stands, averages by subject, topic and kind, what's pending, and what needs more work."""

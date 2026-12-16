@@ -68,3 +68,53 @@ def trend(points, title):
     from .routes_v37 import uk_date                                # dates on pages the UK way (SD-015)
     for (lab, p), x, y in zip(points, xs, ys): out.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="4" fill="{band(p)}"><title>{_e(uk_date(lab))}: {p}%</title></circle>')
     out.append("</svg>"); return "".join(out)
+
+def _bar_path(x, w, y, base):
+    """A vertical bar with a 4 px rounded top (the data end) and a square foot on the baseline."""
+    r = min(4.0, w / 2, max(0.0, base - y))
+    return (f"M{x:.1f},{base:.1f}V{y + r:.1f}Q{x:.1f},{y:.1f} {x + r:.1f},{y:.1f}H{x + w - r:.1f}"
+            f"Q{x + w:.1f},{y:.1f} {x + w:.1f},{y + r:.1f}V{base:.1f}Z")
+
+def month_bars(d, title):
+    """d: app.subject_months() -> {"months": [{"key", "label", "long"}], "series": [{"name", "n", "cells": {key: (got, max)}}]}.
+    A grouped bar chart of the percentage of marks scored each month, one colour per subject (theme tokens --chart-1..6, which follow
+    the subject, not its rank), with a legend, a tooltip on each bar and the same numbers as a table (38.0, D38-49)."""
+    months, series = (d or {}).get("months") or [], (d or {}).get("series") or []
+    if not series: return '<p class="muted">The chart appears once some work from the last six months has been marked.</p>'
+    W, H, L, R, T, B = 440, 230, 40, 6, 12, 30
+    base = H - B; ph = base - T; band = (W - L - R) / max(1, len(months)); k = len(series)
+    bw = max(3.0, min(24.0, (band * 0.84) / k - 2)); gw = k * bw + (k - 1) * 2
+    def y_of(p): return base - ph * max(0, min(100, p)) / 100
+    out = [f'<svg class="chart mbars" viewBox="0 0 {W} {H}" role="img" aria-label="{_e(title)}"><title>{_e(title)}</title>']
+    for g_ in (0, 25, 50, 75, 100):
+        y = y_of(g_)
+        out.append(f'<line x1="{L}" x2="{W - R}" y1="{y:.1f}" y2="{y:.1f}" class="{"base" if g_ == 0 else "grid"}"/>'
+                   f'<text x="{L - 6}" y="{y + 4:.1f}" class="ax" text-anchor="end">{g_}%</text>')
+    for i, m in enumerate(months):
+        x0 = L + band * i; gx = x0 + (band - gw) / 2
+        out.append(f'<text x="{x0 + band / 2:.1f}" y="{H - 10}" class="ax" text-anchor="middle">{_e(m["label"])}</text>')
+        for j, s in enumerate(series):
+            cell = s["cells"].get(m["key"])
+            if not cell or not cell[1]: continue
+            got, mx = cell; p = round(100.0 * got / mx); x = gx + j * (bw + 2)
+            y = min(y_of(p), base - 2)                                       # a 0% month still shows a 2 px stub to hover
+            tip = f'{s["name"]}, {m["long"]}: {p}% ({got:g} of {mx:g} marks)'
+            out.append(f'<g class="hit"><title>{_e(tip)}</title><rect x="{x - 1:.1f}" y="{T}" width="{bw + 2:.1f}" height="{ph:.1f}" class="hit-area"/>'
+                       f'<path class="s{s["n"]}" d="{_bar_path(x, bw, y, base)}"/></g>')
+    out.append("</svg>")
+    if k >= 2:
+        out.append('<ul class="chart-legend">' + "".join(f'<li><span class="sw sw-{s["n"]}" aria-hidden="true"></span>{_e(s["name"])}</li>' for s in series) + "</ul>")
+    else:
+        out.append(f'<p class="muted small">Only {_e(series[0]["name"])} has marked work in these months.</p>')
+    rows = []
+    for m in months:
+        tds = []
+        for s in series:
+            cell = s["cells"].get(m["key"])
+            tds.append(f'<td class="num">{round(100.0 * cell[0] / cell[1])}% <span class="muted small">({cell[0]:g} of {cell[1]:g})</span></td>'
+                       if cell and cell[1] else '<td class="num muted">none</td>')
+        rows.append(f'<tr><th scope="row">{_e(m["long"])}</th>{"".join(tds)}</tr>')
+    out.append('<details class="chart-table"><summary>Show as a table</summary><div class="tscroll"><table class="data">'
+               f'<caption class="sr-only">{_e(title)}</caption><thead><tr><th scope="col">Month</th>'
+               + "".join(f'<th scope="col" class="num">{_e(s["name"])}</th>' for s in series) + f'</tr></thead><tbody>{"".join(rows)}</tbody></table></div></details>')
+    return "".join(out)

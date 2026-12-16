@@ -67,7 +67,7 @@ art("repeat", "Questions you got wrong come back", "student parent", "Questions 
     "Separately, Review today on your desk brings each missed question back after 1, 3, 7 and 21 days; after 4 right answers in a row it's mastered and stops coming back. "
     "'Practise my mistakes' makes a test of every question you've lost marks on, whether it's due or not.")
 art("surprise-student", "Surprise tests", "student", "Your parent can set a surprise test; it appears on My desk with its own timer.",
-    "A surprise test from your parent appears at the top of My desk. The portal sets the marks and the timer. Do your best, hand it in, and your parent will get it marked.")
+    "A surprise test from your parent appears at the top of My desk. Your parent chooses the topics, the length and the timer (or no time limit). Do your best, hand it in, and your parent will get it marked.")
 # ---------------------------------------------------------------- parent
 art("children", "My children", "parent", "See and help only the children linked to you; set their school year, goals and work.",
     "My children lists the children linked to your account. For each one you can set their school year (for example move them up to Year 8), "
@@ -78,15 +78,23 @@ art("years", "School years and moving up a year", "parent admin", "Subjects belo
 art("upload", "Adding subjects and questions for any year", "parent admin", "Download a template, fill it in (or ask Claude to), choose the year and upload.",
     "On Questions: download the blank template, which includes a prompt you can give Claude. Each row is one question with its answer and marks; the Year column says which school year it's for. "
     "Upload the file, choose the year for rows without one, check the preview, then Import. New subjects are created automatically.")
-art("surprise", "Setting a surprise test", "parent", "Choose a child, subjects and topics (or single questions); the portal sets the marks and timer.",
-    "Open Set tests > Surprise test. Choose the child; the page suggests their weaker areas. Tick subjects and topics, or pick individual questions, and choose a length. "
-    "The marks come from the Question bank and the timer is set by the portal (about a minute per mark). The test appears on the child's desk straight away. "
+art("surprise", "Setting a surprise test", "parent", "Choose a child, topics (or single questions) and a length; check the summary, then set it.",
+    "Open Set tests > Surprise test. Choose the child; the page suggests their weaker areas. 1. Tick subjects and topics. 2. Choose a length: Short (about 10 marks), "
+    "Standard (about 20), Long (about 40), Very long (about 60) or Custom, where you type a target from 1 to 200 marks. Questions keep their own marks, so the test "
+    "can be a little over or under the target, and shorter if the topics don't have enough questions. Or press Show questions for the ticked topics: the list opens "
+    "below without leaving the page, and the test then has exactly the questions you tick. 3. Optionally give it a title, a note and a timer: leave the Timer box "
+    "empty for your default for surprise tests (Timers), or type 0 to 300 minutes, where 0 means no time limit. 4. Check before setting shows the number of "
+    "questions, the total marks, the timer and the questions from each subject; it changes as you change the choices, and it is exactly the test Set makes. "
+    "The test appears on the child's desk straight away, and the message, notification and email all state its timer. "
     "When it's handed in, download it for Claude from the list, and upload Claude's marked file under Results > Upload an evaluation.")
 art("evaluate", "Marking work with Claude", "parent", "Download the answers as Excel, ask Claude to mark them, upload the file back.",
     "On Results, choose handed-in work and press Download for Claude. In claude.ai, attach the file and paste the prompt from its first sheet. "
     "Claude fills in the marks, why marks were lost and what a full-mark answer looks like. Upload Claude's file under Results > Upload an evaluation. The child then sees the marks and feedback.")
 art("progress", "Progress, calendar and reports", "parent", "Overview and Progress show marks over time, strong and weak areas, scheduled work and the study calendar.",
-    "Overview shows the latest work, weak areas and a study calendar. Progress shows marks by topic and section. A weekly report is emailed on Sunday evenings if the admin has set up email.")
+    "Overview shows the latest work, weak areas and a study calendar. Its two charts sit side by side on a wide screen and one above the other on a phone: "
+    "Marks over time (overall) has one point per evaluated piece of work, and Marks over time (subject wise) has a bar for each subject in each of the last six months, "
+    "showing the percentage of marks scored that month. A question in a mixed test counts for its own subject. On a computer, point to a bar for its marks; "
+    "Show as a table lists them all. Progress shows marks by topic and section. A weekly report is emailed on Sunday evenings if the admin has set up email.")
 art("time-parent", "Portal time", "parent admin", "Choose the portal's time zone, extra clocks and the time servers it checks against.",
     "Open Time. Choose the portal's time zone and any extra clocks (for example India) from the lists, or choose Other and type one. "
     "Choose which official time servers to check against; the UK National Physical Laboratory servers are already chosen. Press Check the time now to test.")
@@ -449,7 +457,7 @@ art("admin-database", "Database check and permanent IDs", "admin", "Every subjec
 
 art("timers", "Default timers", "parent", "Choose the default timer for each kind of test; change it when setting a test or on the Questions page.",
     "Choose from the list: 1 minute per mark (the timer fits each test), No time limit (the clock still counts up), or a number of minutes from 5 to 180. Open Timers. For quizzes, homework, activity sheets, practice tests and surprise tests choose minutes, 'marks' (1 minute per mark) or 'none'. The portal's defaults are 15 minutes for quizzes, "
-    "30 for homework and activity sheets, and 1 minute per mark for practice and surprise tests. When you set a test, type other minutes in the Timer box, or leave it empty for the default. "
+    "30 for homework and activity sheets, and 1 minute per mark for practice and surprise tests. When you set a test, type other minutes in the Timer box, or leave it empty for the default; on Surprise test the box takes 0 to 300 minutes, and 0 means no time limit. "
     "Tick 'also use it for ... already in the Question bank' to change existing tests too. A test that has already started keeps the timer it started with.")
 art("download-claude", "Downloading questions to add more with Claude", "parent", "Download every year and subject, or one of them, with a 'For Claude' sheet; Claude writes new questions without touching existing ones.",
     "On Questions, choose Every year or a year, Every subject or a subject, and press Download. The file has every question, answer, mark and permanent ID, and a 'For Claude' sheet with a summary "

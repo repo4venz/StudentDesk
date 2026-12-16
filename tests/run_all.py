@@ -1120,7 +1120,7 @@ def v7_groups(app, D, dbp, con, MAIL):
     STUDENT = {"student_home", "student_progress", "find_tests", "timetable_page", "student_flashcards", "work_list", "jump", "student_attempts"}
     CONTENT_EXTRA = {"parent_years", "undo_page"}
     PARENT = {"parent_home", "parent_activity", "parent_progress", "parent_results", "parent_set_test", "parent_students", "parent_surprise", "parent_upload_eval", "find_tests", "admin_time",
-              "timetable_page", "parent_timetables", "parent_years", "undo_page", "parent_timers", "parent_marking", "parent_quick_mark", "parent_corrections", "settings_claude", "parent_set_test_preview", "parent_assignments", "work_list", "parent_time", "jump",
+              "timetable_page", "parent_timetables", "parent_years", "undo_page", "parent_timers", "parent_marking", "parent_quick_mark", "parent_corrections", "settings_claude", "parent_set_test_preview", "parent_surprise_preview", "parent_assignments", "work_list", "parent_time", "jump",
               "parent_content", "question_search", "parent_blank_evaluation", "parent_blank_template", "parent_export_all", "parent_template"}
     ADMIN = {"admin_general", "settings_claude", "admin_errors", "admin_errors_download", "admin_health", "admin_versions", "admin_database", "admin_certs", "admin_home", "admin_offsite", "admin_otp", "admin_time", "admin_users", "parent_audit", "parent_audit_download", "parent_backups", "parent_firewall",
              "parent_firewall_bat", "parent_firewall_windows", "parent_network", "parent_security", "parent_settings", "admin_security_feed", "admin_under_attack", "admin_security_recovery"}
@@ -1869,7 +1869,7 @@ def v13_groups():
     PUBLIC = {"login", "login_code", "login_2fa", "setup", "forgot_password", "activate_resend", "help_public"}          # 38.0: help with signing in is for everyone
     STU = {"student_home", "find_tests", "timetable_page", "student_progress", "student_flashcards", "work_list", "jump", "student_attempts"}
     PAR = {"parent_home", "parent_results", "parent_progress", "parent_activity", "parent_students", "find_tests", "timetable_page", "parent_assignments", "work_list", "parent_time", "jump"}
-    PAR_FULL = PAR | {"parent_corrections", "parent_quick_mark", "parent_set_test_preview", "settings_claude", "parent_marking", "parent_set_test", "parent_surprise", "parent_timers", "parent_upload_eval", "parent_timetables", "undo_page", "admin_time",
+    PAR_FULL = PAR | {"parent_corrections", "parent_quick_mark", "parent_set_test_preview", "parent_surprise_preview", "settings_claude", "parent_marking", "parent_set_test", "parent_surprise", "parent_timers", "parent_upload_eval", "parent_timetables", "undo_page", "admin_time",
                       "parent_content", "question_search", "parent_years", "parent_export_all", "parent_template", "parent_blank_template", "parent_blank_evaluation"}
     AUD = {"admin_home", "admin_users", "parent_security", "parent_audit", "parent_audit_download", "admin_errors_download", "admin_health", "admin_database", "admin_versions", "admin_errors",
            "admin_security_feed", "admin_under_attack", "admin_security_recovery"}              # 38.0 R2: the security pages (auditors read only)
@@ -1906,7 +1906,7 @@ def v13_groups():
                 if href not in seen: queue.append(href)
         return eps
     for k in ("student", "guardian", "viewer", "admin", "auditor"):
-        hidden = sorted((allowed[k] - reach(clients[k])) - {"login", "login_code", "login_2fa", "setup", "logout", "home", "ping", "parent_set_test_preview", "forgot_password", "activate_resend", "help_public"})       # ping is called by the page, not opened; help_public is on the sign-in page
+        hidden = sorted((allowed[k] - reach(clients[k])) - {"login", "login_code", "login_2fa", "setup", "logout", "home", "ping", "parent_set_test_preview", "parent_surprise_preview", "forgot_password", "activate_resend", "help_public"})       # ping is called by the page, not opened; help_public is on the sign-in page
         check(f"{dict(AG.ROLES)[k]}: every page they may open is linked from their menus", not hidden, str(hidden))
 
     group("PEN. Penetration tests")
