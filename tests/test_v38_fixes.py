@@ -391,3 +391,17 @@ def test_b25_an_excel_file_that_cant_be_made_never_stops_a_hand_in(portal, clien
     from studyportal import config
     logged = [e for e in problems.entries(config.paths(p.dir)["data"]) if e.get("title") == "The Excel file for an emailed hand-in couldn't be made"]
     assert logged and "cannot build the workbook" in logged[0].get("technical", "") and logged[0].get("area") == "EXCEL"
+
+
+# ------------------------------------------------------------------------------------------------ B19 (UAT-08): Set a test's preview
+def test_b19_the_preview_takes_the_write_lock_and_keeps_nothing(portal, clients, monkeypatch):
+    """The sample test is built and removed inside one write transaction (the SD-009 pattern), so another save can't make it fail at once."""
+    from studyportal import db
+    calls = []
+    real = db.begin_write
+    monkeypatch.setattr(db, "begin_write", lambda con: (calls.append(1), real(con))[1])
+    before = portal.one("SELECT COUNT(*), COALESCE(MAX(id), 0) FROM assessments")
+    tid = portal.one("SELECT id FROM topics ORDER BY id LIMIT 1")[0]
+    r = clients["parent"].get(f"/parent/set-test/preview?what=t:{tid}&kind=quiz")
+    assert r.status_code == 200 and r.get_json()["ok"] is True and calls
+    assert portal.one("SELECT COUNT(*) FROM assessments")[0] == before[0]

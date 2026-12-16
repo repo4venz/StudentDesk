@@ -45,7 +45,8 @@ def register(app, h):
         elif what.startswith("t:") and whole_number(what[2:]):
             tp = g.con.execute("SELECT subject_id FROM topics WHERE id = ?", (int(what[2:]),)).fetchone(); subject, topic = (str(tp["subject_id"]) if tp else "0"), int(what[2:])
         else: return jsonify(ok=False)
-        g.con.commit(); aid, title = h["build_test"](kid, kind, subject, topic)
+        g.con.commit(); db.begin_write(g.con)                          # V38-B19: the write lock first (SD-009), so the sample can't fail half-way
+        aid, title = h["build_test"](kid, kind, subject, topic)
         if not aid: g.con.rollback(); return jsonify(ok=False, msg=title)
         x = g.con.execute("SELECT x.*, s.name AS subject, s.year FROM assessments x JOIN subjects s ON s.id = x.subject_id WHERE x.id = ?", (aid,)).fetchone()
         n = g.con.execute("SELECT COUNT(*) FROM questions WHERE assessment_id = ?", (aid,)).fetchone()[0]

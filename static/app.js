@@ -388,6 +388,7 @@
     if (card) card.hidden = card.getAttribute("data-existing") !== v;
     if (kind) kind.disabled = v.indexOf("a:") === 0;
     var who = kid ? txt(kid) : "";
+    if (v && sum.getAttribute("data-preview") && window.fetch) return;     // V38-B19: the preview below says it once its answer is in (no in-between rewrites that move the form)
     sum.textContent = v.indexOf("a:") === 0 ? "You're setting an existing test as it is" + (who ? " for " + who : "") + "." :
       (v ? "You're building a new " + (kind ? txt(kind).toLowerCase() : "test") + (who ? " for " + who : "") + " covering " + txt(what) + "." : "Choose what the test should cover.");
   }
@@ -437,17 +438,20 @@
   var form = document.querySelector("form.sheet.form"); if (!form) return; var url = sum.getAttribute("data-preview"), seq = 0;
   function v(n) { var e = form.querySelector("[name=" + n + "]"); return e ? e.value : ""; }
   function kindLabel(k) { return { "Practice Test": "Practice test", "Surprise Test": "Surprise test", "Activity": "Activity sheet" }[k] || k; }
+  function hold() { var h = sum.getBoundingClientRect().height; if (h > (parseFloat(sum.style.minHeight) || 0)) sum.style.minHeight = h + "px"; }   // V38-B19: it never shrinks, so "Set the test" never jumps up
+  function done() { hold(); sum.classList.remove("is-updating"); sum.removeAttribute("aria-busy"); }
   function preview() {
     var what = v("what"); if (!what) return; var my = ++seq;
     var q = "?what=" + encodeURIComponent(what) + "&kind=" + encodeURIComponent(v("kind") || "quiz") + "&student=" + encodeURIComponent(v("student"));
-    sum.innerHTML = '<span class="skeleton w80"></span><span class="skeleton w60"></span>';
+    hold(); sum.classList.add("is-updating"); sum.setAttribute("aria-busy", "true");      // the last summary stays, dimmed, until the new one is in
     fetch(url + q, { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (d) {
       if (my !== seq) return;
-      if (!d.ok) { sum.textContent = d.msg || "Choose what the test should cover."; return; }
+      if (!d.ok) { sum.textContent = d.msg || "Choose what the test should cover."; done(); return; }
       var mins = v("minutes") ? v("minutes") : d.minutes;
       sum.textContent = (d.existing ? "Setting an existing test: " : "New test: ") + d.title + ". " + d.where + " · " + kindLabel(d.kind) + " · " + d.questions + " questions · " +
         (Math.round(d.marks * 10) / 10) + " marks · " + (mins ? mins + " minutes" : "no time limit") + (d.existing ? "" : " (similar questions are picked when you press Set the test)");
-    }).catch(function () {});
+      done();
+    }).catch(function () { if (my === seq) done(); });
   }
   form.addEventListener("change", preview); preview();
 })();

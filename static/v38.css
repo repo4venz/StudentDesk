@@ -113,3 +113,7 @@ svg.chart.pie circle.k-chart-neutral { stroke: var(--chart-neutral); } svg.chart
 @media (forced-colors: active) {
   svg.chart.pie circle, svg.chart.pie rect, svg.chart.bars rect, svg.chart.trend circle { forced-color-adjust: none; }
 }
+
+/* V38-B19 (UAT-08): Set a test's summary keeps room for its usual length, so "Set the test" below doesn't move while it changes */
+#setsummary { min-height: 4.8em; min-height: 3lh; }
+@media (max-width: 600px) { #setsummary { min-height: 8em; min-height: 5lh; } }
