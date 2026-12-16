@@ -294,7 +294,7 @@ art("review-today", "Review today", "student parent", "Questions you got wrong c
     "Spacing practice out like this is one of the best-proven ways to remember things for exams.")
 art("fix-it", "Fix it: correcting answers after marking", "student parent", "After marking, fix a wrong answer before seeing the full-mark answer, and win back half the marks you lost.",
     "On your results, a question you lost marks on shows Fix it first. Press Fix it, read the feedback and write a better answer. Multiple choice is checked at once; written answers go to a parent to check. "
-    "Right this time? You win back half the marks you lost (your first mark stays as it was). The full-mark answer appears after you've tried, or press 'Show me the answer instead' (that question can then no longer be fixed). "
+    "Right this time? You win back half the marks you lost (your first mark stays as it was). The full-mark answer appears after you've tried, or press 'Show me the answer instead' (that question can then no longer be fixed). Each question can be fixed once: opening its Fix it page again shows what happened (sent to a parent, marks won back, or answer shown) and a link back to your results. "
     "Parents: Evaluate work > Corrections to check (also under Action needed): press Right or Not yet; your child is told.")
 art("confidence", "How sure are you?", "student parent", "Mark each answer Sure, Not sure or Guess; the portal shows where you were sure but wrong.",
     "Under each question in a test, choose Sure, Not sure or Guess (you don't have to). After marking, My progress lists 'Sure, but not right': these show a misunderstanding, the most useful thing to fix. "
