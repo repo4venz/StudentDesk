@@ -105,3 +105,6 @@ main.wrap { padding-bottom: max(var(--s5), calc(var(--s4) + env(safe-area-inset-
 /* SD-018: section tabs keep the width of their words and the row scrolls sideways (the phone rule min-width: 44px had replaced
    the automatic minimum, so the tabs shrank below their words and ran into each other) */
 nav.subnav .subnav-in > a { flex: 0 0 auto; }
+/* SD-022: a badge beside a choice keeps its words, and wraps under them when there's no room */
+label.check { flex-wrap: wrap; }
+label.check > .tag { flex: 0 0 auto; white-space: nowrap; align-self: center; }

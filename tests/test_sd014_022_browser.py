@@ -89,3 +89,14 @@ def test_sd021_chart_links_are_reachable_named_and_show_focus(site, new_context)
     assert seen, "Tab never reaches a chart link"
     assert all(f["ring"] and f["inview"] for f in seen), seen
     assert all(f["name"] and f["name"] != "a" for f in seen), seen               # each is named by the words it shows
+
+
+# ------------------------------------------------------------------ SD-022
+def test_sd022_the_not_set_badge_keeps_its_words_on_a_phone(site, new_context):
+    page = as_("admin", site, new_context, PHONE)
+    visit(page, site, "/parent/settings")
+    badge = page.locator("label.check .tag").first
+    assert badge.is_visible()
+    assert page.evaluate("() => { const e = document.querySelector('label.check .tag'); return e.scrollWidth <= e.clientWidth + 1; }")
+    r = page.evaluate(PROBE, True)
+    assert not r["clipped"], r["clipped"]
