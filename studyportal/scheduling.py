@@ -52,16 +52,33 @@ def status(con, a):
             "score": t["score"], "max": t["max_score"]}
 
 
+def child_name_for_viewer(con, student_id, name):
+    """SD-008: a child's name only for someone who may see that child (the child, their linked parents and relatives, god mode, or no one signed in,
+    as in scripts); anyone else reads "a child in another family" (or "a child" for accounts with no family, such as admins)."""
+    try:
+        from flask import g, has_request_context
+        if not has_request_context() or g.get("user") is None: return name
+        u = g.user
+    except (ImportError, RuntimeError): return name
+    if u["role"] == "god" or u["id"] == student_id: return name
+    if u["role"] == "parent" and con.execute("SELECT 1 FROM parent_links WHERE parent_id = ? AND student_id = ?", (u["id"], student_id)).fetchone(): return name
+    return "a child in another family" if u["role"] in ("parent", "student") else "a child"
+
+
 def in_use(con, aid, ignore_assignments=()):
     """Why this test can't be changed, hidden or deleted now (it's scheduled, to do, being worked on or waiting for evaluation for a child), or None.
     Tests keep their integrity while they're in motion; reschedule or cancel the work itself on Scheduled work instead."""
-    r = con.execute("SELECT u.name, t.status FROM attempts t JOIN users u ON u.id = t.student_id WHERE t.assessment_id = ? AND t.status IN ('in_progress', 'submitted') ORDER BY t.id DESC LIMIT 1", (aid,)).fetchone()
-    if r: return f"{r['name']} is working on it" if r["status"] == "in_progress" else f"{r['name']}'s attempt is waiting for evaluation"
+    r = con.execute("SELECT u.id, u.name, t.status FROM attempts t JOIN users u ON u.id = t.student_id WHERE t.assessment_id = ? AND t.status IN ('in_progress', 'submitted') ORDER BY t.id DESC LIMIT 1", (aid,)).fetchone()
+    if r:
+        who = child_name_for_viewer(con, r["id"], r["name"])
+        return f"{who} is working on it" if r["status"] == "in_progress" else (f"{who}'s attempt is waiting for evaluation" if who == r["name"] else f"an attempt by {who} is waiting for evaluation")
     ign = tuple(i for i in ignore_assignments if isinstance(i, int))
-    r = con.execute("SELECT u.name, a.available_from FROM assignments a JOIN users u ON u.id = a.student_id WHERE a.assessment_id = ? AND NOT EXISTS (SELECT 1 FROM attempts t "
+    r = con.execute("SELECT u.id, u.name, a.available_from FROM assignments a JOIN users u ON u.id = a.student_id WHERE a.assessment_id = ? AND NOT EXISTS (SELECT 1 FROM attempts t "
                     "WHERE t.assessment_id = a.assessment_id AND t.student_id = a.student_id AND t.started_at >= a.created_at)" + (f" AND a.id NOT IN ({','.join('?' * len(ign))})" if ign else "")
                     + " ORDER BY a.id DESC LIMIT 1", (aid,) + ign).fetchone()
-    if r: return f"it's scheduled for {r['name']}" if r["available_from"] and r["available_from"] > db.now() else f"it's set for {r['name']} and still to do"
+    if r:
+        who = child_name_for_viewer(con, r["id"], r["name"])
+        return f"it's scheduled for {who}" if r["available_from"] and r["available_from"] > db.now() else f"it's set for {who} and still to do"
     return None
 
 

@@ -110,7 +110,7 @@ ROLE_INFO = {
 OPERATIONS = [
     ("Take tests: type, choose options, rough work, draw, flag, hand in, end early", "student"),
     ("See own results, progress and timetable", "student"),
-    ("Change own password, email, description, 2-step sign-in", "student guardian viewer admin auditor"),
+    ("Change own password, email, description, display and calendar choices, 2-step sign-in", "student guardian viewer admin auditor"),
     ("See children's results, progress, activity and timetable", "guardian viewer god"),
     ("Evaluate work (spreadsheet, on screen or with Claude); close unfinished work", "guardian god"),
     ("Set tests and surprise tests; choose timer and practice or exam mode", "guardian god"),

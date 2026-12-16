@@ -37,11 +37,11 @@
   <label class="check"><input type="checkbox" name="confirm_all" value="1"> <strong>Force update:</strong> apply every change listed below, including new pictures (questions in tests that are in use still wait until they're evaluated)</label>
   {% for r in changed_rows %}{% set d = r.diff %}{% if d.changed or d.missing %}
   <h4>{{ r.subject }}: {{ r.code }} <span class="muted small">({{ d.changed|length }} changed, {{ d.missing|length }} missing from the file, {{ d.new|length }} new, {{ d.same }} the same)</span></h4>
-  <div class="tscroll"><table class="data small diff"><thead><tr><th><input type="checkbox" data-checkall="confirm" aria-label="Tick every change listed"></th><th>Q No</th><th>What would change</th><th>In the portal now</th><th>In the file</th></tr></thead><tbody>
-    {% for c in d.changed %}<tr><td><input type="checkbox" name="confirm" value="{{ c.key }}" aria-label="Update question {{ c.qno }}"></td><td>{{ c.qno }}</td><td>Update: {{ c.what|join(', ') }}</td>
+  <div class="tscroll"><table class="data small diff"><thead><tr><th><label class="tick"><input type="checkbox" data-checkall="confirm" aria-label="Tick every change listed"></label></th><th>Q No</th><th>What would change</th><th>In the portal now</th><th>In the file</th></tr></thead><tbody>
+    {% for c in d.changed %}<tr><td><label class="tick"><input type="checkbox" name="confirm" value="{{ c.key }}" aria-label="Update question {{ c.qno }}"></label></td><td>{{ c.qno }}</td><td>Update: {{ c.what|join(', ') }}</td>
       <td>{{ c.old.text[:160] }}{% if 'answer' in c.what %}<br><span class="muted small">Answer: {{ c.old.answer[:80] }}</span>{% endif %}{% if 'marks' in c.what %}<br><span class="muted small">{{ c.old.marks|plural('mark', 'marks') }}</span>{% endif %}</td>
       <td>{{ c.new.text[:160] }}{% if 'answer' in c.what %}<br><span class="muted small">Answer: {{ c.new.answer[:80] }}</span>{% endif %}{% if 'marks' in c.what %}<br><span class="muted small">{{ c.new.marks|plural('mark', 'marks') }}</span>{% endif %}</td></tr>{% endfor %}
-    {% for m in d.missing %}<tr><td><input type="checkbox" name="confirm" value="{{ m.key }}" aria-label="Remove question {{ m.qno }}"></td><td>{{ m.qno }}</td><td><strong>Remove</strong> (not in the file)</td><td>{{ m.old.text[:160] }}</td><td class="muted">not in the file</td></tr>{% endfor %}
+    {% for m in d.missing %}<tr><td><label class="tick"><input type="checkbox" name="confirm" value="{{ m.key }}" aria-label="Remove question {{ m.qno }}"></label></td><td>{{ m.qno }}</td><td><strong>Remove</strong> (not in the file)</td><td>{{ m.old.text[:160] }}</td><td class="muted">not in the file</td></tr>{% endfor %}
   </tbody></table></div>{% endif %}{% endfor %}{% endif %}
   {% if rows|selectattr('exists')|list %}
   <p>Some codes are already in the portal:</p>

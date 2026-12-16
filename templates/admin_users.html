@@ -63,19 +63,19 @@
   </div>{% endif %}
 </section>
 {% endfor %}
-{% endif %}{% if read_only %}<p class="muted">You have read-only access.</p>{% else %}<section class="sheet narrow-ish">
+{% endif %}{% if read_only %}<p class="muted">You have read-only access.</p>{% else %}<section class="sheet narrow-ish" id="add">
   <h2>Add an account</h2>
   <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="create">
-    <label>Role <select name="role"><option value="parent">Parent</option><option value="student">Student</option>{% if me.role == 'god' %}<option value="admin">Admin</option>{% endif %}</select></label>
-    <label>User type (least privilege: choose the lowest that's enough) <select name="user_type">{% for role, types in user_types.items() %}{% if role != 'admin' or me.role == 'god' %}<optgroup label="{{ role|title }}">{% for t, l in types %}<option value="{{ t }}">{{ l }}</option>{% endfor %}</optgroup>{% endif %}{% endfor %}</select></label>
-    <label>Name <input name="name" required></label>
-    <label>Username <input name="username" autocapitalize="none" required></label>
+    <label>Role <select name="role" data-role-select>{% for v, l in [('parent', 'Parent'), ('student', 'Student')] + ([('admin', 'Admin')] if me.role == 'god' else []) %}<option value="{{ v }}" {{ 'selected' if draft.role == v }}>{{ l }}</option>{% endfor %}</select></label>
+    <label>User type (least privilege: choose the lowest that's enough) <select name="user_type" data-type-select>{% for role, types in user_types.items() %}{% if role != 'admin' or me.role == 'god' %}<optgroup label="{{ role|title }}" data-role="{{ role }}">{% for t, l in types %}<option value="{{ t }}" {{ 'selected' if draft.user_type == t }}>{{ l }}</option>{% endfor %}</optgroup>{% endif %}{% endfor %}</select></label>
+    <label>Name <input name="name" required value="{{ draft.name or '' }}"></label>
+    <label>Username <input name="username" autocapitalize="none" required value="{{ draft.username or '' }}"></label>
     <label>Password (students 8+ characters; parents and admins 10+, mixing letters, numbers or symbols) <input type="password" name="password" autocomplete="new-password" required></label>
-    <label>Email (required: notifications and sign-in codes) <input type="email" name="email" required></label>
-    <label>Description (e.g. Mother, Year 8 student) <input name="description" required maxlength="120"></label>
-    <label>Mobile number (optional) <input name="phone" placeholder="+447700900123"></label>
-    {% if parents %}<p class="lbl">For a student: link to these parents</p>{% for p in parents %}<label class="check"><input type="checkbox" name="link_parent" value="{{ p.id }}"> {{ p.name }}</label>{% endfor %}{% endif %}
-    <label class="check"><input type="checkbox" name="must_change" value="1" checked> Ask them to choose their own password at the first sign-in</label>
+    <label>Email (required: notifications and sign-in codes) <input type="email" name="email" required value="{{ draft.email or '' }}"></label>
+    <label>Description (e.g. Mother, Year 8 student) <input name="description" required maxlength="120" value="{{ draft.description or '' }}"></label>
+    <label>Mobile number (optional) <input name="phone" placeholder="+447700900123" value="{{ draft.phone or '' }}"></label>
+    {% if parents %}<p class="lbl">For a student: link to these parents</p>{% for p in parents %}<label class="check"><input type="checkbox" name="link_parent" value="{{ p.id }}" {{ 'checked' if p.id|string in (draft.link_parent or []) }}> {{ p.name }}</label>{% endfor %}{% endif %}
+    <label class="check"><input type="checkbox" name="must_change" value="1" {{ 'checked' if not draft or draft.must_change }}> Ask them to choose their own password at the first sign-in</label>
     <p class="muted small">{% if mail_ok %}The portal's email works, so they'll get an activation link and a one-time code, and choose their own password. They can't sign in until then.{% else %}The portal's email isn't set up, so give them the username and this password yourself through a safe channel. At the first sign-in they must type it again and choose their own.{% endif %}</p>
     <button class="btn">Create account</button></form>
 </section>

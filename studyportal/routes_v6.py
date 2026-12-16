@@ -2,6 +2,7 @@
 import datetime, json, os, re, tempfile, threading, time
 from flask import g, request, session, redirect, url_for, render_template, flash, abort
 from . import db, mailer, offsite, backup, tracking, timekeeper
+from .fieldrules import whole_number
 
 KIND_LABELS = [("quiz", "Quiz (multiple choice, marked at once)"), ("activity", "Activity test"), ("homework", "Homework test"), ("practice", "Practice test (timed)"), ("mixed", "Mixed practice test")]
 
@@ -34,14 +35,14 @@ def register(app, h):
         kids = h["kid_rows"](); what = request.args.get("what", ""); kind = request.args.get("kind", "quiz")
         if not kids or not what: return jsonify(ok=False)
         kid = child(request.args.get("student", type=int) or kids[0]["id"])
-        if what.startswith("a:") and what[2:].isdigit():
+        if what.startswith("a:") and whole_number(what[2:]):
             x = g.con.execute("SELECT x.*, s.name AS subject, s.year FROM assessments x JOIN subjects s ON s.id = x.subject_id WHERE x.id = ?", (int(what[2:]),)).fetchone()
             if not x: return jsonify(ok=False)
             n = g.con.execute("SELECT COUNT(*) FROM questions WHERE assessment_id = ?", (x["id"],)).fetchone()[0]
             return jsonify(ok=True, existing=True, title=f"{x['code']}" + (f": {x['title']}" if x["title"] else ""), where=f"{x['year']} {x['subject']}", kind=x["kind"], questions=n, marks=x["total_marks"] or 0, minutes=x["time_limit"])
         if what == "all": subject, topic = "all", None
         elif what.startswith("s:"): subject, topic = what[2:], None
-        elif what.startswith("t:") and what[2:].isdigit():
+        elif what.startswith("t:") and whole_number(what[2:]):
             tp = g.con.execute("SELECT subject_id FROM topics WHERE id = ?", (int(what[2:]),)).fetchone(); subject, topic = (str(tp["subject_id"]) if tp else "0"), int(what[2:])
         else: return jsonify(ok=False)
         g.con.commit(); aid, title = h["build_test"](kid, kind, subject, topic)
@@ -67,7 +68,7 @@ def register(app, h):
             elif what.startswith("t:"):
                 tp = g.con.execute("SELECT subject_id FROM topics WHERE id = ?", (int(what[2:]),)).fetchone()
                 subject, topic = (str(tp["subject_id"]) if tp else "0"), int(what[2:])
-            elif what.startswith("a:") and what[2:].isdigit(): subject = topic = None          # an existing test chosen on Find tests
+            elif what.startswith("a:") and whole_number(what[2:]): subject = topic = None          # an existing test chosen on Find tests
             else: flash("Choose what the test should cover.", "error"); return redirect(url_for("parent_set_test", student=kid["id"]))
             existing = what.startswith("a:")
             if existing:
@@ -75,7 +76,7 @@ def register(app, h):
                 aid, title = (x0["id"], x0["code"] + (f": {x0['title']}" if x0["title"] else "")) if x0 else (None, "That test isn't available any more.")
             else:
                 if topic is None and kind != "mixed" and what == "all": kind = "mixed"
-                g.con.execute("SAVEPOINT newwork")
+                db.begin_write(g.con); g.con.execute("SAVEPOINT newwork")         # SD-009: the write lock first
                 aid, title = h["build_test"](kid, kind, subject, topic)
                 if aid:
                     from . import scheduling
@@ -103,7 +104,7 @@ def register(app, h):
             _m = "" if existing else request.form.get("minutes", "").strip()    # a test from the bank keeps its own timer (change it on the Questions page)
             if not existing:
                 _x = g.con.execute("SELECT kind, total_marks FROM assessments WHERE id = ?", (aid,)).fetchone()
-                g.con.execute("UPDATE assessments SET time_limit = ? WHERE id = ?", ((int(_m) or None) if _m.isdigit() and int(_m) <= 300 else h["default_minutes"](_x["kind"], _x["total_marks"], g.con.execute("SELECT COUNT(*) FROM questions WHERE assessment_id = ?", (aid,)).fetchone()[0]), aid))
+                g.con.execute("UPDATE assessments SET time_limit = ? WHERE id = ?", ((int(_m) or None) if whole_number(_m) and int(_m) <= 300 else h["default_minutes"](_x["kind"], _x["total_marks"], g.con.execute("SELECT COUNT(*) FROM questions WHERE assessment_id = ?", (aid,)).fetchone()[0]), aid))
             h["journal"](f"Set a test for {kid['name']}: {title}", [{"sql": "DELETE FROM assignments WHERE id = ?", "params": [asg_id]}] + ([] if existing else [{"sql": "DELETE FROM assessments WHERE id = ?", "params": [aid]}]))
             x = g.con.execute("SELECT total_marks, time_limit FROM assessments WHERE id = ?", (aid,)).fetchone()
             db.notify(g.con, f"Test set for {kid['name']}: {title}", "/parent/set-test", student_id=kid["id"], audience="parents")

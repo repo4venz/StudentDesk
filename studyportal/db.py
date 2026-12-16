@@ -161,6 +161,12 @@ def connect(path=None):
     con.execute("PRAGMA foreign_keys = ON"); con.execute("PRAGMA journal_mode = WAL")
     return con
 
+def begin_write(con):
+    """Takes the write lock now (BEGIN IMMEDIATE, which waits like any write) unless a transaction is already open. Use it before a
+    SAVEPOINT that reads and then writes: a savepoint opened outside a transaction starts a read transaction, and SQLite refuses its
+    first write at once ("database is locked", no waiting) if another request committed in between (SD-009)."""
+    if not con.in_transaction: con.execute("BEGIN IMMEDIATE")
+
 def _columns(con, table): return {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
 
 KEEP_TABLES = ("users", "settings", "subjects", "topics", "assessments", "questions", "attempts", "responses", "activity", "notifications",

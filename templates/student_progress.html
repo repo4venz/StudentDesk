@@ -50,7 +50,7 @@
   <h2>Marked work</h2>
   {% if stats.evaluated %}<div class="tscroll"><table class="data">
     <thead><tr><th>Date</th><th>Subject</th><th>Work</th><th>Type</th><th class="num">Mark</th></tr></thead>
-    <tbody>{% for r in stats.evaluated|reverse %}<tr><td>{{ (r.submitted_at or "")[:10] }}</td><td>{{ r.subject }}</td><td><a href="{{ url_for('summary', tid=r.id) }}">{{ r.code }}</a></td><td>{{ r.kind|kindname }}</td><td class="num">{{ pct(r.score, r.max_score) }}%</td></tr>{% endfor %}</tbody>
+    <tbody>{% for r in stats.evaluated|reverse %}<tr><td class="nowrap" data-sort="{{ r.submitted_at or '' }}">{{ r.submitted_at|ukdate }}</td><td>{{ r.subject }}</td><td><a href="{{ url_for('summary', tid=r.id) }}">{{ r.code }}</a></td><td>{{ r.kind|kindname }}</td><td class="num">{{ pct(r.score, r.max_score) }}%</td></tr>{% endfor %}</tbody>
   </table></div>{% else %}<p class="empty">No marked work yet.</p>{% endif %}
 </section>
 {% endblock %}

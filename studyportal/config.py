@@ -2,8 +2,18 @@
 version of the portal never touches the student's work, marks or settings."""
 import os, shutil, sys
 
-VERSION = "37.0"
+VERSION = "37.1"
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+def version_on_disk():
+    """The version written in this program's config.py on disk now. It differs from VERSION when the program was replaced (upgraded or rolled
+    back) while this process kept running with the old one in memory (SD-001). None if it can't be read."""
+    try:
+        with open(os.path.join(APP_DIR, "studyportal", "config.py"), encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("VERSION"): return line.split("=", 1)[1].strip().strip("\"'")
+    except OSError: pass
+    return None
 
 def machine_data_dir():
     """Where the data lives once the portal is installed to start at boot for every Windows user (install_autostart.ps1)."""

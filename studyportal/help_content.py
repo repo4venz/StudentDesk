@@ -149,7 +149,7 @@ art("getting-started-admin", "Getting started: what's where for admins", "admin"
     "On the left: Dashboard (headline numbers, what needs attention, backups), Users, Security, Backups and Audit log. On the right: the bell, Settings (every portal setting, grouped), Help (new tab), your name and Sign out. "
     "Admins don't see children's work or the Question bank. Installing and upgrading are done on the laptop with the administrator scripts (see INSTALL_GUIDE.md).")
 art("browsers", "Phones, tablets and browsers", "student parent admin", "Works in Edge, Chrome, Firefox and Safari on Windows, Mac, Android, iPhone and iPad.",
-    "Open the portal's address in any up-to-date browser. On phones the menu is behind the Menu button; tables scroll sideways inside their box when they don't fit. "
+    "Open the portal's address in any up-to-date browser. On phones the menu is behind the Menu button; tables scroll sideways inside their box when they don't fit (with a keyboard, press Tab until the table is outlined, then use the arrow keys). Every button and link you tap on a phone is at least finger-sized. "
     "On iPhone or Android you can add the portal to the home screen (Safari: Share > Add to Home Screen; Chrome: menu > Add to Home screen) so it opens like an app. "
     "If a page looks wrong, reload it; if it still does, tell the admin which phone and browser you use.")
 art("years-onoff", "Switching years, subjects and topics on or off", "parent", "When your child moves up a year, switch the old year off in one go; switch topics on or off any time.",
@@ -161,9 +161,9 @@ art("undo", "Undoing a change", "parent", "Made a mistake? Undo puts things back
     "a yellow bar at the top offers Undo for the next 30 minutes. Older changes are listed under Years > all my changes (or the Undo page): press Undo next to any of them. "
     "Only you can undo your own changes. Deleting also saves a full backup first.")
 art("user-types", "Types of account", "parent admin", "Each person gets the lowest level of access that's enough for them.",
-    "Admins: Administrator (settings, security and parents' and students' accounts) or Auditor (can only look at security, the audit log and the list of users). "
-    "Parents: Parent or guardian (everything for their own linked children) or Relative, view only (sees progress and timetables of the children linked to them, can't change anything). "
-    "Students: their own work only. The type is chosen when the account is made (Admin > Users) and can be changed there; the person is signed out so the change takes effect at once.")
+    "Admins: Administrator (settings, security and parents' and students' accounts) or Auditor (can only look at security, the audit log and the list of users; those pages show the settings as values, without change buttons). "
+    "Parents: Parent or guardian (everything for their own linked children) or Relative, view only (sees progress and timetables of the children linked to them and can't change anything about them; they can still change their own password, details, display and calendar choices; their pages show the children's details as text, without change, download-for-Claude or upload buttons). "
+    "Students: their own work only. The type is chosen when the account is made (Admin > Users) and can be changed there; the person is signed out so the change takes effect at once. When you add an account, the User type list shows only the types that fit the Role you chose (a student is always Student). If the portal can't create the account (a username already taken, a weak password), the form comes back with what you typed, except the password.")
 art("admin-accounts", "Admin accounts, default and temporary admins", "admin", "Several admins share the same rights; only god mode manages admin accounts; temporary admins are created as a safety net.",
     "A portal can have several admins with exactly the same rights. Only the super admin in god mode can create, rename, reset or remove admin accounts or give admin rights "
     "(admins manage parents and students, and can rename them). A brand-new portal starts with a default admin (FIRST_SIGN_IN.md): it works only from home and must have its password changed at once; "
@@ -176,9 +176,12 @@ art("admin-install", "Installing and configuring (administrator mode)", "admin",
     "See INSTALL_GUIDE.md for step by step instructions.")
 art("admin-upgrade", "Upgrading to a new version (admins only)", "admin", "upgrade_portal (as administrator) asks for a portal admin's sign-in, backs up, upgrades and checks nothing was lost.",
     "Download the new version's zip, then in PowerShell as administrator run .\\upgrade_portal.ps1 -Zip <path to zip> (or right-click upgrade_portal.bat > Run as administrator and give the path). "
-    "It asks for a portal admin's username and password (auditors, temporary and default admins are refused) before changing anything, stops the portal, saves a backup, replaces the program "
+    "It asks for a portal admin's username and password (auditors, temporary and default admins are refused) before changing anything, then stops the portal however it was started "
+    "(the background task, or start_portal.bat; if the portal is still running after that, nothing is changed and it tells you how to stop it), saves a backup, replaces the program "
     "(the data folder is never touched), installs any new packages, upgrades the data by adding only, checks every table still has all its records (otherwise it puts the backup back), "
-    "restarts the portal and shows the temporary failsafe admin. The program can't be upgraded from the web pages on purpose: whoever can upload program code can take over the laptop.")
+    "restarts the background task (or tells you to start the portal again with start_portal.bat) and shows the temporary failsafe admin. "
+    "If pages fail after an upgrade and Admin > Error log says the program files were replaced while the portal kept running, restart the portal: stop_portal.bat, then start_portal.bat. "
+    "The program can't be upgraded from the web pages on purpose: whoever can upload program code can take over the laptop.")
 
 art("error-log", "The error log", "admin", "Every error anyone saw, and every failure in the background, with a code, the message shown and the technical error.",
     "Admin > Error log lists every error message shown to anyone (students, parents, admins, and people signing in), every page someone wasn't allowed to open, every blocked request, "
@@ -228,7 +231,7 @@ art("upload-confirm", "Updating questions from Excel safely", "parent", "When an
 art("tests-in-use", "Tests in use can't be changed", "parent admin", "A test that's scheduled, to do, being worked on or waiting for evaluation can't be changed, hidden or deleted.",
     "This keeps every test fair while it's in motion. Until the work is evaluated, the Question bank refuses to change a test's questions, marks or timer, to hide it or to delete it, and says why. "
     "Switching a year, subject or topic off leaves tests in use visible until they're evaluated; Timers > 'also use it for the tests already in the bank' skips them; an Excel import skips them; "
-    "and Undo won't change them (showing a test again, or cancelling work that hasn't started, is still fine). To move or cancel the work itself, use Tests > Scheduled work.")
+    "and Undo won't change them (showing a test again, or cancelling work that hasn't started, is still fine). To move or cancel the work itself, use Tests > Scheduled work. The question bank is shared by every family on the portal, so a test, some of its questions or a whole subject can't be deleted while children in another family have work there (their answers and marks would go too): hide the test, or switch the subject off on Years, instead. Each family can still delete what only its own children used.")
 art("portal-general", "General settings (admins)", "admin", "Admin > Settings > General: the portal's name, the colour scheme for everyone, and your own display and calendar settings.",
     "Portal name: shown in the header, page titles and emails. Colour scheme for everyone: the scheme people see until they choose their own. "
     "Students: accounts are created and linked on Users; parents set goals and work on My children. Display and reading and Calendar link are your own settings, the same as in My account.")
@@ -291,7 +294,7 @@ art("review-today", "Review today", "student parent", "Questions you got wrong c
     "Spacing practice out like this is one of the best-proven ways to remember things for exams.")
 art("fix-it", "Fix it: correcting answers after marking", "student parent", "After marking, fix a wrong answer before seeing the full-mark answer, and win back half the marks you lost.",
     "On your results, a question you lost marks on shows Fix it first. Press Fix it, read the feedback and write a better answer. Multiple choice is checked at once; written answers go to a parent to check. "
-    "Right this time? You win back half the marks you lost (your first mark stays as it was). The full-mark answer appears after you've tried, or press 'Show me the answer instead' (that question can then no longer be fixed). "
+    "Right this time? You win back half the marks you lost (your first mark stays as it was). The full-mark answer appears after you've tried, or press 'Show me the answer instead' (that question can then no longer be fixed). Each question can be fixed once: opening its Fix it page again shows what happened (sent to a parent, marks won back, or answer shown) and a link back to your results. "
     "Parents: Evaluate work > Corrections to check (also under Action needed): press Right or Not yet; your child is told.")
 art("confidence", "How sure are you?", "student parent", "Mark each answer Sure, Not sure or Guess; the portal shows where you were sure but wrong.",
     "Under each question in a test, choose Sure, Not sure or Guess (you don't have to). After marking, My progress lists 'Sure, but not right': these show a misunderstanding, the most useful thing to fix. "
@@ -459,7 +462,9 @@ art("progress-parent", "Your child's progress in detail", "parent", "Progress sh
     "every topic, the questions where most marks were lost and every section. Overview shows the essentials at a glance.")
 art("admin-server", "Starting and stopping the portal", "admin", "start_portal runs the portal in the background; stop_portal stops it (after confirming).",
     "Double-click start_portal.bat. The portal starts in the background, as a web server that phones, tablets and laptops at home can reach. A window shows the addresses for 90 seconds and then closes by itself: "
-    "closing it does NOT stop the portal, so nobody can stop it by accident. Starting it again doesn't start a second copy; it just shows the addresses. To stop the portal, double-click stop_portal.bat and type yes. "
+    "closing it does NOT stop the portal, so nobody can stop it by accident. Starting it again doesn't start a second copy; it just shows the addresses, or says when the portal running is still an older version "
+    "than the one installed (then stop it and start it again). To stop the portal, double-click stop_portal.bat and type yes; if it says Windows didn't let it stop the portal "
+    "(the portal was started as administrator), right-click stop_portal.bat and choose Run as administrator. "
     "If the portal was installed to start at boot for every Windows user (install_autostart), it runs as a Windows task instead: stop that task as administrator. The server's messages go to logs/server.log in the data folder.")
 
 art("settings", "Settings (the gear icon)", "student parent admin", "The gear icon at the top opens one page with every setting you can change.",

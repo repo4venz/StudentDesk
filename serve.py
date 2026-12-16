@@ -1,5 +1,5 @@
 """Runs the web server with the address, port and HTTPS settings chosen by the parent (Settings > Network)."""
-import os, socket, sys
+import ipaddress, os, socket, sys
 from studyportal.app import create_app
 from studyportal import db, config, netsetup
 
@@ -9,13 +9,23 @@ def can_bind(host, port):
     except OSError: return False
     finally: s.close()
 
+def on_this_laptop_only(host):
+    """True for an address only this laptop can reach (127.0.0.1, ::1, localhost)."""
+    if (host or "").strip().lower() == "localhost": return True
+    try: return ipaddress.ip_address((host or "").strip()).is_loopback
+    except ValueError: return False
+
 def main():
     app = create_app()
     p = config.paths(); con = db.connect(p["db"]); s = db.get_settings(con, p["db"])
     host = s.get("bind_host") or "0.0.0.0"; port = int(os.environ.get("PORTAL_PORT") or s.get("port") or 5000)
     if not can_bind(host, port):
-        msg = f"Couldn't use {host}:{port} (another program may be using it), so the portal started on all connections, port 5000."
-        print("!! " + msg); db.notify(con, msg); host, port = "0.0.0.0", 5000
+        if on_this_laptop_only(host):          # SD-003: the admin chose "this laptop only", so the fallback must not open the portal to the network
+            msg = f"Couldn't use {host}:{port} (another program may be using it), so the portal started on {host}:5000 (this laptop only)."
+            print("!! " + msg); db.notify(con, msg); port = 5000
+        else:
+            msg = f"Couldn't use {host}:{port} (another program may be using it), so the portal started on all connections, port 5000."
+            print("!! " + msg); db.notify(con, msg); host, port = "0.0.0.0", 5000
         if not can_bind(host, port): print("!! Port 5000 is busy too. Close the other program and start again."); con.commit(); sys.exit(1)
     https = s.get("https") == "1" and netsetup.cert_info(s.get("cert_file"), s.get("key_file"))[0]
     if s.get("https") == "1" and not https: db.notify(con, "HTTPS is switched on but the certificate couldn't be loaded, so the portal started without HTTPS.")

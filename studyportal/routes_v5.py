@@ -2,6 +2,7 @@
 import json, random, re, secrets, time
 from flask import g, request, session, redirect, url_for, render_template, flash, abort, jsonify
 from . import db, security, otp, help_content, evaluator, timekeeper
+from .fieldrules import whole_number
 
 SIZES = {"short": 10, "standard": 20, "long": 40}
 
@@ -35,7 +36,7 @@ def register(app, h):
         year = kid["year"] or g.settings.get("default_year", "Year 7")
         if request.method == "POST":
             f = request.form
-            tids = [int(x) for x in f.getlist("topic") if x.isdigit()]; qids = [int(x) for x in f.getlist("qid") if x.isdigit()]
+            tids = [int(x) for x in f.getlist("topic") if whole_number(x)]; qids = [int(x) for x in f.getlist("qid") if whole_number(x)]
             allowed_subjects = {r["id"] for r in g.con.execute("SELECT id FROM subjects WHERE year = ?", (year,))}
             if qids:
                 rows = g.con.execute(f"SELECT q.id, q.marks, x.subject_id, tp.name AS tname FROM questions q JOIN assessments x ON x.id = q.assessment_id LEFT JOIN topics tp ON tp.id = x.topic_id "
@@ -55,7 +56,7 @@ def register(app, h):
             minutes = h["system_minutes"](total, len(chosen))
             names = sorted({r["tname"] or "" for r in rows if r["id"] in chosen})
             title = (f.get("title", "").strip()[:60] or "Surprise test") + ": " + (", ".join(names[:3]) + ("…" if len(names) > 3 else ""))
-            g.con.execute("SAVEPOINT surprise")
+            db.begin_write(g.con); g.con.execute("SAVEPOINT surprise")         # SD-009: the write lock first
             aid = h["make_generated"](home, title, "Surprise Test", chosen, minutes=minutes)
             from . import scheduling
             dup = scheduling.blocking(g.con, sid, aid, ignore=aid)
@@ -68,7 +69,7 @@ def register(app, h):
                           ("exam" if request.form.get("mode") == "exam" else "practice", sid, aid, f.get("due") or None, f.get("note", "").strip()[:120], db.now(), "surprise", g.user["id"]))
             db.notify(g.con, f"Surprise test set for {kid['name']}: {total:g} marks, {minutes} minutes", "/parent/surprise", student_id=sid, audience="parents")
             _m = request.form.get("minutes", "").strip(); _x = g.con.execute("SELECT kind, total_marks FROM assessments WHERE id = ?", (aid,)).fetchone()
-            g.con.execute("UPDATE assessments SET time_limit = ? WHERE id = ?", ((int(_m) or None) if _m.isdigit() and int(_m) <= 300 else h["default_minutes"](_x["kind"], _x["total_marks"], g.con.execute("SELECT COUNT(*) FROM questions WHERE assessment_id = ?", (aid,)).fetchone()[0]), aid))
+            g.con.execute("UPDATE assessments SET time_limit = ? WHERE id = ?", ((int(_m) or None) if whole_number(_m) and int(_m) <= 300 else h["default_minutes"](_x["kind"], _x["total_marks"], g.con.execute("SELECT COUNT(*) FROM questions WHERE assessment_id = ?", (aid,)).fetchone()[0]), aid))
             h["journal"](f"Set a surprise test for {kid['name']}", [{"sql": "DELETE FROM assignments WHERE assessment_id = ?", "params": [aid]}, {"sql": "DELETE FROM assessments WHERE id = ?", "params": [aid]}])
             log("Set a surprise test", f"{kid['username']}: {len(chosen)} questions, {total:g} marks, {minutes} min")
             note_email = ""
@@ -93,7 +94,7 @@ def register(app, h):
             if tps: subjects.append({"id": s["id"], "name": s["name"], "topics": tps})
         weak = sorted([(t["pct"], s["name"], t) for s in subjects for t in s["topics"] if t["pct"] is not None and t["pct"] < 65], key=lambda x: x[0])[:6]
         untried = [(s["name"], t) for s in subjects for t in s["topics"] if t["pct"] is None][:6]
-        picked = [int(x) for x in request.args.getlist("topic") if x.isdigit()]
+        picked = [int(x) for x in request.args.getlist("topic") if whole_number(x)]
         questions = []
         if picked and request.args.get("pick"):
             questions = g.con.execute(f"SELECT q.id, q.qno, q.text, q.shared, q.marks, q.qtype, x.code, tp.name AS topic FROM questions q JOIN assessments x ON x.id = q.assessment_id JOIN topics tp ON tp.id = x.topic_id "

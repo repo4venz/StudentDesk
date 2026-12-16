@@ -25,11 +25,22 @@
   <h2>Devices signed in</h2>
   <div class="tscroll"><table class="data"><thead><tr><th>Account</th><th>Address</th><th>Device</th><th>Signed in</th><th>Last active</th><th></th></tr></thead>
     <tbody>{% for x in sessions %}<tr><td>{{ x.username }} <span class="muted small">{{ x.role }}</span></td><td>{{ x.ip }}</td><td class="muted small">{{ x.agent[:60] }}</td><td class="nowrap">{{ fmt_time(x.created_at) }}</td><td class="nowrap">{{ fmt_time(x.last_seen) }}</td>
-      <td>{% if x.id == my_sid %}<span class="muted small">this device</span>{% else %}<form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="revoke"><input type="hidden" name="id" value="{{ x.id }}"><button class="linkbtn">Sign out</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
-  <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="revoke_all"><button class="btn small ghost" data-confirm="Sign out every device except this one?">Sign out every other device</button></form>
+      <td>{% if x.id == my_sid %}<span class="muted small">this device</span>{% elif read_only %}{% else %}<form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="revoke"><input type="hidden" name="id" value="{{ x.id }}"><button class="linkbtn">Sign out</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+  {% if not read_only %}<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="revoke_all"><button class="btn small ghost" data-confirm="Sign out every device except this one?">Sign out every other device</button></form>{% endif %}
 </section>
 <section class="sheet" id="signin-settings">
   <h2>Sign-in, sessions and alerts</h2>
+  {% if read_only %}{# SD-013: read-only (auditor): the values, not forms that are always refused #}
+  <table class="data small">
+    <tr><td>Sign out after this many idle minutes</td><td>{{ S.sec_idle_minutes }}</td></tr>
+    <tr><td>Sign in again after this many hours</td><td>{{ S.sec_session_hours }}</td></tr>
+    <tr><td>Lock an account after this many wrong passwords</td><td>{{ S.sec_lock_after }}</td></tr>
+    <tr><td>Keep it locked for this many minutes</td><td>{{ S.sec_lock_minutes }}</td></tr>
+    <tr><td>Keep the audit log and error log for this many days</td><td>{{ S.log_keep_days }}</td></tr>
+    <tr><td>Email every parent and admin when</td><td>{% set on = [] %}{% for k, l in [('alert_new_device', 'a parent signs in from a new address'), ('alert_lockout', 'an account is locked'), ('alert_ban', 'the firewall blocks an address'), ('alert_security_change', 'security settings, 2-step sign-in or recovery are used or changed'), ('weekly_report', 'a weekly progress report is ready')] %}{% if S.get(k) == '1' %}{% set _ = on.append(l) %}{% endif %}{% endfor %}{{ on|join('; ') if on else 'no emails' }}</td></tr>
+  </table>
+  <p class="muted">You have read-only access.</p>
+  {% else %}
   <form method="post" class="form settings-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="settings">
     <fieldset class="group"><legend>Signing out</legend><div class="pair">
       <label>Sign out after this many idle minutes <input type="number" name="sec_idle_minutes" value="{{ S.sec_idle_minutes }}" min="5" max="720" step="1" inputmode="numeric" required autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other"><span class="hint">Default 30. From 5 to 720.</span></label>
@@ -49,6 +60,7 @@
       <label class="check"><input type="checkbox" name="weekly_report" value="1" {{ 'checked' if S.weekly_report == '1' }}> a weekly progress report is ready (Sunday evening)</label></fieldset>
     <div class="form-actions"><button class="btn">Save</button></div></form>
   <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="report"><button class="btn small ghost">Send the weekly report now</button></form>
+  {% endif %}
 </section>
 <section class="sheet">
   <h2>Recent security events</h2>

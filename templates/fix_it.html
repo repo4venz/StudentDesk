@@ -6,11 +6,21 @@
   {% if q.qtype == 'MCQ' %}<ol class="opts" type="A">{% for o in q.options %}<li>{{ md(o)|safe }}</li>{% endfor %}</ol>{% endif %}
   <p><span class="lbl">Your first answer</span> {{ r.mine or '(blank)' }} <span class="muted">({{ '%g'|format(r.marks) }} of {{ '%g'|format(r.max) }})</span></p>
   {% if r.feedback %}<div class="fb"><span class="lbl">Feedback</span>{{ md(r.feedback)|safe }}</div>{% endif %}
+  {% if cur %}{# SD-010: once fixed or its answer shown, a question isn't offered again #}
+  <div class="flash {{ 'flash-ok' if cur.state in ('right', 'waiting') else 'flash-error' }}" role="status"><span>
+    {% if cur.state == 'revealed' %}You've seen the full-mark answer for this question, so it can't be fixed now.
+    {% elif cur.state == 'waiting' %}You've already sent a correction for this question: your parent will check it.
+    {% elif cur.state == 'right' %}You've already fixed this question: {{ '%g'|format(cur.marks_back or 0) }} mark{{ '' if (cur.marks_back or 0) == 1 else 's' }} won back.
+    {% else %}You've already tried to fix this question. Have a look at the full-mark answer on your results.{% endif %}</span></div>
+  {% if cur.answer %}<p><span class="lbl">Your correction</span> {{ cur.answer }}</p>{% endif %}
+  <p class="buttons"><a class="btn" href="{{ url_for('summary', tid=a.id) }}#q{{ q.id }}">Back to your results</a></p>
+  {% else %}
   <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">
     {% if q.qtype == 'MCQ' %}<fieldset class="confidence"><legend>Your new choice</legend>{% for o in q.options %}<label><input type="radio" name="answer" value="{{ 'ABCD'[loop.index0] }}" required> {{ 'ABCD'[loop.index0] }}</label>{% endfor %}</fieldset>
     {% else %}<label>Your corrected answer <textarea name="answer" rows="5" required>{{ r.mine or '' }}</textarea></label>{% endif %}
     <p class="muted small">Right this time? You win back half the marks you lost{{ '' if q.qtype == 'MCQ' else ' (a parent checks written answers)' }}. Your first mark stays as it was.</p>
     <p class="buttons"><button class="btn">Send my correction</button></p></form>
   <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="reveal"><button class="btn small ghost" data-confirm="Show the answer now? You won't be able to fix this one afterwards.">Show me the answer instead</button></form>
+  {% endif %}
 </section>
 {% endblock %}

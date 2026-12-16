@@ -3,6 +3,7 @@ import hashlib, traceback
 import os, io, re, json, random, secrets, shutil, functools, datetime, time
 from flask import Flask, g, session, request, redirect, url_for, render_template, abort, flash, send_file, jsonify
 from .passwords import generate_password_hash, check_password_hash
+from .fieldrules import whole_number
 from . import db, content, excel_io, evaluator, mailer, config, backup, netsetup, security, audit, recovery, tracking, timekeeper, sms, otp, clientinfo, journal, versions
 from . import v36 as _v36
 from . import routes_v37 as _v37
@@ -242,7 +243,10 @@ def create_app(db_path=None):
            "user_type": "god", "expires_at": None, "auto_created": None, "exam_strict": 1, "repeat_mistakes": 1, "self_mode": "practice",
            "email": "", "phone": "", "tz": "", "sms_enabled": 0, "pw_hash": "", "last_login_at": "", "last_login_ip": "", "locked_until": None, "recovery_codes": None, "totp_secret": None}
 
-    VIEWER_POST_OK = {"logout", "password", "account", "account_codes", "account_2fa", "help_ask", "notes_seen", "settings_email"}
+    VIEWER_POST_OK = {"logout", "password", "account", "account_codes", "account_2fa", "help_ask", "notes_seen", "settings_email",
+                      "account_display", "account_calendar", "theme_switch",                          # SD-006: the relative's own display and calendar choices
+                      "login", "login_code", "login_2fa", "forgot_password", "activate_resend", "activate", "reset_password", "reset_assigned_password",
+                      "setup", "setup_restore", "recovery_console"}                                   # SD-006: sign-in and password-link pages answer as for anyone
     VIEWER_NO = {"parent_set_test", "parent_surprise", "parent_upload_eval", "parent_timetables", "parent_timetable_edit", "admin_time", "undo_page", "parent_timers", "parent_marking", "parent_corrections", "parent_quick_mark", "parent_assignment_edit"}
     STUDENT_ANYTIME = {"take", "save", "summary", "status", "logout", "password", "account_2fa", "media", "static", "home"}
 
@@ -1251,12 +1255,18 @@ def create_app(db_path=None):
     @app.errorhandler(500)
     def server_error(e):
         fn = ""; ecode = "SY-500"
+        disk = config.version_on_disk(); stale = bool(disk) and disk != config.VERSION     # SD-001: the program was replaced under this process
+        restart = (f"The program files were replaced while the portal kept running: it is still running version {config.VERSION}, but version {disk} is installed. "
+                   "Restart the portal: double-click stop_portal.bat (as administrator if it was started that way) and type yes, then double-click start_portal.bat. "
+                   "If it starts at boot for every Windows user, restart the 'Study Desk portal' task as administrator.") if stale else ""
         try:
-            g.con.rollback(); fn = report_error(f"Server error on {request.path}", traceback.format_exc(), told="Something went wrong on the portal's side (the page shown depends on who it was).")
+            g.con.rollback(); fn = report_error(f"Server error on {request.path}", traceback.format_exc() + (f"\n{restart}" if stale else ""), told="Something went wrong on the portal's side (the page shown depends on who it was).")
             from . import problems
             ecode = (problems.get(P["data"], fn) or {}).get("code") or ecode
         except Exception: pass
         who = who_am_i()
+        if stale and who == "admin":
+            return error_page("Something went wrong", f"This page couldn't open because the portal needs a restart. {restart} The details are in Admin > Error log{f' ({fn})' if fn else ''}.", 500, ecode=ecode)
         text = {"admin": f"Something went wrong on the portal's side and what you were doing wasn't finished. Try again. The technical details are in Admin > Error log{f' ({fn})' if fn else ''}.",
                 "parent": "Something went wrong on the portal's side and what you were doing wasn't finished. Please try again. The admin has been told.",
                 "student": "Something went wrong on the portal's side. It isn't your fault. Go back and try again; if it keeps happening, tell a parent."}.get(who, "Something went wrong on the portal's side. Please try again in a moment.")
@@ -1364,7 +1374,7 @@ def create_app(db_path=None):
         if not k: return None
         v = (g.settings.get(f"timer_{k}") or TIMER_DEFAULTS[k]).strip()
         if v == "marks": return max(5, round((marks or 0) + nq * 0.25))
-        return int(v) if v.isdigit() and int(v) > 0 else None             # 0 or 'none': no time limit
+        return int(v) if whole_number(v) and int(v) > 0 else None             # 0 or 'none': no time limit
 
     def make_generated(subject_id, title, kind, qids, minutes=None):
         if minutes is None and qids:
@@ -1408,6 +1418,7 @@ def create_app(db_path=None):
             subs = [r["id"] for r in g.con.execute("SELECT id FROM subjects WHERE year = ? AND name != 'Mixed subjects'", (years[0],))]
             home_subject = db.subject_id(g.con, "Mixed subjects", years[0]); name = "All subjects"
         else:
+            if not whole_number(str(subject)): return None, "Choose a subject."            # SD-005: a missing or made-up subject is a message, not an error
             subj = g.con.execute("SELECT * FROM subjects WHERE id = ?", (int(subject),)).fetchone()
             if not subj or subj["year"] not in years: return None, "That subject isn't in this student's years."
             subs = [subj["id"]]; home_subject = subj["id"]; name = subj["name"]
@@ -1454,10 +1465,12 @@ def create_app(db_path=None):
     @app.route("/student/quiz", methods=["POST"])
     @login_required("student")
     def quick_quiz():
-        sid = int(request.form.get("subject_id", "0"))
+        sid = request.form.get("subject_id", type=int) or 0                                  # SD-005: a missing or made-up subject is a message, not an error
+        subj = g.con.execute("SELECT name FROM subjects WHERE id = ?", (sid,)).fetchone()
+        if not subj: flash("Choose a subject.", "error"); return redirect(url_for("student_home"))
         pool = [r["id"] for r in g.con.execute("SELECT q.id FROM questions q JOIN assessments x ON x.id = q.assessment_id WHERE x.subject_id = ? AND x.generated = 0 AND x.active = 1 AND q.qtype = 'MCQ'", (sid,))]
         if len(pool) < 3: flash("There aren't enough multiple-choice questions in this subject for a quiz yet.", "error"); return redirect(url_for("student_home"))
-        name = g.con.execute("SELECT name FROM subjects WHERE id = ?", (sid,)).fetchone()["name"]
+        name = subj["name"]
         aid = make_generated(sid, f"Quick quiz {timekeeper.now():%d %b %H:%M}", "Quiz", random.sample(pool, min(10, len(pool))), minutes=10)
         log("Made a quick quiz", name)
         return redirect_start(aid)
@@ -1550,7 +1563,7 @@ def create_app(db_path=None):
         args = [d1, d2]
         if g.user["role"] != "god": sql += " AND (a.user_id = " + str(int(g.user["id"])) + in_kids("a.user_id").replace(" AND", " OR") + ")"
         if who in ("student", "parent"): sql += " AND u.role = ?"; args.append(who)
-        elif who.isdigit(): sql += " AND u.id = ?"; args.append(int(who))
+        elif whole_number(who): sql += " AND u.id = ?"; args.append(int(who))
         rows = g.con.execute(sql + " ORDER BY a.id DESC LIMIT 1000", args).fetchall()
         people = [p for p in g.con.execute("SELECT id, name, role FROM users ORDER BY role, name").fetchall() if p["id"] in kid_ids() or p["id"] == g.user["id"]]
         return render_template("parent_activity.html", rows=rows, d1=d1, d2=d2, who=who, people=people)
@@ -1789,10 +1802,22 @@ def create_app(db_path=None):
     def parent_blank_template():
         return xlsx_response(excel_io.blank_template(), "Blank_template_for_Claude.xlsx")
 
+    def other_families_work(where, args):
+        """SD-007: the question bank is shared by every family, so a delete that would also remove attempts or answers of children outside this
+        account's family is refused (god mode excepted). `where` filters attempts t (and responses r, joined when it names them)."""
+        if g.user["role"] == "god": return 0
+        mine = sorted(kid_ids()) or [-1]
+        join = " JOIN responses r ON r.attempt_id = t.id" if "r." in where else ""
+        return g.con.execute(f"SELECT COUNT(*) FROM attempts t{join} WHERE ({where}) AND t.student_id NOT IN ({','.join('?' * len(mine))})", (*args, *mine)).fetchone()[0]
+    OTHER_FAMILY = ("Children in another family have work on {what}, so it can't be deleted: their answers and marks would go too. "
+                    "{instead} keeps everyone's work.")
+
     @app.route("/parent/content/<int:aid>/delete", methods=["POST"])
     @login_required("content")
     def parent_delete_assessment(aid):
         x = g.con.execute("SELECT x.*, s.name AS subject, (SELECT COUNT(*) FROM attempts t WHERE t.assessment_id = x.id) AS tries FROM assessments x JOIN subjects s ON s.id = x.subject_id WHERE x.id = ?", (aid,)).fetchone() or abort(404)
+        if other_families_work("t.assessment_id = ?", (aid,)):
+            flash(OTHER_FAMILY.format(what=f"{x['subject']}: {x['code']}", instead="Hiding it (Hide on the Questions page)"), "error"); return redirect(url_for("parent_content"))
         busy = g.con.execute("SELECT u.name FROM attempts t JOIN users u ON u.id = t.student_id WHERE t.assessment_id = ? AND t.status = 'in_progress'", (aid,)).fetchall()
         if busy:
             flash(f"{', '.join(sorted({b['name'] for b in busy}))} is doing this test right now, so it can't be deleted. Wait until it's handed in, or close it on the attempt page first.", "error")
@@ -1809,9 +1834,11 @@ def create_app(db_path=None):
     @login_required("content")
     def parent_delete_questions(aid):
         x = g.con.execute("SELECT x.*, s.name AS subject FROM assessments x JOIN subjects s ON s.id = x.subject_id WHERE x.id = ?", (aid,)).fetchone() or abort(404)
-        ids = [int(i) for i in request.form.getlist("qid") if i.isdigit()]
+        ids = [int(i) for i in request.form.getlist("qid") if whole_number(i)]
         n = g.con.execute(f"SELECT COUNT(*) FROM questions WHERE assessment_id = ? AND id IN ({','.join('?' * len(ids)) or 'NULL'})", (aid, *ids)).fetchone()[0]
         if not n: flash("Tick the questions you want to delete.", "error"); return redirect(url_for("parent_preview", aid=aid))
+        if other_families_work(f"r.question_id IN ({','.join('?' * len(ids))})", tuple(ids)):
+            flash(OTHER_FAMILY.format(what="these questions", instead="Leaving them in (or hiding the whole test)"), "error"); return redirect(url_for("parent_preview", aid=aid))
         if n == g.con.execute("SELECT COUNT(*) FROM questions WHERE assessment_id = ?", (aid,)).fetchone()[0]:
             flash("That would delete every question. To remove the whole assessment, use Delete on the Questions page.", "error"); return redirect(url_for("parent_preview", aid=aid))
         safety_backup("before-delete")
@@ -1832,6 +1859,8 @@ def create_app(db_path=None):
         subj = g.con.execute("SELECT * FROM subjects WHERE id = ?", (sid,)).fetchone() or abort(404)
         if request.form.get("confirm_name", "").strip().lower() != subj["name"].lower():
             flash(f"To delete {subj['name']}, type its name in the box exactly.", "error"); return redirect(url_for("parent_content"))
+        if other_families_work("t.assessment_id IN (SELECT id FROM assessments WHERE subject_id = ?)", (sid,)):
+            flash(OTHER_FAMILY.format(what=f"{subj['name']} ({subj['year']})", instead="Switching it off on Years"), "error"); return redirect(url_for("parent_content"))
         safety_backup("before-delete")
         if g.con.execute("SELECT 1 FROM attempts t JOIN assessments x ON x.id = t.assessment_id WHERE x.subject_id = ? AND t.status = 'in_progress'", (sid,)).fetchone():
             flash("A child is doing a test in this subject right now, so it can't be deleted. Wait until it's handed in.", "error"); return redirect(url_for("parent_content"))
@@ -1848,8 +1877,8 @@ def create_app(db_path=None):
     def parent_set_time(aid):
         v = request.form.get("minutes", "").strip()
         J("Changed a time limit", journal.values(g.con, "assessments", "time_limit", "id = ?", (aid,)))
-        g.con.execute("UPDATE assessments SET time_limit = ? WHERE id = ?", (int(v) if v.isdigit() and int(v) > 0 else None, aid))
-        flash("Time limit saved." if v.isdigit() and int(v) > 0 else "Time limit removed.", "ok"); return redirect(request.referrer or url_for("parent_content"))
+        g.con.execute("UPDATE assessments SET time_limit = ? WHERE id = ?", (int(v) if whole_number(v) and int(v) > 0 else None, aid))
+        flash("Time limit saved." if whole_number(v) and int(v) > 0 else "Time limit removed.", "ok"); return redirect(request.referrer or url_for("parent_content"))
 
     @app.route("/parent/content/load-banks", methods=["POST"])
     @login_required("content")
@@ -1928,7 +1957,7 @@ def create_app(db_path=None):
                 host_ = f.get("smtp_host", "").strip(); sec_ = f.get("smtp_security") if f.get("smtp_security") in ("ssl", "starttls", "none") else "starttls"; port_ = f.get("smtp_port", "").strip()
                 if not _v36.security_ok(sec_, host_):
                     flash("Nothing was saved: choose SSL/TLS or STARTTLS. Email without encryption is allowed only to a mail relay on this laptop (127.0.0.1).", "error"); return redirect(url_for("parent_settings"))
-                if port_ and not (port_.isdigit() and 0 < int(port_) < 65536):
+                if port_ and not (whole_number(port_) and 0 < int(port_) < 65536):
                     flash("Nothing was saved: the port must be a number from 1 to 65535 (usually 465 for SSL/TLS or 587 for STARTTLS).", "error"); return redirect(url_for("parent_settings"))
                 if f.get("smtp_from", "").strip() and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+|[^@\s]+@localhost", f.get("smtp_from", "").strip()):
                     flash("Nothing was saved: the sender address must be a full email address.", "error"); return redirect(url_for("parent_settings"))
@@ -1954,10 +1983,10 @@ def create_app(db_path=None):
                 if f.get("claude_key"): setv("claude_key", f["claude_key"].strip())
                 if f.get("clear_key"): setv("claude_key", "")
                 setv("claude_model", f.get("claude_model", "claude-sonnet-5-5"))
-                cap = f.get("claude_daily_cap", "20").strip(); setv("claude_daily_cap", cap if cap.isdigit() else "20")
+                cap = f.get("claude_daily_cap", "20").strip(); setv("claude_daily_cap", cap if whole_number(cap) else "20")
                 setv("claude_auto", "1" if f.get("claude_auto") else "0"); setv("show_results", "1" if f.get("show_results") else "0")
                 setv("help_claude", "1" if f.get("help_claude") else "0")
-                if f.get("help_claude_daily", "").isdigit(): setv("help_claude_daily", f["help_claude_daily"])
+                if whole_number(f.get("help_claude_daily", "")): setv("help_claude_daily", f["help_claude_daily"])
                 flash("Claude settings saved.", "ok")
             elif part == "student" and stu:
                 name = f.get("name", "").strip() or stu["name"]; g.con.execute("UPDATE users SET name = ? WHERE id = ?", (name, stu["id"]))
@@ -1990,7 +2019,7 @@ def create_app(db_path=None):
             if part == "local":
                 host = f.get("bind_host", "0.0.0.0").strip(); port = f.get("port", "5000").strip()
                 if host not in ["0.0.0.0", "127.0.0.1"] + netsetup.local_ips(): flash("Choose one of the listed addresses.", "error")
-                elif not port.isdigit() or not (1024 <= int(port) <= 65535): flash("The port must be a number from 1024 to 65535.", "error")
+                elif not whole_number(port) or not (1024 <= int(port) <= 65535): flash("The port must be a number from 1024 to 65535.", "error")
                 else: setv("bind_host", host); setv("port", port); flash("Address and port saved. Press Restart to use them.", "ok")
             elif part == "https":
                 if f.get("make_selfsigned"):
@@ -2192,7 +2221,7 @@ def create_app(db_path=None):
             for p_ in app.jinja_env.globals["progress_for"](u["id"])["pending"]:
                 soon = p_.get("due") and p_["due"][:10] <= (datetime.date.fromisoformat(today) + datetime.timedelta(days=2)).isoformat()
                 if p_["state"] == "todo" and soon: continue          # due within 2 days or overdue: shown once, in the desk's Overdue / Due soon box and as a reminder notice
-                if p_["state"] == "todo": out.append((f"Start {p_['title']}" + (f" (due {p_['due'][:10]})" if p_.get("due") else ""), url_for("find_tests", status="todo"), "urgent" if p_.get("due") and p_["due"][:10] <= today else "important"))
+                if p_["state"] == "todo": out.append((f"Start {p_['title']}" + (f" (due {_v37.uk_date(p_['due'])})" if p_.get("due") else ""), url_for("find_tests", status="todo"), "urgent" if p_.get("due") and p_["due"][:10] <= today else "important"))
                 elif p_["state"] == "inprog": out.append((f"Finish {p_['title']}", url_for("take", tid=p_["tid"]), "important"))
         if "parent" in caps(u) and "viewer" not in caps(u):
             ids = ",".join(str(int(i)) for i in kid_ids()) or "-1"
@@ -2233,7 +2262,7 @@ def create_app(db_path=None):
     @login_required("parent")
     def parent_claude_mark():
         """Marks work with Claude straight away (a real-time call) with the key the parent chose; marks are saved and progress updates."""
-        ids = [int(i) for i in request.form.getlist("ids") if i.isdigit()] or ([request.form.get("tid", type=int)] if request.form.get("tid") else [])
+        ids = [int(i) for i in request.form.getlist("ids") if whole_number(i)] or ([request.form.get("tid", type=int)] if request.form.get("tid") else [])
         ref = request.form.get("keyref", "auto"); done, failed = [], []
         def stored(owner, sid):
             r = g.con.execute("SELECT key FROM claude_keys WHERE owner_id = ? AND COALESCE(student_id, 0) = COALESCE(?, 0)", (owner, sid)).fetchone()
@@ -2242,7 +2271,7 @@ def create_app(db_path=None):
             a = kid_attempt(tid)
             if a["status"] == "in_progress": failed.append(f"{a['code']}: not handed in yet"); continue
             if ref == "own": key = stored(g.user["id"], None)
-            elif ref.startswith("child:") and ref[6:].isdigit() and int(ref[6:]) in kid_ids(): key = stored(g.user["id"], int(ref[6:]))
+            elif ref.startswith("child:") and whole_number(ref[6:]) and int(ref[6:]) in kid_ids(): key = stored(g.user["id"], int(ref[6:]))
             elif ref == "shared": key = g.settings.get("claude_key", "") if g.settings.get("claude_shared_fallback") == "1" else ""
             else: key = claude_key_for(a["student_id"])
             if not key: failed.append(f"{a['code']}: there's no Claude key to use (Settings > Claude API key)"); continue
@@ -2386,6 +2415,7 @@ def create_app(db_path=None):
         if request.method != "POST" or g.get("user") is None: return None
         ep = request.endpoint or ""; aid = (request.view_args or {}).get("aid")
         if aid is None or ep not in LOCKED_ENDPOINTS: return None
+        if "content" not in caps(g.user): return None          # SD-008: no question-bank rights: the view's own check refuses it (403, counted)
         from . import scheduling as _sch
         why = _sch.in_use(g.con, aid)
         if why:
@@ -2651,7 +2681,7 @@ def register_v12(app, h):
             if ia in ("30", "60", "90", "120", "180", "300"): db.set_setting(g.con, "idle_after", ia, app.config["DB_PATH"])
             for k, label, kind in kinds:
                 v = request.form.get(f"timer_{k}", "").strip()
-                v = "marks" if v == "marks" else ("0" if v in ("0", "none") else (str(int(v)) if v.isdigit() and 0 < int(v) <= 300 else None))
+                v = "marks" if v == "marks" else ("0" if v in ("0", "none") else (str(int(v)) if whole_number(v) and 0 < int(v) <= 300 else None))
                 if v is None: flash(f"{label}: use minutes from 1 to 300, 'marks' or 'none'.", "error"); continue
                 old = g.settings.get(f"timer_{k}") or h["TIMER_DEFAULTS"][k]
                 if v != old:
@@ -2828,7 +2858,7 @@ def register_v12(app, h):
         """Box (Server-to-Server, Client Credentials Grant): Client ID, Client Secret (encrypted), Enterprise ID and the folder ID."""
         f = request.form; folder = f.get("folder_id", "").strip(); eid = f.get("enterprise_id", "").strip(); cid = f.get("client_id", "").strip()
         need = [n for n, ok in (("the Client ID", cid), ("the Client Secret", f.get("client_secret", "").strip() or g.settings.get("offsite_box_client_secret")),
-                                ("the Enterprise ID (a number)", eid.isdigit() or f.get("user_id", "").strip().isdigit()), ("the Box folder ID (a number)", folder.isdigit())) if not ok]
+                                ("the Enterprise ID (a number)", whole_number(eid) or whole_number(f.get("user_id", "").strip())), ("the Box folder ID (a number)", whole_number(folder))) if not ok]
         if need:
             from . import offsite as _off
             flash(f"Nothing was saved: Box needs {_off.and_list(need)}. The folder ID is the number at the end of the folder's web address in Box.", "error"); return redirect(url_for("admin_offsite") + "#box")
@@ -2844,7 +2874,7 @@ def register_v12(app, h):
     def admin_offsite_remote():
         """A NAS or server reached by SFTP or FTP: host, port, username, password (stored encrypted) and folder."""
         f = request.form; kind = f.get("kind") if f.get("kind") in ("sftp", "ftp") else "sftp"
-        host = f.get("host", "").strip(); port_txt = f.get("port", "").strip(); port = int(port_txt) if port_txt.isdigit() else (22 if kind == "sftp" else 21) if not port_txt else -1
+        host = f.get("host", "").strip(); port_txt = f.get("port", "").strip(); port = int(port_txt) if whole_number(port_txt) else (22 if kind == "sftp" else 21) if not port_txt else -1
         need = [n for n, ok in (("the server name or address (letters, numbers, dots and dashes only)", re.fullmatch(r"[A-Za-z0-9.\-]+", host or "-") and host),
                                 ("a port from 1 to 65535", 0 < port < 65536), ("the username", f.get("user", "").strip()),
                                 ("the password", f.get("password") or g.settings.get("offsite_remote_password"))) if not ok]

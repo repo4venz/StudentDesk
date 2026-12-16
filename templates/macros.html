@@ -39,7 +39,7 @@
   {% for im in d.images %}<div class="qfig">{{ picture(im, d, 'Diagram for ' ~ d.qno, 'qimg') }}</div>{% endfor %}
   <div class="q-text">{{ md(d.text)|safe }}</div>
   {% if mode == 'take' %}{% set ct = command_tip(d.text) %}{% if ct %}<p class="cmdtip"><strong>{{ ct.word }}</strong> means: {{ ct.tip }}</p>{% endif %}{% endif %}
-  {% if mode in ('take', 'summary', 'review') %}<button type="button" class="readaloud" data-read="#q{{ d.id }} .q-text" aria-label="Read {{ d.qno }} aloud">🔊 Read aloud</button>{% endif %}
+  {% if mode in ('take', 'summary', 'review') %}<button type="button" class="readaloud" data-read="#q{{ d.id }} .q-text" aria-label="Read aloud: {{ d.qno }}">🔊 Read aloud</button>{% endif %}
   {{ blocks(d, mode) }}
   {% if mode == 'take' %}
     {% if d.qtype == 'MCQ' %}
@@ -90,8 +90,8 @@
     <line x1="{{ L }}" y1="{{ yy }}" x2="{{ W - R }}" y2="{{ yy }}" class="grid"/><text x="{{ L - 6 }}" y="{{ yy + 4 }}" class="ax" text-anchor="end">{{ y }}%</text>
   {% endfor %}
   <polyline class="line" points="{% for p in pts %}{{ L + dx * loop.index0 }},{{ T + (H - T - Bm) * (100 - p.pct) / 100 }} {% endfor %}"/>
-  {% for p in pts %}<circle class="dot" cx="{{ L + dx * loop.index0 }}" cy="{{ T + (H - T - Bm) * (100 - p.pct) / 100 }}" r="4"><title>{{ p.name }}: {{ p.pct }}% ({{ p.label }})</title></circle>{% endfor %}
-  <text x="{{ L }}" y="{{ H - 8 }}" class="ax">{{ pts[0].label }}</text><text x="{{ W - R }}" y="{{ H - 8 }}" class="ax" text-anchor="end">{{ pts[-1].label }}</text>
+  {% for p in pts %}<circle class="dot" cx="{{ L + dx * loop.index0 }}" cy="{{ T + (H - T - Bm) * (100 - p.pct) / 100 }}" r="4"><title>{{ p.name }}: {{ p.pct }}% ({{ p.label|ukdate }})</title></circle>{% endfor %}
+  <text x="{{ L }}" y="{{ H - 8 }}" class="ax">{{ pts[0].label|ukdate }}</text><text x="{{ W - R }}" y="{{ H - 8 }}" class="ax" text-anchor="end">{{ pts[-1].label|ukdate }}</text>
 </svg>
 {% else %}<p class="muted">The chart appears after two marked attempts.</p>{% endif %}
 {% endmacro %}

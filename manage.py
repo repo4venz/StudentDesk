@@ -8,6 +8,7 @@
 """
 import getpass, os, sys
 from studyportal import config, db, recovery, audit, security, timekeeper
+from studyportal.fieldrules import whole_number
 
 CHANGES = {"purge-data", "snapshot-program", "rollback", "unban-all", "unlock", "firewall-off", "recovery-setup", "recovery-on", "recovery-off", "god-mode", "rekey-secrets", "upgrade", "backup-now"}
 
@@ -59,6 +60,8 @@ def main(argv):
         if cmd0 == "stop-server": sys.exit(launcher.stop_server(confirm="--yes" not in argv))
         p0, port, scheme, _ = launcher.settings(); info = launcher.read_pid(); up = launcher.answering(port, scheme)
         print((f"Running at {scheme}://localhost:{port}" + (f" (background, process {info['pid']})" if info and launcher.alive(info.get('pid')) else "")) if up else "Not running.")
+        old = launcher.outdated(info) if up else None
+        if old is not None: print("\n".join(launcher.outdated_lines(old)))        # SD-001: an older program left running after an upgrade
         sys.exit(0 if up else 1)
     if cmd0 in ("snapshot-program", "versions"):
         from studyportal import versions, backup as _b
@@ -136,14 +139,14 @@ def main(argv):
         log.write(category="recovery", action="Recovery account set up", user="(console)")
     elif cmd == "recovery-on":
         if not recovery.config(p["data"]): print("Set it up first: manage.py recovery-setup"); return
-        mins = int(argv[2]) if len(argv) > 2 and argv[2].isdigit() else 15
+        mins = int(argv[2]) if len(argv) > 2 and whole_number(argv[2]) else 15
         until = recovery.arm(p["data"], mins); c = recovery.config(p["data"]); s = db.get_settings(con, p["db"])
         print(f"Recovery is on until {until[11:16]}. Open {'https' if s.get('https') == '1' else 'http'}://localhost:{s.get('port', '5000')}/{c['path']} on this laptop.")
         log.write(category="recovery", action="Recovery switched on", user="(console)", detail=f"{mins} minutes")
     elif cmd == "god-mode":
         # run by godmode.ps1 / godmode.bat as a Windows administrator: fresh one-time credentials, a new secret address, a time limit
         import secrets as _s, string, webbrowser
-        mins = int(argv[2]) if len(argv) > 2 and argv[2].isdigit() else 20; mins = max(5, min(mins, 60))
+        mins = int(argv[2]) if len(argv) > 2 and whole_number(argv[2]) else 20; mins = max(5, min(mins, 60))
         user = "god-" + _s.token_hex(3)
         alphabet = string.ascii_letters + string.digits + "-_!#%+"
         pw = "".join(_s.choice(alphabet) for _ in range(20)) + _s.choice("!#%+") + _s.choice(string.digits)

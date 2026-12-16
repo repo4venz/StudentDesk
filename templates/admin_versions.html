@@ -8,7 +8,7 @@
 <section class="sheet"><h2>Question versions</h2>
   <p>Uploading a test with an existing code makes a new version and keeps the old one with all its results. If a new version has mistakes, switch back here: nothing is deleted, results don't change, and you can switch again.</p>
   {% for (year, subject, base), vs in fam.items() %}<h3 class="h3">{{ year }} {{ subject }}: {{ base }}</h3>
-  <table class="data small">{% for v in vs %}<tr><td>{{ (v.created_at or '')[:16] }}</td><td><code>{{ v.uid }}</code></td><td>{{ v.nq|plural('question', 'questions') }}, {{ '%g'|format(v.total_marks or 0)|plural('mark', 'marks') }}</td><td>{{ v.na|plural('attempt', 'attempts') }}</td>
+  <table class="data small">{% for v in vs %}<tr><td class="nowrap" data-sort="{{ v.created_at or '' }}">{{ v.created_at|ukdatetime }}</td><td><code>{{ v.uid }}</code></td><td>{{ v.nq|plural('question', 'questions') }}, {{ '%g'|format(v.total_marks or 0)|plural('mark', 'marks') }}</td><td>{{ v.na|plural('attempt', 'attempts') }}</td>
     <td>{% if v.active %}<span class="tag tag-done">in use</span>{% elif not read_only %}<form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="aid" value="{{ v.id }}"><button class="btn small ghost" data-confirm="Use this version of {{ base }} again?">Use this version</button></form>{% else %}<span class="muted">earlier</span>{% endif %}</td></tr>{% endfor %}</table>
   {% else %}<p class="empty">No test has more than one version yet.</p>{% endfor %}</section>
 {% endblock %}

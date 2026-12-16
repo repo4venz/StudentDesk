@@ -2,6 +2,7 @@
 import json, os, re
 from flask import g, request, redirect, url_for, render_template, flash, abort
 from . import qversions, pictures, excel_io
+from .fieldrules import whole_number
 
 KINDS = ["Activity", "Homework", "Quiz", "Practice Test"]
 QTYPES = [("MCQ", "Multiple choice"), ("Text", "Written answer"), ("Table", "Table"), ("Drawing", "Drawing")]
@@ -17,8 +18,8 @@ def register(app, h):
         num = lambda k: (float(f.get(k)) if re.fullmatch(r"\d{1,3}(\.\d)?", f.get(k, "") or "") else None)
         where, args = ["x.generated = 0", "x.active = 1"], []
         if f.get("year"): where.append("s.year = ?"); args.append(f["year"][:20])
-        if f.get("subject", "").isdigit(): where.append("s.id = ?"); args.append(int(f["subject"]))
-        if f.get("topic", "").isdigit(): where.append("x.topic_id = ?"); args.append(int(f["topic"]))
+        if whole_number(f.get("subject", "")): where.append("s.id = ?"); args.append(int(f["subject"]))
+        if whole_number(f.get("topic", "")): where.append("x.topic_id = ?"); args.append(int(f["topic"]))
         if f.get("section"): where.append("q.section LIKE ?"); args.append(f"%{f['section'][:60]}%")
         if f.get("kind") in KINDS: where.append("x.kind = ?"); args.append(f["kind"])
         if f.get("qtype") in dict(QTYPES): where.append("q.qtype = ?"); args.append(f["qtype"])

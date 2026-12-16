@@ -6,7 +6,7 @@
 <nav class="viewtabs" aria-label="Status">{% for k, l in STATES.items() %}<a class="{{ 'on' if k == st }}" href="{{ url_for('work_list', status=k, student=None if mine else kid.id) }}">{{ l }} ({{ counts[k] }})</a>{% endfor %}</nav>
 <section class="sheet">{% if items %}<div class="tscroll"><table class="data"><thead><tr><th>Work</th><th>Type</th><th>{{ {'todo': 'Due', 'scheduled': 'Opens', 'inprog': 'Started', 'waiting': 'Handed in', 'marked': 'Marked'}[st] }}</th>{% if st == 'marked' %}<th class="num">Score</th>{% endif %}<th></th></tr></thead><tbody>
   {% for i in items %}<tr><td><strong>{{ i.title }}</strong></td><td>{{ i.kind }}</td>
-    <td class="nowrap">{% if st == 'todo' %}{{ i.due or 'no date' }}{% elif st == 'scheduled' %}{{ fmt_time(i.opens) if i.opens else '' }}{% elif i.when %}{{ fmt_time(i.when) }}{% endif %}</td>
+    <td class="nowrap"{% if st == 'todo' %} data-sort="{{ i.due or '9999' }}"{% endif %}>{% if st == 'todo' %}{{ i.due|ukdate if i.due else 'no date' }}{% elif st == 'scheduled' %}{{ fmt_time(i.opens) if i.opens else '' }}{% elif i.when %}{{ fmt_time(i.when) }}{% endif %}</td>
     {% if st == 'marked' %}<td class="num">{{ '%g'|format(i.score or 0) }}/{{ '%g'|format(i.max or 0) }}</td>{% endif %}
     <td class="nowrap">{% if mine %}{% if st == 'todo' %}<form method="post" action="{{ url_for('start', aid=i.aid) }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small">Start</button></form>
       {% elif st == 'inprog' %}<a class="btn small" href="{{ url_for('take', tid=i.tid) }}">Carry on</a>{% elif st in ('waiting', 'marked') %}<a href="{{ url_for('summary', tid=i.tid) }}">See it</a>{% endif %}

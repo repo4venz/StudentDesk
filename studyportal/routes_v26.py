@@ -5,6 +5,8 @@ Claude's monthly limit per family, a calendar feed. Admins: Health, restore test
 import datetime, hashlib, json, os, re, secrets, shutil
 from flask import g, request, redirect, url_for, render_template, flash, abort, Response, jsonify
 from . import db, learning, timekeeper, problems, offsite, backup, mailer
+from .fieldrules import whole_number
+from .routes_v37 import uk_date
 
 
 def register(app, h):
@@ -153,7 +155,7 @@ def register(app, h):
         from . import scheduling
         back = request.form.get("back") if (request.form.get("back") or "").startswith("/") and not request.form.get("back", "").startswith("//") else url_for("parent_home")
         for kind in ("homework", "quiz", "activity"):
-            g.con.execute("SAVEPOINT practice")
+            db.begin_write(g.con); g.con.execute("SAVEPOINT practice")         # SD-009: the write lock first
             aid, why = build_test(stu, kind, str(t["subject_id"]), tid)
             if aid:
                 dup = scheduling.blocking(g.con, sid, aid, ignore=aid)
@@ -262,7 +264,7 @@ def register(app, h):
     def claude_limit():
         from . import evaluator
         v = (request.form.get("cap") or "").strip(); fam = evaluator.family_of(g.con, g.user["id"], "parent")
-        if not v.isdigit() or int(v) > 100000: flash("Use a whole number of Claude uses a month (0 means no limit).", "error")
+        if not whole_number(v) or int(v) > 100000: flash("Use a whole number of Claude uses a month (0 means no limit).", "error")
         else: setv(f"claude_month_cap_{fam}", str(int(v))); log("Set the family's monthly Claude limit", v); flash("Saved." + (f" Claude can be used {int(v)} times a month by your family." if int(v) else " No monthly limit."), "ok")
         return redirect(url_for("settings_claude"))
 
@@ -287,7 +289,7 @@ def register(app, h):
                 add(f"Off-site: {r['name']}", lvl, f"{res['text']} ({res.get('when', '')})", url_for("admin_offsite") + "#" + r["section"])
         rt = backup.restore_status(DATA)
         if not rt: add("Restore test", "amber", "No backup has been test-restored yet.", url_for("parent_backups") + "#restore-test")
-        else: add("Restore test", "green" if rt["ok"] and (now - datetime.datetime.fromisoformat(rt["when"])).days <= 8 else "red" if not rt["ok"] else "amber", f"{rt['text']} ({rt['when'][:16]})", url_for("parent_backups") + "#restore-test")
+        else: add("Restore test", "green" if rt["ok"] and (now - datetime.datetime.fromisoformat(rt["when"])).days <= 8 else "red" if not rt["ok"] else "amber", f"{rt['text']} ({uk_date(rt['when'], True)})", url_for("parent_backups") + "#restore-test")
         try:
             du = shutil.disk_usage(DATA); free_gb = du.free / 1024 ** 3; pct = 100.0 * du.free / du.total
             add("Disk space", "green" if free_gb >= 2 and pct >= 10 else "amber" if free_gb >= 0.5 else "red", f"{free_gb:.1f} GB free ({pct:.0f}%).", url_for("parent_backups"))
@@ -301,7 +303,7 @@ def register(app, h):
         add("Time", "info" if s.get("ntp_enabled") != "1" else "green" if st.get("ok") else "amber", "Checked against time servers." if st.get("ok") else "Not checked against time servers yet." if s.get("ntp_enabled") == "1" else "Time servers aren't used.", url_for("admin_time"))
         ms = mailer.STATUS
         if not mailer.configured(s): add("Email", "amber", "Email isn't set up, so nobody gets alerts or marks by email.", url_for("parent_settings"))
-        else: add("Email", "red" if ms.get("fail_at", "") > ms.get("ok_at", "") else "green", ("Last email failed: " + ms.get("fail", "")) if ms.get("fail_at", "") > ms.get("ok_at", "") else "Set up" + (f"; last sent {ms['ok_at']}." if ms.get("ok_at") else "."), url_for("parent_settings"))
+        else: add("Email", "red" if ms.get("fail_at", "") > ms.get("ok_at", "") else "green", ("Last email failed: " + ms.get("fail", "")) if ms.get("fail_at", "") > ms.get("ok_at", "") else "Set up" + (f"; last sent {uk_date(ms['ok_at'], True)}." if ms.get("ok_at") else "."), url_for("parent_settings"))
         ls = problems.status(DATA)
         if not ls["ok"]: add("Error log", "red", "The error log can't be written: " + ls["why"], url_for("admin_errors"))
         n = problems.open_count(DATA, (now - datetime.timedelta(days=7)).strftime("%Y-%m-%d"))

@@ -10,6 +10,7 @@
 """
 import datetime, hashlib, hmac, json, re, secrets, sqlite3
 from . import db, security, timekeeper
+from .fieldrules import whole_number
 
 # =============================================================================================== secrets never leave the portal
 _SENSITIVE_EXACT = {"current", "new", "confirm", "code", "pw", "pin", "key"}
@@ -88,7 +89,7 @@ def is_generic_email_configured(s):
     s = s or {}
     host = (s.get("smtp_host") or "").strip(); port = str(s.get("smtp_port") or "").strip()
     sender = (s.get("smtp_from") or s.get("smtp_user") or "").strip()
-    return bool(host and not host.startswith("(") and port.isdigit() and 0 < int(port) < 65536 and security_ok(s.get("smtp_security"), host)
+    return bool(host and not host.startswith("(") and whole_number(port) and 0 < int(port) < 65536 and security_ok(s.get("smtp_security"), host)
                 and re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+|[^@\s]+@localhost", sender) and s.get("smtp_password"))
 
 

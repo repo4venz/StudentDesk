@@ -1,8 +1,8 @@
 # Student Desk test report
 
-Run on Tuesday 15 December 2026 at 17:46, Python 3.14.10, without the live launcher dry run.
+Run on Wednesday 16 December 2026 at 10:57, Python 3.14.10, without the live launcher dry run.
 
-**1113 of 1120 checks passed** in 892 seconds. See the failures below.
+**1113 of 1120 checks passed** in 1398 seconds. See the failures below.
 
 Internet services are replaced by local stand-ins that behave the same way: a time server, Let's Encrypt with DuckDNS, a mail server and an SMS gateway.
 Any name lookup or connection to something other than this laptop is refused, as if offline. Refused: `192.168.1.1`, `unreachable.invalid`, `api.ipify.org`.

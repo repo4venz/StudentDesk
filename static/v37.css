@@ -98,3 +98,49 @@ table.data.users .tag { white-space: normal; height: auto; min-height: 22px; pad
 
 /* ------------------------------------------------------------------ phones: the last link on a page is never hidden behind the home bar */
 main.wrap { padding-bottom: max(var(--s5), calc(var(--s4) + env(safe-area-inset-bottom, 0px))); }
+
+/* ================================================================== 37.0 testing, Phase 5: accessibility and phone fixes */
+/* SD-014: the account type in the header at full strength (75 % opacity took it below 4.5:1 contrast) */
+.whoami .role, header.top .whoami .role { opacity: 1; }
+/* SD-018: section tabs keep the width of their words and the row scrolls sideways (the phone rule min-width: 44px had replaced
+   the automatic minimum, so the tabs shrank below their words and ran into each other) */
+nav.subnav .subnav-in > a { flex: 0 0 auto; }
+/* SD-022: a badge beside a choice keeps its words, and wraps under them when there's no room */
+label.check { flex-wrap: wrap; }
+label.check > .tag { flex: 0 0 auto; white-space: nowrap; align-self: center; }
+/* SD-016: a link inside running text is underlined, so it isn't told apart from the words around it by colour alone (WCAG 1.4.1).
+   Buttons, tabs, menus, chips, cards and link lists have a class or their own rule and keep their look (:where keeps this rule weak) */
+main :where(p, li, td, dd, dt, figcaption, label, blockquote, .lead, .small, .muted, .empty, .hint, .note, .crumbs, .flash, .alert) a:where(:not([class])) {
+  text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+/* SD-020: a table that scrolls sideways is a focusable region (app.js); its keyboard focus shows */
+.tscroll[data-region]:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+/* SD-017: on a phone every control is at least 44 px (WCAG 2.5.5); a link inside a sentence is exempt. A tick box in a table sits in
+   a label that is the 44 px target; a link standing on its own is marked data-solo by app.js */
+label.tick { display: inline-flex; align-items: center; justify-content: center; margin: 0; cursor: pointer; vertical-align: middle; }
+label.tick > input { margin: 0 !important; }
+@media (max-width: 720px) {
+  header.top .brand, header.top .menu-btn { min-height: 44px; display: inline-flex !important; align-items: center; box-sizing: border-box; }
+  .crumbs a, .breadcrumbs a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px !important; }
+  a.tip { width: 44px !important; height: 44px !important; line-height: 44px !important; display: inline-flex !important; align-items: center; justify-content: center; }
+  main summary { min-height: 44px; box-sizing: border-box; }
+  main a[data-solo] { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px !important; max-width: 100%; }
+  label.tick { min-width: 44px; min-height: 44px; }
+  main label:has(> input[type=checkbox], > input[type=radio]) { min-height: 44px; min-width: 44px; box-sizing: border-box; }
+  main label:is(.qpick, .flagq) { display: inline-flex; align-items: center; gap: 6px; }
+  main button, main input[type=submit], main .btn, main .chip, main .chips a, main .filters a { min-width: 44px !important; min-height: 44px !important; box-sizing: border-box; }
+  main input:not([type=checkbox]):not([type=radio]):not([type=hidden]), main select { min-height: 44px !important; box-sizing: border-box; }
+}
+
+/* SD-023: these took fixed light-theme colours, so in the dark schemes their text was too faint: they now take the scheme's own */
+input[type=file] { color: var(--text); }
+.marksbar { background: var(--surface-2); border-color: var(--border); color: var(--text); }
+.pace.behind { color: var(--warning); } .pace.ahead, .pace.ontrack { color: var(--success); }
+svg.chart rect.track { fill: var(--border); }
+
+/* SD-024: a value that has no room after its bar (97% and up, always green) sits inside the bar's end, in white */
+svg.chart text.val.in { fill: #FFFFFF; }
+
+/* SD-021b: the pie slices left the Tab order in SD-021 (their legend row is the keyboard link), so a slice that still gets focus
+   (a script, or a click then a key) shows no square box around the donut, as before 37.0's charts change; the legend rows and bars keep the ring */
+svg.chart a[tabindex="-1"]:focus-visible { outline: none; }
+svg.chart a[tabindex="-1"]:focus-visible circle { opacity: .8; }

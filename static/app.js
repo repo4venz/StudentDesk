@@ -634,3 +634,64 @@
   }
   document.querySelectorAll("form[data-partial]").forEach(bind);
 })();
+
+// SD-011: on Admin > Users > Add an account, the User type list offers only the types that fit the chosen role
+(function () {
+  document.querySelectorAll("select[data-role-select]").forEach(function (roleSel) {
+    var form = roleSel.form, typeSel = form && form.querySelector("select[data-type-select]");
+    if (!typeSel) return;
+    function sync() {
+      var role = roleSel.value, keep = typeSel.selectedOptions[0], first = null;
+      typeSel.querySelectorAll("optgroup[data-role]").forEach(function (og) {
+        var on = og.getAttribute("data-role") === role;
+        og.disabled = !on; og.hidden = !on;
+        if (on && !first) first = og.querySelector("option");
+      });
+      if (!keep || keep.parentNode.disabled) { if (first) typeSel.value = first.value; }
+    }
+    roleSel.addEventListener("change", sync); sync();
+  });
+})();
+
+// ---------------------------------------------------------------- 37.0 testing, Phase 5
+// SD-020: a table that scrolls sideways becomes a named region in the Tab order, so it can be reached and scrolled with the arrow keys
+// (and stops being one when the window is wide enough to show all of it).
+(function () {
+  function heading(box) {
+    var t = box.querySelector("table"), own = t && (t.getAttribute("aria-label") || (t.caption && t.caption.textContent));
+    if (own) return own.trim();
+    for (var p = box; p && p !== document.body; p = p.parentElement) {
+      for (var s = p.previousElementSibling; s; s = s.previousElementSibling) {
+        if (/^H[1-4]$/.test(s.tagName)) return s.textContent.trim();
+        var h = s.querySelector && s.querySelector("h1, h2, h3, h4"); if (h) return h.textContent.trim();
+      }
+    }
+    return "Table";
+  }
+  function regions() {
+    document.querySelectorAll(".tscroll").forEach(function (box) {
+      var wide = box.scrollWidth > box.clientWidth + 1, ours = box.getAttribute("data-region") === "auto";
+      if (wide && !box.hasAttribute("tabindex")) {
+        box.setAttribute("tabindex", "0"); box.setAttribute("role", "region"); box.setAttribute("data-region", "auto");
+        if (!box.getAttribute("aria-label")) box.setAttribute("aria-label", heading(box).replace(/\s+/g, " ").slice(0, 80) + " (scrolls sideways)");
+      } else if (!wide && ours) {
+        ["tabindex", "role", "data-region", "aria-label"].forEach(function (a) { box.removeAttribute(a); });
+      }
+    });
+  }
+  // SD-017: a link that stands on its own (its parent holds little else) is marked data-solo: on a phone the stylesheet gives it a 44 px
+  // tap target. A link inside a sentence keeps the line's height (WCAG 2.5.5 exception).
+  function solo() {
+    document.querySelectorAll("main a[href]:not([class])").forEach(function (a) {
+      var p = a.parentElement; if (!p || a.closest("svg")) return;
+      if ((p.innerText || "").trim().length <= (a.innerText || "").trim().length + 15) a.setAttribute("data-solo", ""); else a.removeAttribute("data-solo");
+    });
+  }
+  function run() { regions(); solo(); }
+  var timer = null;
+  function later() { if (!timer) timer = setTimeout(function () { timer = null; run(); }, 150); }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run); else run();
+  window.addEventListener("resize", later);
+  window.addEventListener("load", later);
+  if (window.MutationObserver && document.querySelector("main")) new MutationObserver(later).observe(document.querySelector("main"), {childList: true, subtree: true});
+})();

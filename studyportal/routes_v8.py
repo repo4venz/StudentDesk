@@ -2,6 +2,7 @@
 import datetime, io, json, os, re, secrets
 from flask import g, request, session, redirect, url_for, render_template, flash, abort, send_file
 from . import db, timetable as T, timekeeper
+from .fieldrules import whole_number
 
 
 def register(app, h):
@@ -122,7 +123,7 @@ def register(app, h):
             if act == "rename":
                 g.con.execute("UPDATE timetables SET name = ?, updated_at = ? WHERE id = ?", (f.get("name", "").strip()[:80] or t["name"], db.now(), tid)); flash("Renamed.", "ok")
             elif act == "add":
-                days = [int(d) for d in f.getlist("day") if d.isdigit() and 0 <= int(d) <= 6]
+                days = [int(d) for d in f.getlist("day") if whole_number(d) and 0 <= int(d) <= 6]
                 st, en, act_ = T.parse_time(f.get("start")), T.parse_time(f.get("end")), f.get("activity", "").strip()[:60]
                 cat = f.get("category") if f.get("category") in T.CATEGORIES else T.guess_category(act_)
                 new = [{"day": d, "start": st, "end": en, "activity": act_, "category": cat} for d in days]

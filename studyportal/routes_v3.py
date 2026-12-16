@@ -2,6 +2,7 @@
 import datetime, io, json, os, platform, re, secrets, shutil, subprocess, time
 from flask import g, request, session, redirect, url_for, render_template, flash, abort, send_file
 from .passwords import generate_password_hash, check_password_hash
+from .fieldrules import whole_number
 from . import db, security, recovery, backup, config, tracking, reports, timekeeper, mailer
 
 
@@ -43,7 +44,7 @@ def register(app, h):
                 em = f.get("email", "").strip()
                 if em and re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", em): g.con.execute("UPDATE users SET email = ? WHERE id = ?", (em, stu["id"]))
                 for k in ("goal_count", "goal_minutes"):
-                    v = f.get(k, "").strip(); save_setting(f"{k}_{stu['id']}", v if v.isdigit() else "", f"{k.replace('_', ' ')} for {stu['username']}")
+                    v = f.get(k, "").strip(); save_setting(f"{k}_{stu['id']}", v if whole_number(v) else "", f"{k.replace('_', ' ')} for {stu['username']}")
                 log("Updated student", stu["username"]); flash("Saved.", "ok")
             elif stu and act == "toggle":
                 g.con.execute("UPDATE users SET active = 1 - active WHERE id = ?", (stu["id"],)); g.con.execute("UPDATE sessions SET revoked = 1 WHERE user_id = ?", (stu["id"],))
@@ -84,7 +85,7 @@ def register(app, h):
     @app.route("/parent/assign", methods=["POST"])
     @login_required("parent")
     def parent_assign():
-        f = request.form; sids = [int(x) for x in f.getlist("sid") if x.isdigit() and int(x) in h["kid_ids"]()]; aid = f.get("aid", type=int); due = f.get("due", "").strip()
+        f = request.form; sids = [int(x) for x in f.getlist("sid") if whole_number(x) and int(x) in h["kid_ids"]()]; aid = f.get("aid", type=int); due = f.get("due", "").strip()
         if not sids or not aid: flash("Choose a student and a piece of work.", "error")
         else:
             from . import scheduling
@@ -190,7 +191,7 @@ def register(app, h):
                 for k, lo, hi in (("sec_idle_minutes", 5, 720), ("sec_session_hours", 1, 168), ("sec_lock_after", 3, 50), ("sec_lock_minutes", 1, 1440), ("log_keep_days", 30, 3650)):
                     v = f.get(k, "").strip()
                     if k not in f: continue
-                    if v.isdigit() and lo <= int(v) <= hi: save_setting(k, v)
+                    if whole_number(v) and lo <= int(v) <= hi: save_setting(k, v)
                     else: bad.append(k); flash(f"{labels[k]} wasn't changed: use a whole number from {lo} to {hi}.", "error")
                 for k in ("alert_new_device", "alert_lockout", "alert_ban", "alert_security_change", "weekly_report"): save_setting(k, "1" if f.get(k) else "0")
                 flash("Security settings saved." if not bad else "The other security settings were saved.", "ok")
@@ -218,7 +219,8 @@ def register(app, h):
                   "last_backup": (backup.list_backups(DATA)[:1] or [{"when": "never"}])[0]["when"], "students": len(h["students"]()), "questions": g.con.execute("SELECT COUNT(*) FROM questions").fetchone()[0]}
         events = AUD.read(category="security", limit=15) + AUD.read(category="firewall", limit=15)
         events.sort(key=lambda e: e["seq"], reverse=True)
-        return render_template("parent_security.html", sessions=sessions, fails=fails, bans=bans, items=items, score=score, health=health, events=events[:20], my_sid=g.sess["id"] if g.sess else "")
+        return render_template("parent_security.html", sessions=sessions, fails=fails, bans=bans, items=items, score=score, health=health, events=events[:20], my_sid=g.sess["id"] if g.sess else "",
+                               read_only="admin" not in h["caps"](g.user))                      # SD-013: the auditor sees values, not forms it can't use
 
     # ------------------------------------------------------------------ portal firewall (parent only)
     @app.route("/parent/firewall", methods=["GET", "POST"])
@@ -238,7 +240,7 @@ def register(app, h):
                     save_setting("fw_parent_home_only", "0"); flash("You're connected from the internet, so 'parent pages at home only' was left off.", "error")
                 for k, lo, hi in (("fw_rate_per_min", 30, 5000), ("fw_login_max_fail", 3, 50), ("fw_ban_minutes", 5, 10080)):
                     v = f.get(k, "")
-                    if v.isdigit() and lo <= int(v) <= hi: save_setting(k, v)
+                    if whole_number(v) and lo <= int(v) <= hi: save_setting(k, v)
                     else: flash({"fw_rate_per_min": "The requests allowed per minute", "fw_login_max_fail": "The failed sign-ins before an address is blocked",
                                  "fw_ban_minutes": "The minutes an address stays blocked"}[k] + f" wasn't changed: use a whole number from {lo} to {hi}.", "error")
                 save_setting("allowed_hosts_extra", ",".join(x.strip().lower() for x in f.get("allowed_hosts_extra", "").split(",") if x.strip()))
@@ -249,7 +251,7 @@ def register(app, h):
                 save_setting("fw_block_until_admin", "1" if f.get("fw_block_until_admin") else "0", "blocks stay until an admin removes them")
                 for k in ("susp_forbidden_max", "susp_2fa_max"):
                     v = f.get(k, "")
-                    if v.isdigit() and 3 <= int(v) <= 50: save_setting(k, v)
+                    if whole_number(v) and 3 <= int(v) <= 50: save_setting(k, v)
                 alert("security_change", "firewall settings changed", "The portal firewall settings were changed. If this wasn't you, check Security > Audit log.")
                 flash("Firewall settings saved.", "ok")
             elif act == "add":
