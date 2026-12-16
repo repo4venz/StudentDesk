@@ -70,6 +70,17 @@
   }
 
   // ---------------------------------------------------------------- questions for the ticked topics, in place
+  // Scrolls the window to the element on the next frame, once the new list is laid out. An explicit window scroll, not scrollIntoView:
+  // WebKit (Safari, and Edge and Firefox on iPhone) shifts the page to keep the button in view when the list appears, then ignores a smooth scrollIntoView.
+  function glide(el) {
+    var go = function () {
+      var margin = parseFloat(window.getComputedStyle(el).scrollMarginTop) || 0;
+      var top = Math.max(0, el.getBoundingClientRect().top + (window.pageYOffset || document.documentElement.scrollTop) - margin);
+      if ("scrollBehavior" in document.documentElement.style) window.scrollTo({ top: top, behavior: reduce ? "auto" : "smooth" });
+      else window.scrollTo(0, top);
+    };
+    if (window.requestAnimationFrame) window.requestAnimationFrame(go); else go();
+  }
   if (showBtn && pick) showBtn.addEventListener("click", function (e) {
     e.preventDefault();
     var keep = {}; form.querySelectorAll('input[name="qid"]:checked').forEach(function (el) { keep[el.value] = true; });
@@ -85,7 +96,7 @@
         pick.querySelectorAll('input[name="qid"]').forEach(function (el) { if (keep[el.value]) el.checked = true; });
         var to = document.getElementById("pick-h") || pick;
         if (to.focus) to.focus({ preventScroll: true });
-        to.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+        glide(to);
         refresh();
       })
       .catch(function () { window.location.href = url + "#pick"; })        // the page way, still landing on the questions

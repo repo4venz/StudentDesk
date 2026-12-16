@@ -70,7 +70,7 @@ def test_surprise_summary_and_questions_in_place_in_real_browsers(portal, client
                 # 5.2: the questions open in place and the page glides to them; nothing typed is lost (V38-B15)
                 pg.fill('input[name=title]', "Friday check"); pg.fill("#minutes", "25")
                 pg.evaluate("""() => { window.__same = 1; window.__glide = [];
-                    const o = Element.prototype.scrollIntoView; Element.prototype.scrollIntoView = function (a) { window.__glide.push([this.id, a && a.behavior]); return o.apply(this, arguments); }; }""")
+                    const o = window.scrollTo; window.scrollTo = function (a) { window.__glide.push(a && typeof a === 'object' ? a.behavior : 'instant'); return o.apply(window, arguments); }; }""")
                 btn = pg.locator('button[name=pick]'); btn.scroll_into_view_if_needed()
                 btn.click()
                 pg.wait_for_function("() => document.activeElement && document.activeElement.id === 'pick-h'", timeout=8000)
@@ -82,7 +82,7 @@ def test_surprise_summary_and_questions_in_place_in_real_browsers(portal, client
                                            hash: location.hash})""")
                 if not st["same"]: problems.append((name, w, "the page reloaded instead of opening the questions in place", st))
                 if not (0 <= st["top"] <= 120): problems.append((name, w, "the questions' heading isn't at the top of the screen", st))
-                if st["glide"] != [["pick-h", "smooth"]]: problems.append((name, w, "the page should glide (smooth scrolling) to the questions' heading", st))
+                if st["glide"] != ["smooth"]: problems.append((name, w, "the page should glide (smooth scrolling) to the questions' heading", st))
                 if (st["title"], st["minutes"], st["size"]) != ("Friday check", "25", "custom") or st["rows"] < 1: problems.append((name, w, "something typed was lost", st))
                 pg.check('#pick input[name=qid] >> nth=0')
                 s = settle(pg, SUMMARY)
@@ -92,12 +92,12 @@ def test_surprise_summary_and_questions_in_place_in_real_browsers(portal, client
             # reduced motion: the page moves at once instead of gliding
             ctx = b.new_context(viewport={"width": 390, "height": 844}, reduced_motion="reduce"); pg = ctx.new_page()
             sign_in(pg, base, *PARENT); pg.goto(f"{base}/parent/surprise?student={kid}&topic={tids[0]}&refill=1", wait_until="load")
-            pg.evaluate("""() => { window.__glide = []; const o = Element.prototype.scrollIntoView;
-                Element.prototype.scrollIntoView = function (a) { window.__glide.push([this.id, a && a.behavior]); return o.apply(this, arguments); }; }""")
+            pg.evaluate("""() => { window.__glide = []; const o = window.scrollTo;
+                window.scrollTo = function (a) { window.__glide.push(a && typeof a === 'object' ? a.behavior : 'instant'); return o.apply(window, arguments); }; }""")
             pg.locator('button[name=pick]').click()
-            pg.wait_for_function("() => document.activeElement && document.activeElement.id === 'pick-h'", timeout=8000)
+            pg.wait_for_function("() => document.activeElement && document.activeElement.id === 'pick-h' && window.__glide.length", timeout=8000)
             g = pg.evaluate("() => window.__glide")
-            if g != [["pick-h", "auto"]]: problems.append((name, "reduced motion should move at once", g))
+            if g != ["auto"]: problems.append((name, "reduced motion should move at once", g))
             ctx.close()
             b.close()
     assert not problems, problems
