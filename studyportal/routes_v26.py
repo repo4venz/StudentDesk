@@ -154,7 +154,7 @@ def register(app, h):
         from . import scheduling
         back = request.form.get("back") if (request.form.get("back") or "").startswith("/") and not request.form.get("back", "").startswith("//") else url_for("parent_home")
         for kind in ("homework", "quiz", "activity"):
-            g.con.execute("SAVEPOINT practice")
+            db.begin_write(g.con); g.con.execute("SAVEPOINT practice")         # SD-009: the write lock first
             aid, why = build_test(stu, kind, str(t["subject_id"]), tid)
             if aid:
                 dup = scheduling.blocking(g.con, sid, aid, ignore=aid)

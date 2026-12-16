@@ -56,7 +56,7 @@ def register(app, h):
             minutes = h["system_minutes"](total, len(chosen))
             names = sorted({r["tname"] or "" for r in rows if r["id"] in chosen})
             title = (f.get("title", "").strip()[:60] or "Surprise test") + ": " + (", ".join(names[:3]) + ("…" if len(names) > 3 else ""))
-            g.con.execute("SAVEPOINT surprise")
+            db.begin_write(g.con); g.con.execute("SAVEPOINT surprise")         # SD-009: the write lock first
             aid = h["make_generated"](home, title, "Surprise Test", chosen, minutes=minutes)
             from . import scheduling
             dup = scheduling.blocking(g.con, sid, aid, ignore=aid)

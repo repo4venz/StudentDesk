@@ -76,7 +76,7 @@ def register(app, h):
                 aid, title = (x0["id"], x0["code"] + (f": {x0['title']}" if x0["title"] else "")) if x0 else (None, "That test isn't available any more.")
             else:
                 if topic is None and kind != "mixed" and what == "all": kind = "mixed"
-                g.con.execute("SAVEPOINT newwork")
+                db.begin_write(g.con); g.con.execute("SAVEPOINT newwork")         # SD-009: the write lock first
                 aid, title = h["build_test"](kid, kind, subject, topic)
                 if aid:
                     from . import scheduling
