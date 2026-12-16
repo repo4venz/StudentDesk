@@ -46,7 +46,14 @@ def wait(cond, secs=3.0):
 
 
 def post(c, url, data, page="/account", follow=False, **kw):
-    d = dict(data); d.setdefault("csrf", csrf_of(c, page)); return c.post(url, d, follow=follow, **kw)
+    # 38.0: R.Client.csrf() also answers the browser check a page asks for (sign-in, code and reset forms from the internet), as a browser would
+    d = dict(data); d.setdefault("csrf", c.csrf(page) if isinstance(c, R.Client) else csrf_of(c, page)); return c.post(url, d, follow=follow, **kw)
+
+
+def internet_access(portal, *names):
+    """38.0 (D38-10): new accounts are home-network only; these tests are about accounts that may also be used from the internet."""
+    for n in names: portal.con.execute("UPDATE users SET access_mode = 'internet' WHERE username = ?", (n,))
+    portal.con.commit()
 
 
 def uid(portal, username): return portal.one("SELECT id FROM users WHERE username = ?", (username,))[0]
@@ -129,6 +136,12 @@ def copies_options(h):
     m = re.search(r'<select name="copies".*?</select>', h, re.S); return re.findall(r'<option value="(\w+)"', m.group(0)) if m else []
 
 
+def passphrases(portal, *dests):
+    """38.0 (D38-15): every copy that leaves the laptop is encrypted, so a destination is only ready with its passphrase (set on the plan form)."""
+    for x in dests: db.set_setting(portal.con, f"offsite_pass_{x}", "Family-Backup-Phrase-38", portal.db_path)
+    portal.con.commit()
+
+
 def configure_box(a):
     post(a, "/admin/offsite/box", {"client_id": "box-client-1", "client_secret": "Box-Secret-Value-1", "enterprise_id": "12345", "folder_id": "987654"}, page="/admin/offsite")
 
@@ -138,7 +151,7 @@ def configure_sftp(a):
 
 
 def test_disabling_box_purges_everything_and_removes_it_everywhere(portal, clients):
-    a = clients["admin"]; configure_box(a)
+    a = clients["admin"]; passphrases(portal, "box"); configure_box(a)
     s = settings(portal); assert v36.is_provider_ready(s, "box") and "box" in copies_options(text(a.get("/admin/offsite")))
     assert portal.one("SELECT value FROM settings WHERE key = 'offsite_box_client_secret'")[0].startswith(("fernet:", "dpapi:", "plain:"))
     post(a, "/admin/offsite/plan", {"backup_every_days": "1", "backup_keep_days": "90", "offsite_every_days": "1", "offsite_keep_days": "182"}, page="/admin/offsite")   # Box unticked
@@ -154,7 +167,7 @@ def test_disabling_box_purges_everything_and_removes_it_everywhere(portal, clien
 
 
 def test_removing_sftp_clears_secrets_even_with_empty_secret_preservation(portal, clients):
-    a = clients["admin"]; configure_sftp(a); assert v36.is_provider_ready(settings(portal), "remote")
+    a = clients["admin"]; passphrases(portal, "remote"); configure_sftp(a); assert v36.is_provider_ready(settings(portal), "remote")
     configure_sftp(a)                                                           # saving again with the password box filled keeps it working
     assert post(a, "/admin/offsite/remote/remove", {"confirm": "1"}, page="/admin/offsite").status_code == 302
     s = settings(portal)
@@ -168,6 +181,8 @@ def test_dropdown_lists_only_ready_providers_with_placeholder(portal, clients):
     a = clients["admin"]
     h = text(a.get("/admin/offsite")); assert copies_options(h) == [] and "No off-site destination is switched on and set up" in h
     configure_box(a); configure_sftp(a)
+    assert copies_options(text(a.get("/admin/offsite"))) == []                     # 38.0 (D38-15): not ready without a passphrase
+    passphrases(portal, "box", "remote"); configure_box(a); configure_sftp(a)
     opts = copies_options(text(a.get("/admin/offsite"))); assert set(opts) == {"box", "remote"}
     assert 'value="" selected disabled>Choose a destination' in text(a.get("/admin/offsite")) or 'Choose a destination' in text(a.get("/admin/offsite"))
     portal.con.execute("UPDATE settings SET value = '0' WHERE key = 'offsite_on_remote'"); portal.con.commit()   # switched off from elsewhere: gone at once
@@ -175,10 +190,12 @@ def test_dropdown_lists_only_ready_providers_with_placeholder(portal, clients):
 
 
 def test_is_provider_ready_needs_enabled_and_every_credential():
-    full = {"offsite_on_box": "1", "offsite_box_client_id": "c", "offsite_box_client_secret": "s", "offsite_box_enterprise_id": "1", "offsite_box_folder_id": "2"}
+    full = {"offsite_on_box": "1", "offsite_box_client_id": "c", "offsite_box_client_secret": "s", "offsite_box_enterprise_id": "1", "offsite_box_folder_id": "2",
+            "offsite_pass_box": "Family-Backup-Phrase-38"}
     assert v36.is_provider_ready(full, "box")
     assert not v36.is_provider_ready(dict(full, offsite_on_box="0"), "box")
-    for k in ("offsite_box_client_id", "offsite_box_client_secret", "offsite_box_folder_id"): assert not v36.is_provider_ready(dict(full, **{k: ""}), "box")
+    for k in ("offsite_box_client_id", "offsite_box_client_secret", "offsite_box_folder_id", "offsite_pass_box"): assert not v36.is_provider_ready(dict(full, **{k: ""}), "box")
+    assert v36.is_provider_ready(dict(full, offsite_pass_box="", offsite_require_encryption="0"), "box")    # only when an admin switched the rule off
     assert not v36.is_provider_ready(full, "nope")
 
 
@@ -561,12 +578,15 @@ def enable_totp(portal, username):
 
 
 def test_two_step_skipped_at_home_required_away(portal, clients):
-    sec = enable_totp(portal, "parent")
+    sec = enable_totp(portal, "parent"); internet_access(portal, "parent", "student")
     assert "Overview" in text(R.Client(portal.app, ip=HOME).login("parent", R.PW_PARENT))               # home: no code by default
     away = R.Client(portal.app, ip=PUBLIC); h = text(away.login("parent", R.PW_PARENT))
     assert "<h1>2-step sign-in</h1>" in h                                                                 # internet: code needed
     assert "Overview" in text(away.post("/login/2fa", {"csrf": away.csrf("/login/2fa"), "code": security.totp_code(sec)}))
     assert "outside the home" in text(R.Client(portal.app, ip=PUBLIC).login("student", R.PW_STUDENT))      # no 2-step: refused from the internet
+    portal.con.execute("UPDATE users SET access_mode = 'home' WHERE username = 'parent'"); portal.con.commit()
+    home_only = R.Client(portal.app, ip=R.PUBLIC2); home_only.login("parent", R.PW_PARENT)
+    assert home_only.get("/account").request.path == "/login"                                            # 38.0: a home-only account isn't signed in from the internet at all
 
 
 def test_admin_controls_two_step_at_home_per_user_and_for_everyone(portal, clients):
@@ -586,16 +606,16 @@ def test_admin_controls_two_step_at_home_per_user_and_for_everyone(portal, clien
 
 
 def test_forwarded_request_to_the_laptop_counts_as_internet(portal):
-    enable_totp(portal, "parent")
-    c = R.Client(portal.app, ip="127.0.0.1")
-    h = text(c.post("/login", {"csrf": c.csrf("/login"), "username": "parent", "password": R.PW_PARENT}, headers={"X-Forwarded-For": "203.0.113.9"}))
+    enable_totp(portal, "parent"); internet_access(portal, "parent")
+    c = R.Client(portal.app, ip="127.0.0.1"); c.c.environ_base["HTTP_X_FORWARDED_FOR"] = "203.0.113.9"      # every request, so the browser check is asked and answered
+    h = text(c.login("parent", R.PW_PARENT))
     assert "<h1>2-step sign-in</h1>" in h
     assert v36.on_home_network("127.0.0.1", {}, {}) and not v36.on_home_network("127.0.0.1", {"X-Forwarded-For": "1.2.3.4"}, {})
     assert v36.on_home_network("192.168.1.5", {}, {}) and not v36.on_home_network("8.8.8.8", {}, {})
 
 
 def test_two_step_for_email_code_sign_in_follows_the_same_rule(portal, clients, mail):
-    set_generic(clients["admin"]); enable_totp(portal, "parent")
+    set_generic(clients["admin"]); enable_totp(portal, "parent"); internet_access(portal, "parent")
     def code_login(ip):
         c = R.Client(portal.app, ip=ip); n = len(mail.to("dad@example.com"))
         post(c, "/login/code", {"act": "send", "who": "parent"}, page="/login/code", follow=True)

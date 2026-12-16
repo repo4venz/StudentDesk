@@ -249,7 +249,7 @@ def create_app(db_path=None):
         g.con.execute("UPDATE users SET blocked = 1, blocked_reason = ? WHERE id = ?", (f"{db.now()[:16]}: {reason}", uid))
         g.con.execute("UPDATE sessions SET revoked = 1 WHERE user_id = ?", (uid,)); g.con.commit()
         audit_event("security", "Blocked account", f"{u['username']}: {reason}", 403, user=u["username"])
-        alert("lockout", f"account '{u['username']}' blocked: {reason}", f"For safety, the account '{u['username']}' was blocked ({reason}). Only an admin can unblock it (Admin > Users).")
+        alert("lockout", f"account '{u['username']}' blocked: {reason}", f"For safety, the account '{u['username']}' was blocked ({reason}). Only an admin can unblock it (Admin > Users).", owner_id=uid)   # V38-K5: about one account, so its owner is told too
 
     def suspicious(kind, detail=""):
         """Counts warning signs; past the limit, the account (or address) is blocked until an admin unblocks it."""
@@ -377,7 +377,8 @@ def create_app(db_path=None):
         # 6b. rate limits by address, account and kind of page (38.0): sign-in, codes, search, uploads, downloads and Claude
         if st.get("rl_enabled", "1") == "1" and not allow_listed:
             acct = (request.form.get("username") if request.method == "POST" else None) or (g.user["username"] if g.user is not None and g.user["role"] != "god" else None)
-            ok, wait, grp = _limits.check(BUCKETS, request.endpoint, request.method, g.ip, acct, scale=0.5 if _guard.strict(st) else 1.0)
+            ok, wait, grp = _limits.check(BUCKETS, request.endpoint, request.method, g.ip, acct, scale=0.5 if _guard.strict(st) else 1.0,
+                                          scope="internet" if g.get("origin") == "internet" else "home")      # V38-B12
             if not ok:
                 if time.time() - LIMITED.get((g.ip, grp), 0) > 60:
                     LIMITED[(g.ip, grp)] = time.time(); audit_event("firewall", f"Rate limit: {grp}", f"retry after {wait} s", 429)

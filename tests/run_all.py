@@ -181,13 +181,21 @@ class Client:
         else: self.pow.pop(page.split("?")[0], None)
         return m.group(1) if m else ""
     def login(self, u, p, ip=None):
-        return self.post("/login", {"csrf": self.csrf("/login", ip), "username": u, "password": p}, ip=ip)
+        r = self.post("/login", {"csrf": self.csrf("/login", ip), "username": u, "password": p}, ip=ip)
+        h = r.get_data(as_text=True)
+        if "quick browser check didn" in h:      # 38.0: after wrong passwords for this account, the check is asked for once the username is known;
+            m = re.search(r'name="csrf" value="([0-9a-f]+)"', h); t = re.search(r'name="pow_token" value="([^"]+)"', h)   # the page then carries it, and
+            if m and t:                                  # a person presses Sign in again, as it says (static/pow.js has answered it by then)
+                self.pow["/login"] = html.unescape(t.group(1)); r = self.post("/login", {"csrf": m.group(1), "username": u, "password": p}, ip=ip)
+        return r
     def text(self, r):
         import html
         return html.unescape(r.get_data(as_text=True))
 
 def new_portal(name):
     d = os.path.join(TMP, name); os.makedirs(d, exist_ok=True)
+    from studyportal import guard
+    guard.reset()        # 38.0: a new portal starts with empty attack detectors, like a freshly started one (they're kept in memory, one portal per process)
     app = create_app(os.path.join(d, "portal.db")); return app, d
 
 def setup_portal(app):
@@ -408,12 +416,23 @@ def main(live=False):
     check("A switched-off account can't sign in", "can't be used" in Client(app).text(Client(app).login("noor", "Quiet-Lake-31")))
 
     group("I. Security: attacks and protections")
+    for who in ("parent", "student", "mum"):     # 38.0 (D38-10): new accounts are home-network only; these checks are about accounts that may also be used from the internet
+        ad.post("/admin/users", {"csrf": ad.csrf("/admin/users"), "act": "access", "uid": con.execute("SELECT id FROM users WHERE username = ?", (who,)).fetchone()[0], "access_mode": "internet"})
+    con.execute("UPDATE users SET access_mode = 'internet' WHERE username = 'admin'"); con.commit()      # admin accounts are changed only by the super admin
+    check("38.0: an admin lets the parents and the student use the portal from the internet too (each person has an access mode)",
+          [r_[0] for r_ in con.execute("SELECT access_mode FROM users WHERE username IN ('admin', 'mum', 'parent', 'student')")] == ["internet"] * 4)
     atk = Client(app, ip=PUBLIC)
     for i in range(5): atk.login("parent", f"guess{i}")
     check("Five failed sign-ins from one address block it", atk.get("/login").status_code == 403)
-    check("The block stays until an admin removes it", con.execute("SELECT expires_at, until_admin FROM ip_rules WHERE cidr = ?", (PUBLIC,)).fetchone()[1] == 1)
+    rule = con.execute("SELECT expires_at, until_admin FROM ip_rules WHERE cidr = ?", (PUBLIC,)).fetchone()
+    mins = (datetime.datetime.fromisoformat(rule[0]) - timekeeper.now()).total_seconds() / 60 if rule and rule[0] else 0
+    check("38.0: the first block lasts 15 minutes (then 1 hour, then 24 hours for repeat offenders; only an admin makes one permanent, D38-12)", rule and rule[1] == 0 and 13 <= mins <= 16, str(tuple(rule) if rule else None))
     check("Admins see the security alert in the portal; parents get it by email, not among their children's notices", "Security:" in ad.text(ad.get("/notifications")) and "Security:" not in m.text(m.get("/notifications")))
-    for i in range(10): Client(app, ip=f"198.51.100.{100 + i}").login("student", "wrong")
+    tries = [Client(app, ip=f"198.51.100.{100 + i}").login("student", "wrong").status_code for i in range(10)]
+    check("38.0: quick guesses at one account from many addresses are slowed down (429) before they get far", 429 in tries, str(tries))
+    db.set_setting(con, "rl_enabled", "0", dbp); con.commit()              # now the account lock on its own, without the rate limit stepping in first
+    for i in range(10, 10 + tries.count(429)): Client(app, ip=f"198.51.100.{100 + i}").login("student", "wrong")
+    db.set_setting(con, "rl_enabled", "1", dbp); con.commit()
     lk = con.execute("SELECT locked_until FROM users WHERE username = 'student'").fetchone()[0]
     check("Ten wrong passwords from different addresses lock the account", lk and lk > db.now())
     check("The laptop itself can still sign in a locked account", "Hello" in Client(app).text(Client(app).login("student", PW_STUDENT)))
@@ -439,6 +458,7 @@ def main(live=False):
     check("'Sign out every other device' works", "Sign in" in other.text(other.get("/admin")) and "Dashboard" in ad.text(ad.get("/admin")))
 
     group("J. 2-step sign-in rules")
+    db.set_setting(con, "rl_enabled", "0", dbp); con.commit()     # 38.0: these checks sign in many times within seconds; rate limits are checked in group I and tests/test_v38_security.py
     c = Client(app); c.login("parent", PW_PARENT); m = Client(app); m.login("mum", "Rose-Own-Words-62"); s = Client(app); s.login("student", PW_STUDENT)   # signed out by the test above
     for who, pw in (("parent", PW_PARENT), ("admin", PW_ADMIN), ("student", PW_STUDENT)):
         x = Client(app, ip=PUBLIC2); check(f"From the internet, {who} without an authenticator app is refused", "outside the home" in x.text(x.login(who, pw)))
@@ -474,6 +494,7 @@ def main(live=False):
     check("A texted code is never enough from the internet", "outside the home" in h and len(sent) == n)
     sms.send = real_send; db.set_setting(con, "sms_enabled", "0", dbp); con.commit()
     check("Students can use an authenticator app too", "Set up 2-step" in s.text(s.get("/account/2fa")) or "authenticator" in s.text(s.get("/account/2fa")))
+    db.set_setting(con, "rl_enabled", "1", dbp); con.commit()
 
     group("K. Audit log")
     AUD = app.config["AUDIT"]; rows = AUD.read(limit=100000); cats = {r["category"] for r in rows}
@@ -702,10 +723,13 @@ def v5_groups(app, D, dbp, con, ad, c, s, m, u, MAIL, chem, tid, evx):
 
     group("T. Fail-safe blocks and alerts")
     ev = Client(app, ip="198.51.100.200")
+    db.set_setting(con, "rl_enabled", "0", dbp); con.commit()          # 38.0: the fail-safe ban on its own; the rate limit would slow these guesses down first (group I)
     for i in range(5): ev.login("student", f"no{i}")
+    db.set_setting(con, "rl_enabled", "1", dbp); con.commit()
     blk = con.execute("SELECT * FROM ip_rules WHERE cidr = '198.51.100.200'").fetchone()
     check("Attacks are blocked until an admin removes the block", blk and blk["expires_at"] is None and blk["until_admin"] == 1)
-    time.sleep(0.5); check("Parents and admins are emailed", any("198.51.100.200" in x and "dad@example.com" in x and "admin@example.com" in x for x in MAIL))
+    time.sleep(0.5); check("Admins are emailed (38.0: not every parent of every family, V38-B11)",
+                           any("198.51.100.200" in x and "admin@example.com" in x for x in MAIL) and not any("198.51.100.200" in x and "dad@example.com" in x for x in MAIL))
     check("Parents can't remove blocks", mm.post("/parent/firewall", {"csrf": mm.csrf("/account"), "act": "remove", "id": blk["id"]}).status_code == 403)
     ad.post("/parent/firewall", {"csrf": ad.csrf("/parent/firewall"), "act": "remove", "id": blk["id"]})
     check("Admins can", ev.get("/login").status_code == 200)
@@ -908,7 +932,8 @@ def v6_groups(app, D, dbp, con, MAIL, chem):
         def old_login(user):
             cl = Client(a2); h = cl.text(cl.login(user, man["logins"][user]))
             if "add your email address" in h:          # accounts from older versions are asked for an email and description once
-                cl.post("/account", {"csrf": cl.csrf("/account"), "act": "details", "email": f"{user}@example.com", "description": "Upgraded account", "tz": ""})
+                cl.post("/account", {"csrf": cl.csrf("/account"), "act": "details", "email": f"{user}@example.com", "description": "Upgraded account", "tz": "",
+                                     "current_password": man["logins"][user]})      # 38.0: changing an email address needs the current password
                 h = cl.text(cl.get("/"))
             return cl, h
         pc, h = old_login("parent"); sc, hs = old_login("student")
@@ -983,6 +1008,7 @@ def v7_groups(app, D, dbp, con, MAIL):
     check("Five wrong codes cancel the code", "Too many wrong codes" in h and "Hello" not in w.text(w.post("/login/code", {"csrf": w.csrf("/login/code"), "act": "verify", "code": good})))
     check("Wrong codes are recorded like wrong passwords", con.execute("SELECT COUNT(*) FROM login_attempts WHERE username = 'riya' AND reason = 'wrong email code'").fetchone()[0] >= 5)
     con.execute("UPDATE users SET failed_logins = 0 WHERE username = 'riya'"); con.commit()
+    con.execute("UPDATE users SET access_mode = 'internet' WHERE username = 'riya'"); con.commit()     # 38.0 (D38-10): new accounts are home-network only; this check is about one that may use the internet
     p = Client(app, ip=PUBLIC2); p.post("/login/code", {"csrf": p.csrf("/login/code"), "act": "send", "who": "riya"}); cr = last_code("riya@example.com")
     h = p.text(p.post("/login/code", {"csrf": p.csrf("/login/code"), "act": "verify", "code": cr}))
     check("From the internet, an email code without an authenticator app is refused", "outside the home" in h and "Hello" not in h)
@@ -1067,13 +1093,13 @@ def v7_groups(app, D, dbp, con, MAIL):
     group("FF. Least privilege: every page, every role")
     db.set_setting(con, "susp_forbidden_max", "999", dbp); con.commit()       # this test visits forbidden pages on purpose
     ANY = {"account", "account_2fa", "help_page", "password", "home", "settings_hub", "settings_email", "notifications_page", "ping"}
-    STUDENT = {"student_home", "student_progress", "find_tests", "timetable_page", "student_flashcards", "work_list", "jump"}
+    STUDENT = {"student_home", "student_progress", "find_tests", "timetable_page", "student_flashcards", "work_list", "jump", "student_attempts"}
     CONTENT_EXTRA = {"parent_years", "undo_page"}
     PARENT = {"parent_home", "parent_activity", "parent_progress", "parent_results", "parent_set_test", "parent_students", "parent_surprise", "parent_upload_eval", "find_tests", "admin_time",
               "timetable_page", "parent_timetables", "parent_years", "undo_page", "parent_timers", "parent_marking", "parent_quick_mark", "parent_corrections", "settings_claude", "parent_set_test_preview", "parent_assignments", "work_list", "parent_time", "jump",
               "parent_content", "question_search", "parent_blank_evaluation", "parent_blank_template", "parent_export_all", "parent_template"}
     ADMIN = {"admin_general", "settings_claude", "admin_errors", "admin_errors_download", "admin_health", "admin_versions", "admin_database", "admin_certs", "admin_home", "admin_offsite", "admin_otp", "admin_sms", "admin_time", "admin_users", "parent_audit", "parent_audit_download", "parent_backups", "parent_firewall",
-             "parent_firewall_bat", "parent_firewall_windows", "parent_network", "parent_security", "parent_settings"}
+             "parent_firewall_bat", "parent_firewall_windows", "parent_network", "parent_security", "parent_settings", "admin_security_feed", "admin_under_attack", "admin_security_recovery"}
     PUBLIC = {"login", "login_code", "login_2fa", "setup", "logout", "forgot_password", "activate_resend"}          # version 36: password reset and activation emails are public pages
     eps = sorted({r.endpoint for r in app.url_map.iter_rules() if "GET" in r.methods and not r.arguments and r.endpoint != "static"})
     unclassified = [e for e in eps if e not in ANY | STUDENT | PARENT | ADMIN | PUBLIC]
@@ -1814,11 +1840,12 @@ def v13_groups():
     allowed = {k: {ep for ep, r in res.items() if r[k]} for k, _ in AG.ROLES}
     ANY = {"account", "account_2fa", "password", "help_page", "home", "logout", "settings_hub", "settings_email", "notifications_page", "ping"}
     PUBLIC = {"login", "login_code", "login_2fa", "setup", "forgot_password", "activate_resend"}
-    STU = {"student_home", "find_tests", "timetable_page", "student_progress", "student_flashcards", "work_list", "jump"}
+    STU = {"student_home", "find_tests", "timetable_page", "student_progress", "student_flashcards", "work_list", "jump", "student_attempts"}
     PAR = {"parent_home", "parent_results", "parent_progress", "parent_activity", "parent_students", "find_tests", "timetable_page", "parent_assignments", "work_list", "parent_time", "jump"}
     PAR_FULL = PAR | {"parent_corrections", "parent_quick_mark", "parent_set_test_preview", "settings_claude", "parent_marking", "parent_set_test", "parent_surprise", "parent_timers", "parent_upload_eval", "parent_timetables", "undo_page", "admin_time",
                       "parent_content", "question_search", "parent_years", "parent_export_all", "parent_template", "parent_blank_template", "parent_blank_evaluation"}
-    AUD = {"admin_home", "admin_users", "parent_security", "parent_audit", "parent_audit_download", "admin_errors_download", "admin_health", "admin_database", "admin_versions", "admin_errors"}
+    AUD = {"admin_home", "admin_users", "parent_security", "parent_audit", "parent_audit_download", "admin_errors_download", "admin_health", "admin_database", "admin_versions", "admin_errors",
+           "admin_security_feed", "admin_under_attack", "admin_security_recovery"}              # 38.0 R2: the security pages (auditors read only)
     ADM = AUD | {"admin_general", "settings_claude", "parent_settings", "parent_network", "admin_certs", "admin_time", "admin_otp", "admin_sms", "parent_firewall", "parent_firewall_bat", "parent_firewall_windows", "parent_backups", "admin_offsite"}
     expect = {"anon": {"login", "login_code"} - set() , "student": ANY | STU, "guardian": ANY | PAR_FULL, "viewer": ANY | PAR, "admin": ANY | ADM, "auditor": ANY | AUD,
               "god": (ANY - {"account", "account_2fa", "password", "settings_email"}) | PAR_FULL | ADM}
@@ -1875,7 +1902,8 @@ def v13_groups():
     pages = [f"/tests?q={i}&subject={i}&year={i}&status={i}" for i in inj] + [f"/help?q={i}" for i in inj] + [f"/timetable?at={i}" for i in inj]
     rs = [s.get(u) for u in pages]
     check("SQL injection in searches and filters is harmless", all(r.status_code == 200 and "pep1$" not in r.get_data(as_text=True) for r in rs) and px.execute("SELECT COUNT(*) FROM users").fetchone()[0] >= 5)
-    s.post("/account", {"csrf": s.csrf("/account"), "act": "details", "email": "student@example.com", "description": "<script>alert('xss')</script>", "tz": ""})
+    s.post("/account", {"csrf": s.csrf("/account"), "act": "details", "email": "student@example.com", "description": "<script>alert('xss')</script>", "tz": "",
+                        "current_password": PW_STUDENT})          # 38.0: changing an email address needs the current password
     hu = a.text(a.get("/admin/users")) if False else a.get("/admin/users").get_data(as_text=True)
     check("Stored script in a description is shown as text, never run", "<script>alert('xss')</script>" not in hu and "&lt;script&gt;" in hu)
     hp = p.get(f"/parent/attempt/{tid}").get_data(as_text=True)
@@ -2298,6 +2326,7 @@ def v18_groups():
     check("Claude marks it straight away with the chosen key, and the marks are saved for progress", r["status"] == "evaluated" and used and used[0] == "sk-ant-dad-live-key-1234567890" and "Claude marked" in h and "Good" in s.text(s.get(f"/attempt/{tid}/summary")))
     h = p.text(p.post("/parent/claude-mark", {"csrf": p.csrf(f"/parent/attempt/{tid}"), "tid": tid, "keyref": f"child:{kid}"}))
     check("...and says so when the chosen key doesn't exist", "no Claude key to use" in h)
+    db.set_setting(xx, "offsite_pass_smb", "Family-Backup-Phrase-38", xdb); xx.commit()      # 38.0 (D38-15): every copy that leaves the laptop is encrypted, so the NAS needs its passphrase (set on the plan form) to be switched on
     a.post("/admin/offsite/smb", {"csrf": a.csrf("/admin/offsite"), "smb_path": "//nas/share/StudyDesk", "smb_user": "nasuser", "smb_password": "nas-secret-99"})
     st = db.get_settings(xx, xdb); raw = xx.execute("SELECT value FROM settings WHERE key = 'offsite_smb_password'").fetchone()[0]
     check("Off-site backups can go to a home NAS with its SMB username and password (stored encrypted)", st["offsite_mode"] == "multi" and st["offsite_on_smb"] == "1" and st["offsite_smb_user"] == "nasuser" and st["offsite_smb_password"] == "nas-secret-99" and "nas-secret-99" not in raw)
@@ -2307,7 +2336,7 @@ def v18_groups():
     offsite.to_folder = lambda src, folder, keep, name: (copied.append(folder), real_tf(src, nasdir, keep, name))[1]
     db.set_setting(xx, "offsite_encrypt", "0", xdb); xx.commit()
     ok_, msg_ = offsite.run(xdb, "test"); offsite.RUNNER, offsite.to_folder = real_run, real_tf
-    check("...it signs in to the share, copies the backup, then signs out", ok_ and ran[0][:3] == ["net", "use", "\\\\nas\\share"] and "/user:nasuser" in ran[0] and ran[-1][-2:] == ["/delete", "/y"] and any(f.endswith(".zip") for f in os.listdir(nasdir)), msg_)
+    check("...it signs in to the share, copies the backup, then signs out (38.0: the copy is encrypted with the NAS's passphrase)", ok_ and ran[0][:3] == ["net", "use", "\\\\nas\\share"] and "/user:nasuser" in ran[0] and ran[-1][-2:] == ["/delete", "/y"] and any(f.endswith(".sdbk") for f in os.listdir(nasdir)), msg_)
     check("Google Drive is described as user-authorized uploads (OAuth 2.0)", "user-authorized uploads (OAuth 2.0)" in a.text(a.get("/admin/offsite")))
     a2 = xx.execute("INSERT INTO users(username, name, role, pw_hash, created_at, email, description, user_type) VALUES ('admin2', 'Second Admin', 'admin', 'x', ?, 'a2@example.com', 'Helper', 'admin')", (db.now(),)).lastrowid; xx.commit()
     check("Version 36: an admin can't open another admin's email settings (403), and other admins aren't listed", a.get(f"/settings/email?user={a2}").status_code == 403 and "Second Admin" not in a.text(a.get("/settings/email")))
@@ -2407,6 +2436,7 @@ def v19_groups():
     r = s.get("/student", follow=False)
     check("An expired session goes to the sign-in page", r.status_code == 302 and "/login" in r.headers.get("Location", ""))
     check("...which says the session has expired", "session has expired" in Client(ya).text(Client(ya).get("/login?expired=1")) and "location.href = \"/login?expired=1\"" in open(os.path.join(APP, "static", "app.js")).read())
+    db.set_setting(yx, "offsite_pass_remote", "Family-Backup-Phrase-38", ydb); yx.commit()      # 38.0 (D38-15): every copy that leaves the laptop is encrypted, so the NAS needs its passphrase to be switched on
     a.post("/admin/offsite/remote", {"csrf": a.csrf("/admin/offsite"), "kind": "sftp", "host": "nas.local", "port": "2222", "user": "backup", "password": "sftp-secret-7", "folder": "/backups/StudyDesk"})
     st = db.get_settings(yx, ydb); raw = yx.execute("SELECT value FROM settings WHERE key = 'offsite_remote_password'").fetchone()[0]
     check("Off-site backups can go to a NAS by SFTP with a username, password (encrypted) and custom port", st["offsite_mode"] == "multi" and st["offsite_on_remote"] == "1" and st["offsite_remote_kind"] == "sftp" and st["offsite_remote_port"] == "2222" and st["offsite_remote_password"] == "sftp-secret-7" and "sftp-secret-7" not in raw)
@@ -2453,6 +2483,7 @@ def v20_groups():
     group("V20. Off-site backups to Box (Server-to-Server), with versions kept everywhere")
     za, ZD = new_portal("v20"); setup_portal(za); zx = db.connect(os.path.join(ZD, "portal.db")); zdb = os.path.join(ZD, "portal.db")
     a = Client(za); a.login("admin", PW_ADMIN)
+    db.set_setting(zx, "offsite_pass_box", "Family-Backup-Phrase-38", zdb); zx.commit()      # 38.0 (D38-15): every copy that leaves the laptop is encrypted, so a destination needs its passphrase to be switched on
     h = a.text(a.post("/admin/offsite/box", {"csrf": a.csrf("/admin/offsite"), "client_id": "cid123", "client_secret": "box-secret-9", "enterprise_id": "777", "folder_id": "abc", "use": "main"}))
     check("Box settings are checked (the folder ID is a number)", "folder ID" in h and (db.get_settings(zx, zdb).get("offsite_mode") or "off") != "box")
     a.post("/admin/offsite/box", {"csrf": a.csrf("/admin/offsite"), "client_id": "cid123", "client_secret": "box-secret-9", "enterprise_id": "777", "folder_id": "4242", "use": "main"})
@@ -2488,6 +2519,7 @@ def v20_groups():
     real_run, real_tf = offsite.RUNNER, offsite.to_folder
     offsite.RUNNER = lambda cmd, **kw: type("R", (), {"returncode": 0, "stderr": ""})()
     offsite.to_folder = lambda src, folder, keep, name: real_tf(src, fold, keep, name)
+    db.set_setting(zx, "offsite_pass_smb", "Family-Backup-Phrase-38", zdb); zx.commit()      # 38.0 (D38-15): every copy that leaves the laptop is encrypted, so a destination needs its passphrase to be switched on
     a.post("/admin/offsite/smb", {"csrf": a.csrf("/admin/offsite"), "smb_path": "//nas/share/StudyDesk", "smb_user": "nasuser", "smb_password": "nas-secret-20"})
     ok2, msg2 = offsite.run(zdb, "test")
     check("Box takes a copy of every backup alongside the other switched-on destinations", ok2 and any(c_[0] == "upload" for c_ in calls) and any(f_.startswith("StudyDesk-offsite-") for f_ in os.listdir(fold)) and "Box" in msg2 and "NAS (SMB)" in msg2, msg2)
@@ -2618,6 +2650,7 @@ def v21_groups():
         if "/children" in url: return 200, {"value": [{"id": "old1", "name": "StudyDesk-offsite-20250101-000000.zip"}, {"id": "old2", "name": "StudyDesk-offsite-20250102-000000.zip"}, {"id": "old3", "name": "StudyDesk-offsite-20250103-000000.zip"}, {"id": "x", "name": "notes.txt"}]}
         return 204, {}
     real_http = offsite._http; offsite._http = fake_http
+    db.set_setting(qx, "offsite_pass_onedrive", "Family-Backup-Phrase-38", qdb); qx.commit()      # 38.0 (D38-15): every copy that leaves the laptop is encrypted, so a destination needs its passphrase to be switched on
     hx = a.text(a.post("/admin/offsite/onedrive", {"csrf": a.csrf("/admin/offsite"), "act": "save", "client_id": "nope", "tenant": "consumers"}))
     a.post("/admin/offsite/onedrive", {"csrf": a.csrf("/admin/offsite"), "act": "save", "client_id": "12345678-abcd-1234-abcd-1234567890ab", "tenant": "consumers", "folder": "SD backups"})
     h1 = a.text(a.post("/admin/offsite/onedrive", {"csrf": a.csrf("/admin/offsite"), "act": "connect"}))
@@ -2626,7 +2659,7 @@ def v21_groups():
     check("OneDrive: the app ID is checked, the admin signs in with a code, and the sign-in is stored encrypted", "client) ID looks like" in hx and "ABCD-1234" in h1 and st["offsite_onedrive_refresh"] == "R1" and st["offsite_on_onedrive"] == "1"
           and "R1" not in qx.execute("SELECT value FROM settings WHERE key = 'offsite_onedrive_refresh'").fetchone()[0], str(["client) ID looks like" in hx, "ABCD-1234" in h1, st.get("offsite_onedrive_refresh"), st.get("offsite_on_onedrive"), st.get("offsite_onedrive_last_error")]))
     for k_ in ("offsite_on_smb", "offsite_on_folder", "offsite_on_box", "offsite_on_remote", "offsite_on_gdrive"): db.set_setting(qx, k_, "0", qdb)
-    db.set_setting(qx, "offsite_keep_days", "2", qdb); db.set_setting(qx, "offsite_every_days", "1", qdb); db.set_setting(qx, "offsite_pass_onedrive", "", qdb); qx.commit(); calls.clear()
+    db.set_setting(qx, "offsite_keep_days", "2", qdb); db.set_setting(qx, "offsite_every_days", "1", qdb); qx.commit(); calls.clear()      # 38.0 (D38-15): the passphrase stays, so the copy goes up encrypted (.sdbk)
     ok_, msg_ = offsite.run(qdb, "test"); offsite._http = real_http
     puts = [c_ for c_ in calls if c_[0] == "PUT"]; total_ = sum(c_[2] for c_ in puts)
     check("...every backup is uploaded to OneDrive with Microsoft Graph (an upload session), old copies are removed, and the new sign-in token is kept",
@@ -2668,6 +2701,8 @@ def v24_groups():
     check("'Back up off-site now' is greyed out until a set-up destination is switched on", re.search(r'value="now"><button class="btn small"\s+disabled', hp) is not None and "Switch on at least one destination" in hp)
     h = a.text(a.post("/admin/offsite/box", {"csrf": a.csrf("/admin/offsite"), "client_id": "cid", "client_secret": "sec", "enterprise_id": "77", "folder_id": ""}))
     check("Saving a destination with something missing saves nothing and says exactly what's missing", "Nothing was saved: Box needs the Box folder ID" in h and S()["offsite_on_box"] == "0" and not S().get("offsite_box_client_id"))
+    for x_ in ("smb", "remote"): db.set_setting(vx, f"offsite_pass_{x_}", "Family-Backup-Phrase-38", vdb)
+    vx.commit()      # 38.0 (D38-15): every copy that leaves the laptop is encrypted, so a destination needs its passphrase to be switched on
     a.post("/admin/offsite/smb", {"csrf": a.csrf("/admin/offsite"), "smb_path": "//nas/share/StudyDesk", "smb_user": "nasuser", "smb_password": "nas-pass-24"})
     a.post("/admin/offsite/remote", {"csrf": a.csrf("/admin/offsite"), "kind": "sftp", "host": "nas.local", "port": "22", "user": "backup", "password": "sftp-pass-24", "folder": "/StudyDesk"})
     check("...and once it's fully set up, saving switches it on", S()["offsite_on_smb"] == "1" and S()["offsite_on_remote"] == "1")
@@ -2967,7 +3002,7 @@ def v27_groups():
         check("Forms explain mistakes under the box in plain words, before anything is sent", m["inline"] and m["inline"][0] == "Use a number from 5 to 720." and m["inline"][1] == "true", str(m["inline"]))
         check("Confirmations use the portal's own dialog; Escape cancels and nothing happens", m.get("dialog") and m["dialog"][0] and "Clear all" in m["dialog"][1] or "notifications" in m["dialog"][1] and m.get("dialog_closed"), str(m.get("dialog")))
         check("Admin tabs: five groups, the current group's pages on one line", m["tabs"]["groups"] == ["Overview", "People", "Settings", "Security", "Data"] and m["tabs"]["active"] == "Security"
-              and m["tabs"]["shown"] == [["Security", "Firewall", "Audit log", "Error log"]] and m["tabs"]["oneRow"], str(m["tabs"]))
+              and m["tabs"]["shown"] == [["Security", "Security feed", "Under attack", "Recovery", "Firewall", "Audit log", "Error log"]] and m["tabs"]["oneRow"], str(m["tabs"]))      # 38.0 R2: three new security pages
         bad = {k: v for k, v in m["scroll"].items() if v > 0}
         check("No page scrolls sideways on a phone (390 px), a tablet (768 px) or a laptop (1366 px)", not bad, str(bad))
 
@@ -3836,6 +3871,7 @@ def v26_groups():
     a.post("/admin/errors/state", {"csrf": a.csrf("/admin/health"), "code": code, "state": "resolved"}); time.sleep(1.1)
     problems.record(VD, "operation", "It happened again", code=code)
     check("...Resolve, and if it happens again it shows as 'Back again'", "Back again" in html.unescape(a.text(a.get("/admin/errors?view=grouped"))))
+    db.set_setting(vx, "offsite_pass_smb", "Family-Backup-Phrase-38", vdb); vx.commit()      # 38.0 (D38-15): every copy that leaves the laptop is encrypted, so a destination needs its passphrase to be switched on
     a.post("/admin/offsite/smb", {"csrf": a.csrf("/admin/offsite"), "smb_path": "//nas/share/StudyDesk", "smb_user": "u", "smb_password": "nas-pass-26"})
     nas = os.path.join(TMP, "v26-nas"); os.makedirs(nas); real_run, real_local = offsite.RUNNER, offsite.LOCAL
     offsite.RUNNER = lambda cmd, **kw: type("R", (), {"returncode": 0, "stderr": ""})(); offsite.LOCAL = lambda p_: nas
@@ -3933,6 +3969,7 @@ def v25_groups():
     check("A fault on the portal's side is recorded with the full technical error, and the code on the page matches the log", r.status_code == 500 and e_ and "KeyError" in e_["technical"] and "Traceback" in e_["technical"]
           and e_["code"] in p.text(r) and "Traceback" not in p.text(r) and "The admin has been told" in e_["shown"] or "Something went wrong" in e_["shown"], str(e_)[:200] if e_ else "")
     # off-site: a failure, with the technical detail; and the exact state from the screenshot at start-up
+    db.set_setting(vx, "offsite_pass_smb", "Family-Backup-Phrase-38", vdb); vx.commit()      # 38.0 (D38-15): every copy that leaves the laptop is encrypted, so a destination needs its passphrase to be switched on
     a.post("/admin/offsite/smb", {"csrf": a.csrf("/admin/offsite"), "smb_path": "//nas/share/StudyDesk", "smb_user": "nasuser", "smb_password": "nas-pass-25"})
     real_run = offsite.RUNNER; offsite.RUNNER = lambda cmd, **kw: type("R", (), {"returncode": 2, "stderr": "System error 1326 has occurred. The user name or password is incorrect."})()
     h = a.text(a.post("/admin/offsite", {"csrf": a.csrf("/admin/offsite"), "act": "now"})); offsite.RUNNER = real_run
@@ -4205,6 +4242,8 @@ def simulation():
     nas = os.path.join(TMP, "sim-nas"); os.makedirs(nas); real_run, real_tf = offsite.RUNNER, offsite.to_folder
     offsite.RUNNER = lambda cmd, **kw: type("R", (), {"returncode": 0, "stderr": ""})()
     offsite.to_folder = lambda src, folder, keep, name: real_tf(src, nas, keep, name)
+    a.post("/admin/offsite/plan", {"csrf": a.csrf("/admin/offsite"), "pass_smb": "Family-Backup-Phrase-38", "pass2_smb": "Family-Backup-Phrase-38",      # 38.0 (D38-15): the NAS copy is encrypted
+                                   "backup_every_days": "1", "backup_keep_days": "90", "offsite_every_days": "1", "offsite_keep_days": "182"})
     h = html.unescape(a.text(a.post("/admin/offsite/smb", {"csrf": a.csrf("/admin/offsite"), "smb_path": "//nas/family/StudyDesk", "smb_user": "family", "smb_password": "Nas-Family-24"})))
     h2 = html.unescape(a.text(a.post("/admin/offsite", {"csrf": a.csrf("/admin/offsite"), "act": "now"}))); offsite.RUNNER, offsite.to_folder = real_run, real_tf
     sec = h2[h2.index('id="smb"'):h2.index('id="gdrive"')]

@@ -56,6 +56,7 @@ EXPECTED = {
     ('/activate/<token>', 'POST'):                               "BBBBBBBBBB",   # SD-006
     ('/admin', 'GET'):                                           "LFF2F222FF",
     ('/admin/certs', 'GET'):                                     "LFF2F2F2FF",
+    ('/admin/confidence', 'POST'):                               "LFF3F3F3FF",   # 38.0 R1: the confidence choices (admins; auditors read only)
     ('/admin/certs', 'POST'):                                    "LFF3F3F3FF",
     ('/admin/database', 'GET'):                                  "LFF2F222FF",
     ('/admin/errors', 'GET'):                                    "LFF2F222FF",
@@ -83,6 +84,12 @@ EXPECTED = {
     ('/admin/otp', 'POST'):                                      "LFF3F3F3FF",
     ('/admin/restore-file', 'POST'):                             "LFF3F3F3FF",
     ('/admin/restore-test', 'POST'):                             "LFF3F3F3FF",
+    ('/admin/security/attack', 'GET'):                           "LFF2F222FF",   # 38.0 R2: Under attack (auditors read only)
+    ('/admin/security/attack', 'POST'):                          "LFF3F3F3FF",
+    ('/admin/security/feed', 'GET'):                             "LFF2F222FF",   # 38.0 R2: security feed
+    ('/admin/security/feed', 'POST'):                            "LFF3F3F3FF",
+    ('/admin/security/recovery', 'GET'):                         "LFF2F222FF",   # 38.0 R2: recovery checklist
+    ('/admin/security/recovery', 'POST'):                        "LFF3F3F3FF",
     ('/admin/sms', 'GET'):                                       "LFF2F2F2FF",
     ('/admin/sms', 'POST'):                                      "LFF3F3F3FF",
     ('/admin/time', 'GET'):                                      "LF22F2F22F",
@@ -229,6 +236,7 @@ EXPECTED = {
     ('/student/progress', 'GET'):                                "L2FFFFFFF2",
     ('/student/quiz', 'POST'):                                   "L3FFFFFFF3",
     ('/student/review', 'POST'):                                 "L3FFFFFFF3",
+    ('/student/attempts', 'GET'):                                "L2FFFFFFF2",   # 38.0 R1: Past attempts (each child their own)
     ('/student/revise', 'POST'):                                 "L3FFFFFFF3",
     ('/student/subject/<int:sid>', 'GET'):                       "L2FFFFFFF2",
     ('/tests', 'GET'):                                           "L2222FF222",

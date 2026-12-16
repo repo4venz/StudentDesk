@@ -65,7 +65,8 @@ def verify(key, purpose, token, nonce, min_bits=0, now=None):
     if not isinstance(data.get("t"), int) or not (data["t"] - 30 <= t <= data["t"] + TTL): return False, "expired"
     if int(data.get("b", 0)) < min_bits: return False, "too easy for the current level"
     nonce = str(nonce or "")
-    if not nonce.isdigit() or len(nonce) > 12: return False, "no answer"
+    from .fieldrules import whole_number
+    if not whole_number(nonce) or len(nonce) > 12: return False, "no answer"
     if leading_zero_bits(hashlib.sha256(f"{data['n']}:{nonce}".encode()).digest()) < int(data["b"]): return False, "wrong answer"
     with _lock:
         if len(_used) > 20000:

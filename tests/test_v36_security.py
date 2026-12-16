@@ -3,7 +3,7 @@ import re, time
 import pytest
 import tests.run_all as R
 from tests.conftest import csrf_of, text
-from tests.test_v36_requirements import mail, wait, post, uid, set_generic, settings, create, activation_link, seed_weekly  # noqa: F401  (fixtures and helpers)
+from tests.test_v36_requirements import mail, wait, post, uid, set_generic, settings, create, activation_link, seed_weekly, passphrases  # noqa: F401  (fixtures and helpers)
 from studyportal import v36
 
 NEW_POSTS = ["/admin/offsite/onedrive/dismiss-error", "/admin/offsite/box/remove", "/admin/errors/resolve-all", "/admin/users/mfa-home", "/forgot", "/activate"]
@@ -17,7 +17,7 @@ def test_every_new_form_needs_the_csrf_token(portal, clients):
 
 
 def test_admin_only_endpoints_refuse_everyone_else(portal, clients):
-    a = clients["admin"]; set_generic(a)
+    a = clients["admin"]; set_generic(a); passphrases(portal, "box")
     post(a, "/admin/offsite/box", {"client_id": "c", "client_secret": "Box-Secret-1", "enterprise_id": "1", "folder_id": "2"}, page="/admin/offsite")
     pid = portal.ids["parent"]
     for role in ("anon", "student", "parent", "viewer", "auditor"):

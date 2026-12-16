@@ -224,6 +224,16 @@ def test_rate_limit_answers_429_with_retry_after(portal):
     assert R.Client(portal.app).post("/forgot", {"csrf": "x"}, follow=False).status_code != 429   # the laptop is never limited
 
 
+def test_b12_guesses_from_the_internet_never_slow_the_account_down_at_home(portal):
+    """V38-B12 (regression): the per-account sign-in limit was one bucket for every origin, so guesses from the internet (many addresses)
+    could keep a child or parent from signing in at home. Internet tries now have their own bucket; the home network keeps its own."""
+    codes = [R.Client(portal.app, ip=f"198.51.100.{20 + i}").login("student", f"guess-{i}").status_code for i in range(10)]
+    assert 429 in codes                                                                       # the internet is slowed down for this account
+    assert R.Client(portal.app, ip=f"198.51.100.40").login("student", "guess-x").status_code == 429
+    home = R.Client(portal.app, ip=R.HOME); r = home.login("student", R.PW_STUDENT)
+    assert r.status_code == 200 and "Slow down" not in home.text(r) and home.get("/student/attempts").status_code == 200
+
+
 def test_wrong_passwords_from_the_internet_ban_for_15_minutes_not_for_ever(portal):
     c = R.Client(portal.app, ip=R.PUBLIC2)
     for i in range(6): c.login("parent", f"wrong-password-{i}")
@@ -346,6 +356,23 @@ def test_b11_security_alerts_reach_admins_not_parents(clients, portal):
     rows = portal.q("SELECT audience FROM notifications WHERE text LIKE 'Security:%'")
     assert rows and all(r[0] == "admin" for r in rows)
     assert "home network range changed" not in clients["parent"].text(clients["parent"].get("/notifications"))
+
+
+def test_k5_an_account_blocked_for_safety_tells_its_owner_and_family_not_other_families(clients, portal, no_network):
+    """V38-K5 (regression): B11 sent security alerts to admins only, which also stopped the account-blocked alert reaching the account's own
+    owner. An alert about one account goes to the admins and that account (a student's own parents too); never to another family or an auditor."""
+    for k, v in {"smtp_host": "smtp.example.com", "smtp_port": "587", "smtp_security": "starttls", "smtp_user": "portal@example.com",
+                 "smtp_password": "app-secret-2026", "smtp_from": "portal@example.com"}.items(): db.set_setting(portal.con, k, v, portal.db_path)
+    portal.con.commit()
+    s = clients["student"]
+    for _ in range(6): s.get("/admin/users")
+    assert portal.one("SELECT blocked FROM users WHERE username = 'student'")[0] == 1
+    for _ in range(60):
+        if any("blocked" in e[2] for e in no_network.kinds("email")): break
+        time.sleep(0.05)
+    to = " ".join(e[1] for e in no_network.kinds("email") if "blocked" in e[2])
+    assert "admin@example.com" in to and "prangshu@example.com" in to and "dad@example.com" in to
+    assert not any(x in to for x in ("parent2@example.com", "student2@example.com", "auditor@example.com"))
 
 
 # ---------------------------------------------------------------------------------------------- integration: sessions

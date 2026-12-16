@@ -129,7 +129,7 @@ def register(app, h):
                     g.con.execute("UPDATE users SET totp_secret = ?, totp_enabled = 1, recovery_codes = ? WHERE id = ?", (session.pop("new_totp"), stored, u["id"]))
                     g.con.execute("UPDATE sessions SET revoked = 1 WHERE user_id = ? AND id != ?", (u["id"], g.sess["id"] if g.get("sess") else ""))   # 38.0: other devices sign in again
                     log("Turned on 2-step sign-in"); audit_event("security", "2-step sign-in turned on; other devices signed out")
-                    alert("security_change", f"2-step sign-in turned on for '{u['username']}'", "If this wasn't you, contact the super admin.")
+                    alert("security_change", f"2-step sign-in turned on for '{u['username']}'", "If this wasn't you, contact the super admin.", owner_id=u["id"])
                     flash("2-step sign-in is on. Save the recovery codes below now: they are shown only once.", "ok")
                     return render_template("account_2fa.html", codes=codes, secret=None, uri=None)
                 flash("That code didn't match. Check the time on your phone is correct and try the newest code.", "error")
@@ -140,7 +140,7 @@ def register(app, h):
                     g.con.execute("UPDATE users SET totp_enabled = 0, totp_secret = NULL, recovery_codes = NULL WHERE id = ?", (u["id"],))
                     g.con.execute("UPDATE sessions SET revoked = 1 WHERE user_id = ? AND id != ?", (u["id"], g.sess["id"] if g.get("sess") else ""))   # 38.0
                     audit_event("security", "2-step sign-in turned off; other devices signed out")
-                    log("Turned off 2-step sign-in"); alert("security_change", f"2-step sign-in turned off for '{u['username']}'", "If this wasn't you, change the password now.")
+                    log("Turned off 2-step sign-in"); alert("security_change", f"2-step sign-in turned off for '{u['username']}'", "If this wasn't you, change the password now.", owner_id=u["id"])
                     flash("2-step sign-in is off.", "ok")
                 else: flash("The password or code was wrong, so 2-step sign-in is still on.", "error")
             elif act == "codes":

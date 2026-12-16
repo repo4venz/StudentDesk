@@ -4,6 +4,19 @@ import re
 
 H = {
     "2-step sign-in": "Adds a code from your phone to your password, so a stolen password alone can't get in. Needed to use the portal from outside the home.",
+    # 38.0 (V38-K8): the security pages and who can use the portal from where
+    "Home network": "The addresses that count as home. Everything else, including everything through the Cloudflare Tunnel, counts as the internet.",
+    "Right now": "Failed sign-ins, addresses trying and blocks in the last few minutes, and whether strict or maintenance mode is on.",
+    "Addresses with the most failed sign-ins in the last hour": "Where most of the wrong passwords are coming from. Block one below if it keeps going.",
+    "Strict mode": "Halves every rate limit and asks for the browser check on every sign-in from the internet, until it ends or you switch it off.",
+    "Maintenance mode": "Only admins and this laptop can use the portal while it's on; everyone else sees a short 'back soon' page.",
+    "Sign everyone out": "Every device except this one has to sign in again.",
+    "Protection": "How many tries are allowed before the portal slows down, asks for a browser check or blocks an address.",
+    "Block an address or range": "Stops an address, or a whole range, using the portal. The block can last a set time or until an admin lifts it.",
+    "Blocked now": "Addresses and ranges that are blocked at the moment, why, and when each block ends.",
+    "Latest security events": "The newest entries in the security feed: what the portal did to protect itself, and what admins changed.",
+    "Recovery checklist": "Steps to put the portal back to normal after an attack. Each step is recorded in the audit log and the security feed.",
+    "Incident timeline": "Everything that happened during an attack, oldest last: what the portal did by itself and what admins did.",
     "Accounts": "Everyone who can sign in, by role. Manage them on Admin > Users.",
     "Add an account": "Creates a sign-in for a student, parent, relative or admin. The person gets a one-time password and chooses their own the first time.",
     "Add questions from Excel": "Upload a filled-in question template (also files made by Claude). You see exactly what will be added before anything changes.",
@@ -118,6 +131,7 @@ PATTERNS = [
     (r"(?i)time ?table", None, "This timetable: what to do at each time of the week. The desk shows what's on now."),
     (r"^How .+ is doing$", None, "Strengths and gaps, marks over time, recent scores, mastery and a breakdown, all following the filters."),
     (r"^Where .+'s work is$", None, "How the work divides between to do, in progress, waiting for evaluation and marked. Tap a slice to list it."),
+    (r"^Where .+ can use the portal$", None, "On the home network only, or at home and from the internet. From the internet, 2-step sign-in is always needed."),   # 38.0 (V38-K8)
     (r"^.+ at a glance$", None, "The essentials for this child: what's to do, recent results and anything that needs you."),
     (r"^.+'s topics$", None, "Every topic in green, amber or red by how it's going, with a button to set practice."),
     (r"^Tests set for ", None, "Work you've set for this child and its status."),

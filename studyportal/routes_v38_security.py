@@ -49,7 +49,7 @@ def register(app, h):
     def admin_security_feed():
         if request.method == "POST":
             admin_only(); f = request.form; act = f.get("act")
-            ids = [int(x) for x in f.getlist("id") if str(x).isdigit()][:200]
+            ids = [int(x) for x in f.getlist("id") if whole_number(str(x))][:200]
             if act in ("reviewed", "false_positive") and ids:
                 note = "false positive" if act == "false_positive" else (f.get("note", "").strip()[:200] or "reviewed")
                 q = ",".join("?" * len(ids))
@@ -78,7 +78,7 @@ def register(app, h):
         if q: where.append("(e.ip LIKE ? OR e.detail LIKE ? OR u.username LIKE ?)"); args += [f"%{q}%"] * 3
         sql_w = (" WHERE " + " AND ".join(where)) if where else ""
         total = g.con.execute("SELECT COUNT(*) FROM security_events e LEFT JOIN users u ON u.id = e.user_id" + sql_w, args).fetchone()[0]
-        page = max(1, min(int(a.get("page")) if (a.get("page") or "").isdigit() else 1, max(1, (total + PER_PAGE - 1) // PER_PAGE)))
+        page = max(1, min(int(a.get("page")) if whole_number(a.get("page") or "") else 1, max(1, (total + PER_PAGE - 1) // PER_PAGE)))
         rows = g.con.execute("SELECT e.*, u.username, r.username AS reviewer FROM security_events e LEFT JOIN users u ON u.id = e.user_id LEFT JOIN users r ON r.id = e.reviewed_by"
                              + sql_w + " ORDER BY e.id DESC LIMIT ? OFFSET ?", args + [PER_PAGE, (page - 1) * PER_PAGE]).fetchall()
         open_n = g.con.execute("SELECT COUNT(*) FROM security_events WHERE reviewed_at IS NULL").fetchone()[0]
@@ -190,7 +190,7 @@ def register(app, h):
                 n = g.con.execute("UPDATE sessions SET revoked = 1 WHERE revoked = 0 AND id != ?", (g.sess["id"] if g.get("sess") else "",)).rowcount
                 manual("recovery", f"Signed out every other device ({n})", "warning"); flash(f"Signed out {n} other device(s).", "ok")
             return redirect(url_for("admin_security_recovery"))
-        days = int(request.args.get("days")) if (request.args.get("days") or "").isdigit() and 1 <= int(request.args.get("days")) <= 90 else 7
+        days = int(request.args.get("days")) if whole_number(request.args.get("days") or "") and 1 <= int(request.args.get("days")) <= 90 else 7
         since = _since(days=days)
         timeline = [{"ts": r["ts"], "auto": bool(r["auto"]), "what": r["detail"], "kind": KINDS.get(r["kind"], r["kind"]), "severity": r["severity"], "ip": r["ip"],
                      "who": r["action"] or "", "repeats": r["repeats"] or 1, "src": "feed"}

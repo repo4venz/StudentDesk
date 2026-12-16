@@ -58,12 +58,14 @@ class Buckets:
     def size(self): return len(self.b)
 
 
-def check(buckets, endpoint, method, ip, account=None, scale=1.0, now=None):
-    """(allowed, retry_after, group) for one request. scale < 1 tightens every limit (strict mode)."""
+def check(buckets, endpoint, method, ip, account=None, scale=1.0, now=None, scope=""):
+    """(allowed, retry_after, group) for one request. scale < 1 tightens every limit (strict mode). scope is where the request comes from
+    ('internet' or 'home'): each account has a bucket per scope, so guesses from the internet never slow the family down at home (V38-B12),
+    just as a lock made by wrong passwords holds only for tries from the internet."""
     g = group_of(endpoint, method)
     if not g: return True, 0, None
     _eps, _m, per_ip, per_acct = GROUPS[g]
     ok, wait = buckets.take(("ip", g, ip), max(1, per_ip[0] * scale), max(1, int(per_ip[1] * scale)), now)
     if ok and per_acct and account:
-        ok, wait = buckets.take(("acct", g, str(account).strip().lower()[:80]), max(1, per_acct[0] * scale), max(1, int(per_acct[1] * scale)), now)
+        ok, wait = buckets.take(("acct", g, scope or "", str(account).strip().lower()[:80]), max(1, per_acct[0] * scale), max(1, int(per_acct[1] * scale)), now)
     return ok, wait, g

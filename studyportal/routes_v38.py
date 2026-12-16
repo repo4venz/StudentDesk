@@ -8,6 +8,7 @@ R1 (grading feedback and review):
 from flask import g, request, redirect, url_for, render_template, flash, abort
 from . import grading, excel_io, learning
 from . import v36 as V
+from .fieldrules import whole_number
 
 PER_PAGE = 25
 
@@ -49,7 +50,7 @@ def register(app, h):
                           "(t.status = 'evaluated' AND EXISTS (SELECT 1 FROM deductions d WHERE d.attempt_id = t.id AND d.superseded_at IS NULL AND d.reason LIKE ? ESCAPE '\\'))"]
                 n += 3
             sql += " AND (" + " OR ".join(parts) + ")"; args += [like] * n
-        if (f.get("subject") or "").isdigit(): sql += " AND s.id = ?"; args.append(int(f["subject"]))
+        if whole_number(f.get("subject") or ""): sql += " AND s.id = ?"; args.append(int(f["subject"]))
         if f.get("kind"): sql += " AND x.kind = ?"; args.append(f["kind"][:40])
         if f.get("status") in ("evaluated", "submitted"): sql += " AND t.status = ?"; args.append(f["status"])
         if f.get("from"): sql += " AND substr(COALESCE(t.submitted_at, t.started_at), 1, 10) >= ?"; args.append(f["from"][:10])
