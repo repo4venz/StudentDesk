@@ -155,7 +155,24 @@ MIGRATIONS = {
          "UPDATE settings SET value = '[Student Desk]' WHERE key = 'email_prefix' AND value = '[Study Desk]'",
          # D38-12: automatic bans escalate (15 minutes, 1 hour, 24 hours) instead of lasting until an admin removes them; the old default
          # ('1', stored at install) moves to the new one, and an admin can still make any single ban permanent on Under attack
-         "UPDATE settings SET value = '0' WHERE key = 'fw_block_until_admin' AND value = '1'"],
+         "UPDATE settings SET value = '0' WHERE key = 'fw_block_until_admin' AND value = '1'",
+         # R3: the four notification channels (studyportal/channels.py). Destinations that must be read to send are sealed (AES-256-GCM);
+         # codes and links stay hashed in one_time_tokens (meta says what a code is for, never a secret). Email addresses saved before 38.0
+         # count as verified (D38-17); notices remember their group.
+         ("users", "email_verified", "INTEGER DEFAULT 0"), ("one_time_tokens", "meta", "TEXT"), ("notifications", "grp", "TEXT"),
+         "UPDATE users SET email_verified = 1 WHERE COALESCE(email, '') != ''",
+         # a new or changed address must be confirmed before notices go to it (D38-17); whoever changed it, by whatever page
+         "CREATE TRIGGER IF NOT EXISTS users_email_unverified AFTER UPDATE OF email ON users WHEN COALESCE(NEW.email, '') != COALESCE(OLD.email, '') "
+         "BEGIN UPDATE users SET email_verified = 0 WHERE id = NEW.id; END",
+         "CREATE TABLE IF NOT EXISTS user_channels (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, channel TEXT NOT NULL, "
+         "enabled INTEGER DEFAULT 0, verified INTEGER DEFAULT 0, dest TEXT, dest_hint TEXT, verified_at TEXT, created_at TEXT, updated_at TEXT, last_ok_at TEXT, last_error TEXT, "
+         "UNIQUE(user_id, channel))",
+         "CREATE TABLE IF NOT EXISTS notification_prefs (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, group_key TEXT NOT NULL, enabled INTEGER DEFAULT 1, "
+         "locked_by INTEGER, updated_at TEXT, PRIMARY KEY(user_id, group_key))",
+         "CREATE TABLE IF NOT EXISTS channel_sends (id INTEGER PRIMARY KEY, ts TEXT, user_id INTEGER, channel TEXT, group_key TEXT, severity TEXT, ok INTEGER, info TEXT, free INTEGER DEFAULT 0)",
+         "CREATE INDEX IF NOT EXISTS ix_channel_sends_day ON channel_sends(channel, ts)",
+         # people who chose Telegram, ntfy or Textbelt for sign-in codes before 38.0 keep that choice (their destination is sealed on first use)
+         "INSERT OR IGNORE INTO settings(key, value) SELECT 'channels_on', 'telegram,email,ntfy,sms_textbelt' WHERE EXISTS (SELECT 1 FROM users)"],
 }
 DEFAULTS = {"portal_name": "Student Desk", "claude_model": "claude-sonnet-5-5", "claude_auto": "0", "claude_key": "", "claude_key_source": "stored", "claude_daily_cap": "20",
             "show_results": "1", "smtp_host": "smtp.gmail.com", "smtp_port": "587", "smtp_security": "starttls", "smtp_verify": "1", "smtp_user": "", "smtp_password": "",
@@ -178,13 +195,14 @@ DEFAULTS = {"portal_name": "Student Desk", "claude_model": "claude-sonnet-5-5", 
             "home_cidrs": "192.168.0.0/16", "tunnel_port": "5081", "pow_internet": "1", "pow_home": "0", "rl_enabled": "1", "sec_strict": "0", "sec_maintenance": "0",
             "det_guess_ip": "1", "det_stuffing": "1", "det_account": "1", "det_probe": "1", "det_violations": "1",
             "new_access_student": "home", "new_access_parent": "home", "new_access_admin": "home",
-            "alert_min_minutes": "10", "offsite_require_encryption": "1", "offsite_sftp_hostkey": "", "breach_check": "1",
+            "alert_min_minutes": "10", "channels_on": "telegram,email,ntfy,sms_textbelt", "notify_channels": "1", "ntfy_token": "", "telegram_bot_username": "",
+            "telegram_webhook_secret": "", "telegram_webhook_url": "", "channel_aes_key": "", "textbelt_free_per_day": "1", "offsite_require_encryption": "1", "offsite_sftp_hostkey": "", "breach_check": "1",
             "email_login": "1",
             "offsite_mode": "multi", "offsite_folder": "", "offsite_time": "02:00", "offsite_keep": "14", "offsite_encrypt": "1", "offsite_passphrase": "",
             "offsite_last": "", "offsite_status": "", "gdrive_client_id": "", "gdrive_client_secret": "", "gdrive_refresh": "", "gdrive_folder": "StudyDesk backups", "gdrive_folder_id": "",
             "smtp_from_name": "", "sec_2fa_home": "skip", "offsite_onedrive_last_error": "", "offsite_onedrive_last_error_at": "", "offsite_gdrive_last_error": "", "offsite_gdrive_last_error_at": "",
             "acme_domain": "", "acme_email": "", "acme_method": "dns", "acme_staging": "1", "acme_port80": "0", "acme_auto": "1", "acme_status": "", "acme_log": ""}
-SECRET_KEYS = {"offsite_onedrive_refresh", "offsite_pass_onedrive", "offsite_pass_box", "offsite_pass_remote", "offsite_pass_smb", "offsite_pass_gdrive", "offsite_pass_folder", "offsite_box_client_secret", "offsite_remote_password", "offsite_smb_password", "claude_key", "smtp_password", "duckdns_token", "sms_twilio_token", "sms_webhook_secret", "telegram_bot_token", "textbelt_key", "offsite_passphrase", "gdrive_client_secret", "gdrive_refresh", "offsite_onedrive_device"}
+SECRET_KEYS = {"channel_aes_key", "ntfy_token", "telegram_webhook_secret", "offsite_onedrive_refresh", "offsite_pass_onedrive", "offsite_pass_box", "offsite_pass_remote", "offsite_pass_smb", "offsite_pass_gdrive", "offsite_pass_folder", "offsite_box_client_secret", "offsite_remote_password", "offsite_smb_password", "claude_key", "smtp_password", "duckdns_token", "sms_twilio_token", "sms_webhook_secret", "telegram_bot_token", "textbelt_key", "offsite_passphrase", "gdrive_client_secret", "gdrive_refresh", "offsite_onedrive_device"}
 
 def parse_now():
     """Now, as a naive datetime in the same form the database stores."""
@@ -211,7 +229,7 @@ def begin_write(con):
 
 def _columns(con, table): return {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
 
-KEEP_TABLES = ("users", "settings", "subjects", "topics", "assessments", "questions", "attempts", "responses", "activity", "notifications",
+KEEP_TABLES = ("users", "settings", "subjects", "topics", "assessments", "questions", "attempts", "responses", "activity", "notifications", "user_channels", "notification_prefs", "channel_sends",
                "sessions", "ip_rules", "login_attempts", "known_ips", "assignments", "parent_links", "api_usage", "timetables", "timetable_blocks", "timetable_links", "journal", "user_mail", "claude_keys", "one_time_tokens", "error_reviews",
               "corrections", "exams", "evaluations", "deductions", "security_events")
 
@@ -345,13 +363,19 @@ def note_level(text):
     t = (text or "").lower()
     return "urgent" if any(w in t for w in URGENT_WORDS) else ("important" if any(w in t for w in IMPORTANT_WORDS) else "info")
 
+NOTIFY_HOOK = None              # 38.0 (R3): studyportal/channels.on_notice sends each notice to the recipients' channels
+
+
 def notify(con, text, link="", student_id=None, audience="all", level=None, ref=None):
     """audience: 'all', 'parents' (only parents linked to student_id) or 'admin'. level: urgent, important or info (worked out from the text if not given).
     ref says what the notice is about (asg:ID, corr:ID, err:ID, restore, offsite), so it can clear itself once that's done."""
     cols = [r[1] for r in con.execute("PRAGMA table_info(notifications)")]
     if "ref" in cols:
-        con.execute("INSERT INTO notifications(ts, text, link, student_id, audience, level, ref) VALUES (?, ?, ?, ?, ?, ?, ?)", (now(), text, link, student_id, audience, level or note_level(text), ref))
-    else: con.execute("INSERT INTO notifications(ts, text, link, student_id, audience, level) VALUES (?, ?, ?, ?, ?, ?)", (now(), text, link, student_id, audience, level or note_level(text)))
+        nid = con.execute("INSERT INTO notifications(ts, text, link, student_id, audience, level, ref) VALUES (?, ?, ?, ?, ?, ?, ?)", (now(), text, link, student_id, audience, level or note_level(text), ref)).lastrowid
+    else: nid = con.execute("INSERT INTO notifications(ts, text, link, student_id, audience, level) VALUES (?, ?, ?, ?, ?, ?)", (now(), text, link, student_id, audience, level or note_level(text))).lastrowid
+    if NOTIFY_HOOK and "grp" in cols:
+        try: NOTIFY_HOOK(con, text, link, student_id, audience, level, ref, note_id=nid)
+        except Exception: pass
 
 def subject_id(con, name, year="Year 7"):
     year = (year or "Year 7").strip()

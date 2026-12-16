@@ -1,0 +1,64 @@
+{% extends "base.html" %}{% from "macros.html" import tip %}
+{% block content %}
+<h1>Notifications</h1>
+<p>Notices always appear in Student Desk. You can also get them on your phone or by email: connect the ways you'd like below, then choose which notices you get. {{ tip('notifications-channels', 'How notifications reach you outside the portal') }}</p>
+{% if tg_url %}<section class="sheet narrow" id="telegram-link"><h2>Connect Telegram</h2>
+  <p>Open this link on the phone or computer where you use Telegram, then press <strong>Start</strong> in the chat that opens. The link works once, for 15 minutes.</p>
+  <p class="buttons"><a class="btn" href="{{ tg_url }}" rel="noopener noreferrer" target="_blank">Open Telegram</a></p>
+  <p class="muted small">Or scan this with your phone's camera:</p>{{ qr_svg(tg_url, label='QR code for the Telegram link')|safe }}
+  <p class="muted small">When Telegram says you're connected, <a href="{{ url_for('account_notifications') }}">refresh this page</a>.</p></section>{% endif %}
+{% if ntfy_topic %}<section class="sheet narrow" id="ntfy-link"><h2>Connect the ntfy app</h2>
+  <ol class="steps"><li>Install the free <strong>ntfy</strong> app (Google Play, App Store or F-Droid).</li>
+    <li>In the app, tap <strong>+</strong> and subscribe to this topic{% if 'ntfy.sh' not in ntfy_server %} on the server <strong>{{ ntfy_server }}</strong> (tick <em>Use another server</em>){% endif %}. Keep it to yourself.
+      <p><input id="ntfy-topic" value="{{ ntfy_topic }}" readonly aria-label="ntfy topic" size="38"> <button type="button" class="btn small ghost" data-copy="ntfy-topic">Copy</button></p>
+      {{ qr_svg(ntfy_server ~ '/' ~ ntfy_topic, label='QR code for the ntfy topic')|safe }}</li>
+    <li>Type this code below to confirm: <strong>{{ ntfy_code }}</strong>. It's shown only here, once.</li></ol>
+  <p class="muted small">Notices pushed to ntfy only say that something new is waiting in Student Desk; the details stay in the portal.</p></section>{% endif %}
+
+<section class="sheet">
+  <h2>Ways to reach me</h2>
+  <ul class="rows channel-rows">{% for r in rows %}
+    <li><span><strong>{{ r.name }}</strong>
+      {% if not r.offered %}<span class="tag tag-wait">not available</span>
+      {% elif r.verified %}<span class="tag tag-done">connected</span> <span class="muted small">{{ r.hint }}</span>{% if r.enabled %} <span class="tag tag-done">on</span>{% else %} <span class="tag tag-wait">off</span>{% endif %}
+      {% elif r.connected %}<span class="tag tag-wait">waiting for confirmation</span> <span class="muted small">{{ r.hint }}</span>
+      {% else %}<span class="tag tag-wait">not connected</span>{% endif %}
+      {% if r.last_error %}<br><span class="muted small">Last try didn't work: {{ r.last_error }}</span>{% endif %}</span>
+    <span>{% if r.offered %}
+      {% if r.key == 'email' %}
+        {% if not r.connected %}<a href="{{ url_for('account') }}">Add your email address</a>
+        {% elif not r.verified %}<form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="email_send"><button class="btn small">Send a confirmation email</button></form>{% endif %}
+      {% elif not r.verified and r.key != 'sms_textbelt' %}
+        <form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="connect"><input type="hidden" name="channel" value="{{ r.key }}"><button class="btn small">Connect {{ 'Telegram' if r.key == 'telegram' else 'the ntfy app' }}</button></form>
+      {% endif %}
+      {% if r.verified %}
+        <form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="{{ 'off' if r.enabled else 'on' }}"><input type="hidden" name="channel" value="{{ r.key }}"><button class="btn small ghost">Switch {{ 'off' if r.enabled else 'on' }}</button></form>
+        <form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="test"><input type="hidden" name="channel" value="{{ r.key }}"><button class="btn small ghost">Send a test</button></form>
+        {% if r.key != 'email' %}<form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="disconnect"><input type="hidden" name="channel" value="{{ r.key }}"><button class="btn small ghost" data-confirm="Disconnect {{ r.name }}?">Disconnect</button></form>{% endif %}
+      {% endif %}{% endif %}</span></li>
+    {% if r.key == 'sms_textbelt' and r.offered and not r.verified %}<li class="sub"><form method="post" class="inline-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="connect"><input type="hidden" name="channel" value="sms_textbelt">
+        <label>Country <select name="cc">{% for c, label in countries %}<option value="{{ c }}">{{ label }}</option>{% endfor %}</select></label>
+        <label>Mobile number <input name="phone" inputmode="tel" autocomplete="tel-national" maxlength="20" placeholder="7700 900123"></label>
+        <button class="btn small">Send me a code</button></form>
+      {% if textbelt_left is not none %}<p class="muted small">This portal uses Textbelt's free key, which sends one text message a day for everyone together{% if textbelt_left == 0 %}, and today's has been used{% endif %}. Texts are kept for the most urgent alerts.</p>{% endif %}</li>{% endif %}
+  {% endfor %}</ul>
+  {% if pending_ch %}<form method="post" class="form narrow"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="confirm">
+    <label>Confirmation code <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label><button class="btn small">Confirm</button></form>{% endif %}
+  {% if email_pending %}<form method="post" class="form narrow"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="email_code">
+    <label>Code from the confirmation email <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label><button class="btn small">Confirm my email</button></form>{% endif %}
+  {% if not offered %}<p class="empty">No ways of sending are set up yet. {% if 'admin' in caps %}Set them up on <a href="{{ url_for('admin_otp') }}">Admin &gt; Sign-in codes and senders</a>.{% else %}Ask the admin.{% endif %}</p>{% endif %}
+</section>
+
+<section class="sheet">
+  <h2>What I get {{ tip('notification-groups', 'Which notices are sent to your phone or email') }}</h2>
+  <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="groups">
+    {% for gr in groups %}<label class="check"><input type="checkbox" name="g_{{ gr.key }}" value="1" {{ 'checked' if gr.on }} {{ 'disabled' if gr.mandatory or gr.locked_by }}> <strong>{{ gr.label }}</strong>
+      <span class="muted small">{{ gr.what }}.{% if gr.mandatory %} Always on.{% elif gr.locked_by %} Kept on by {{ gr.locked_by }}.{% endif %}</span></label>{% endfor %}
+    {% if not groups %}<p class="empty">There are no notices for this kind of account.</p>{% else %}<button class="btn small">Save</button>{% endif %}</form>
+  <p class="muted small">Every notice still appears in Student Desk, whatever you choose here. Critical alerts reach a connected Telegram or email even if you switched them off.</p>
+</section>
+
+{% if kids %}<section class="sheet"><h2>My children</h2>
+  <ul class="rows">{% for k in kids %}<li><span>{{ k.name }}</span><a href="{{ url_for('account_notifications_child', sid=k.id) }}">{{ 'See' if 'viewer' in caps else 'See and lock' }} their notifications</a></li>{% endfor %}</ul></section>{% endif %}
+<p><a href="{{ url_for('account') }}">Back to My account</a></p>
+{% endblock %}

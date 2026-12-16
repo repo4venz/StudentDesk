@@ -4,9 +4,9 @@ import json, re, secrets, urllib.parse, urllib.request
 from . import mailer, sms
 
 CHANNELS = {
-    "telegram": ("Telegram message", "free", "Your Telegram chat ID (send any message to @userinfobot in Telegram to see it)"),
-    "ntfy": ("Phone notification (ntfy app)", "free", "A private topic name; install the free ntfy app and subscribe to it"),
-    "textbelt": ("Text message via Textbelt", "free: 1 text a day", "Your mobile number, e.g. +447700900123"),
+    "telegram": ("Telegram message", "free", "Your Telegram, connected under My account > Notifications"),
+    "ntfy": ("Phone notification (ntfy app)", "free", "Your ntfy topic, made by the portal under My account > Notifications"),
+    "textbelt": ("Text message via Textbelt", "paid key", "Your mobile number, e.g. +447700900123"),
     "sms": ("Text message via Twilio or gateway", "paid", "Your mobile number, e.g. +447700900123"),
 }
 TELEGRAM_API = "https://api.telegram.org"
@@ -36,13 +36,19 @@ def _post(url, data, headers=None, as_json=False):
 
 def send(s, channel, target, text, subject="Sign-in code"):
     if channel not in enabled(s): return False, "That way of sending codes isn't switched on by the admin."
+    # 38.0 (D38-4, D38-6): Paid SMS is retired; codes never use the free Textbelt key (one text a day for the whole portal, kept for alerts)
+    if channel == "sms": return False, "Text messages through Twilio or a gateway are no longer offered. Choose another way under My account."
+    if channel == "textbelt" and (s.get("textbelt_key") or "textbelt").strip() == "textbelt":
+        return False, "Codes aren't sent with Textbelt's free key. An admin can add a paid key, or choose another way under My account."
     try:
         if channel == "email": return mailer.send(s, target, subject, text)
         if channel == "telegram":
-            st, body = _post(f"{TELEGRAM_API}/bot{s['telegram_bot_token']}/sendMessage", {"chat_id": target, "text": text}, as_json=True)
+            st, body = _post(f"{TELEGRAM_API}/bot{s['telegram_bot_token']}/sendMessage", {"chat_id": target, "text": text, "protect_content": True}, as_json=True)
             return json.loads(body).get("ok", False), "Sent by Telegram" if st == 200 else "Telegram didn't accept the message. Check the bot token, and that you've pressed Start in a chat with the bot."
         if channel == "ntfy":
-            st, body = _post(f"{(s.get('ntfy_server') or 'https://ntfy.sh').rstrip('/')}/{target}", text.encode(), {"Title": subject, "Content-Type": "text/plain", "Priority": "high"})
+            hdr = {"Title": subject, "Content-Type": "text/plain", "Priority": "high"}
+            if s.get("ntfy_token"): hdr["Authorization"] = "Bearer " + s["ntfy_token"]
+            st, body = _post(f"{(s.get('ntfy_server') or 'https://ntfy.sh').rstrip('/')}/{target}", text.encode(), hdr)
             return 200 <= st < 300, "Sent to the ntfy app" if 200 <= st < 300 else "The ntfy server didn't accept the message. Check the server address and topic."
         if channel == "textbelt":
             st, body = _post(TEXTBELT_URL, {"phone": target, "message": text, "key": s.get("textbelt_key") or "textbelt"})

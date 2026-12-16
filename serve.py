@@ -69,6 +69,8 @@ def main():
     if s.get("internet_mode") != "off" and s.get("public_host"): _bl.insert(next(i for i, l in enumerate(_bl) if l.startswith((" Closing", " To stop"))), f" Over the internet:         {s.get('portal_url') or s.get('public_host')}")
     if tunnel: _bl.append(f" Cloudflare Tunnel listener: http://127.0.0.1:{tunnel} (point cloudflared's ingress here)")
     print("\n".join(_bl), flush=True)
+    from studyportal import channels as _ch
+    _ch.start_polling(p["db"])                     # 38.0 (D38-7): Telegram by long polling while there's no webhook; keeps the webhook in step with the tunnel
     if tunnel:
         threading.Thread(target=waitress.serve, kwargs=dict(app=Listener(app, "tunnel"), host="127.0.0.1", port=tunnel, **LIMITS), daemon=True, name="tunnel-listener").start()
     lan = Listener(app, "lan")

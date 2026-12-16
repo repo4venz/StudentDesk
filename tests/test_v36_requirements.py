@@ -4,7 +4,7 @@ import datetime, email as _email, json, os, re, smtplib, time
 import pytest
 import tests.run_all as R
 from tests.conftest import csrf_of, text
-from studyportal import db, problems, offsite, security, timekeeper, v36
+from studyportal import db, problems, offsite, secure, security, timekeeper, v36
 from studyportal.friendly import Problem
 
 HOME, PUBLIC = "192.168.1.50", "203.0.113.7"
@@ -406,66 +406,84 @@ def test_multi_admin_generic_config_and_operational_email_uses_it(portal, client
 
 
 # ============================================================================================== email: strict peer-admin isolation, secret protection
+def keep_old_mailbox(portal, user_id, address, secret):
+    """A personal mailbox saved before 38.0. 38.0 no longer offers the page (D38-4) but keeps the stored row as it is."""
+    portal.con.execute("INSERT OR REPLACE INTO user_mail(user_id, host, port, security, username, password, updated_at, set_by) VALUES (?, 'smtp.example.com', 587, 'starttls', ?, ?, ?, ?)",
+                       (user_id, address, secure.protect(secret, portal.dir), db.now(), user_id))
+    portal.con.commit()
+    return tuple(portal.one("SELECT * FROM user_mail WHERE user_id = ?", (user_id,)))
+
+
+MAILBOX_ACTS = (("save", {"username": "x@example.com", "host": "smtp.example.com", "port": "587", "security": "starttls"}),
+                ("save", {"username": "x@example.com", "password": "Overwrite-1234", "host": "smtp.example.com", "port": "587", "security": "starttls"}),
+                ("test", {}), ("remove", {}))
+
+
 def test_admins_cannot_touch_another_admins_email_or_secret(portal, clients):
+    # 38.0 (D38-4, V38-K7): personal mailboxes are no longer offered, so the page is "not found" for every account, its owner included.
+    # A mailbox saved before 38.0 is kept exactly as it was: no admin can read, change, test or remove another admin's mailbox or secret.
     a1 = clients["admin"]; a2 = make_admin2(portal, clients); a2id = uid(portal, "admin2")
-    post(a2, "/settings/email", {"act": "save", "username": "a2.box@example.com", "password": "Admin2-Mail-Secret", "host": "smtp.example.com", "port": "587", "security": "starttls"}, page="/settings/email")
-    before = portal.one("SELECT * FROM user_mail WHERE user_id = ?", (a2id,))
-    assert a1.get(f"/settings/email?user={a2id}").status_code == 403
-    for act, extra in (("save", {"username": "x@example.com", "host": "smtp.example.com", "port": "587", "security": "starttls"}),
-                       ("save", {"username": "x@example.com", "password": "Overwrite-1234", "host": "smtp.example.com", "port": "587", "security": "starttls"}),
-                       ("test", {}), ("remove", {})):
-        assert post(a1, "/settings/email", dict(extra, act=act, user=a2id), page="/settings/email").status_code == 403
-    assert tuple(portal.one("SELECT * FROM user_mail WHERE user_id = ?", (a2id,))) == tuple(before)
-    assert "Admin Two" not in text(a1.get("/settings/email")) and "admin2" not in text(a1.get("/settings/email"))
-    assert portal.client().get(f"/settings/email?user={a2id}", follow=False).status_code == 302          # signed out: to sign-in
+    before = keep_old_mailbox(portal, a2id, "a2.box@example.com", "Admin2-Mail-Secret")
+    for c in (a1, a2):
+        for url in (f"/settings/email?user={a2id}", "/settings/email"):
+            r = c.get(url)
+            assert r.status_code == 404 and "a2.box@example.com" not in text(r) and "Admin2-Mail-Secret" not in text(r)
+            if c is a1: assert "Admin Two" not in text(r)                                       # admin2's own header shows their name
+        for act, extra in MAILBOX_ACTS:
+            assert post(c, "/settings/email", dict(extra, act=act, user=a2id)).status_code == 404
+    assert tuple(portal.one("SELECT * FROM user_mail WHERE user_id = ?", (a2id,))) == before
+    assert portal.client().get(f"/settings/email?user={a2id}", follow=False).status_code == 302          # signed out: to sign-in, as before
 
 
 def test_admin_changes_parent_and_child_settings_but_never_their_secret(portal, clients):
+    # 38.0 (D38-4, V38-K7): an admin can no longer change a parent's or child's personal mailbox at all, and its secret is never shown or replaced
     a = clients["admin"]
     for who in ("parent", "student"):
         tid = portal.ids[who]; c = clients[who]
-        post(c, "/settings/email", {"act": "save", "username": f"{who}.own@example.com", "password": f"{who.title()}-Own-Secret-1", "host": "smtp.example.com", "port": "587", "security": "starttls"}, page="/settings/email")
-        enc = portal.one("SELECT password FROM user_mail WHERE user_id = ?", (tid,))[0]
-        r = post(a, "/settings/email", {"act": "save", "user": tid, "username": f"{who}.changed@example.com", "password": "", "host": "smtp.other.com", "port": "465", "security": "ssl", "from_name": "Changed"}, page="/settings/email")
-        assert r.status_code == 302
-        row = portal.one("SELECT * FROM user_mail WHERE user_id = ?", (tid,))
-        assert row["username"] == f"{who}.changed@example.com" and row["host"] == "smtp.other.com" and row["password"] == enc           # secret kept as it was
-        assert post(a, "/settings/email", {"act": "save", "user": tid, "username": "z@example.com", "password": "Admin-Overwrite-1", "host": "smtp.other.com", "port": "465", "security": "ssl"}, page="/settings/email").status_code == 403
-        assert post(a, "/settings/email", {"act": "remove", "user": tid}, page="/settings/email").status_code == 403
-        assert portal.one("SELECT password FROM user_mail WHERE user_id = ?", (tid,))[0] == enc
+        before = keep_old_mailbox(portal, tid, f"{who}.own@example.com", f"{who.title()}-Own-Secret-1")
+        for body in ({"act": "save", "user": tid, "username": f"{who}.changed@example.com", "password": "", "host": "smtp.other.com", "port": "465", "security": "ssl", "from_name": "Changed"},
+                     {"act": "save", "user": tid, "username": "z@example.com", "password": "Admin-Overwrite-1", "host": "smtp.other.com", "port": "465", "security": "ssl"},
+                     {"act": "remove", "user": tid}):
+            assert post(a, "/settings/email", body).status_code == 404 and post(c, "/settings/email", dict(body, user="")).status_code == 404
+        assert tuple(portal.one("SELECT * FROM user_mail WHERE user_id = ?", (tid,))) == before                         # address and secret kept as they were
         page = text(a.get(f"/settings/email?user={tid}"))
-        assert f"{who.title()}-Own-Secret-1" not in page and 'name="password"' not in page                      # nothing to read, nowhere to type one
+        assert f"{who.title()}-Own-Secret-1" not in page and f"{who}.own@example.com" not in page and 'name="password"' not in page   # nothing to read, nowhere to type one
 
 
 # ============================================================================================== email: parent and child scopes
 def test_parent_scope_self_and_linked_child_only(portal, clients):
+    # 38.0 (D38-4, V38-K7): the personal mailbox page is gone for parents too (nothing is saved). A parent's reach over a child's
+    # settings is now the child's notifications page: their own linked child only, and a view-only relative can look but not change.
     p = clients["parent"]; kid = portal.ids["student"]
     ok = {"act": "save", "username": "p@example.com", "password": "Parent-Mail-Secret-1", "host": "smtp.example.com", "port": "587", "security": "starttls"}
-    assert post(p, "/settings/email", ok, page="/settings/email").status_code == 302
-    assert post(p, "/settings/email", dict(ok, user=kid, username="kid@example.com", password="Kid-Mail-Secret-1"), page="/settings/email").status_code == 302
-    assert portal.one("SELECT username FROM user_mail WHERE user_id = ?", (kid,))[0] == "kid@example.com"
-    assert p.get(f"/settings/email?user={kid}").status_code == 200
+    assert post(p, "/settings/email", ok).status_code == 404
+    assert post(p, "/settings/email", dict(ok, user=kid, username="kid@example.com", password="Kid-Mail-Secret-1")).status_code == 404
+    assert not portal.one("SELECT 1 FROM user_mail WHERE user_id IN (?, ?)", (portal.ids["parent"], kid))
+    assert p.get(f"/account/notifications/child/{kid}").status_code == 200
+    lock = {"act": "lock", "group": "student_marks"}
     for other in (portal.ids["student2"], portal.ids["parent2"], uid(portal, "admin")):
-        assert p.get(f"/settings/email?user={other}").status_code == 403
-        assert post(p, "/settings/email", dict(ok, user=other), page="/settings/email").status_code == 403
-    v = clients["viewer"]                                                                   # a view-only relative: their own only
-    assert v.get(f"/settings/email?user={kid}").status_code == 403
+        assert p.get(f"/account/notifications/child/{other}").status_code == 403
+        assert post(p, f"/account/notifications/child/{other}", lock).status_code == 403
+    v = clients["viewer"]                                                                   # a view-only relative: can look, can't change
+    assert v.get(f"/account/notifications/child/{kid}").status_code == 200
+    assert post(v, f"/account/notifications/child/{kid}", lock).status_code == 403
 
 
 def test_child_scope_and_parents_are_told_without_values(portal, clients, mail):
+    # 38.0 (D38-4, V38-K7): a child can no longer save a personal mailbox, so nothing is stored and no "changed their email settings"
+    # email goes out; a child still can't reach anyone else's page, and their parents' kept mailboxes are untouched.
     set_generic(clients["admin"])
     s = clients["student"]
-    r = post(s, "/settings/email", {"act": "save", "username": "kid.box@example.com", "password": "Kid-Own-Secret-22", "host": "smtp.example.com", "port": "587", "security": "starttls", "from_name": "Kid"}, page="/settings/email")
-    assert r.status_code == 302
-    parents = [r_[0] for r_ in portal.q("SELECT u.email FROM users u JOIN parent_links l ON l.parent_id = u.id WHERE l.student_id = ? AND COALESCE(u.email, '') != ''", (portal.ids["student"],))]
-    assert parents and wait(lambda: all(mail.to(e) for e in parents))
-    for e in parents:
-        m = mail.to(e)[-1]
-        assert "changed their email settings" in m[3] and "app password" in m[4] and "mailbox address" in m[4]
-        assert "Kid-Own-Secret-22" not in m[4] and "kid.box@example.com" not in m[4] and m[0] == "smtp.example.com"
+    kept = {o: keep_old_mailbox(portal, o, f"kept{o}@example.com", f"Kept-Secret-{o}x") for o in (portal.ids["parent"], portal.ids["student2"])}
+    r = post(s, "/settings/email", {"act": "save", "username": "kid.box@example.com", "password": "Kid-Own-Secret-22", "host": "smtp.example.com", "port": "587", "security": "starttls", "from_name": "Kid"})
+    assert r.status_code == 404 and not portal.one("SELECT 1 FROM user_mail WHERE user_id = ?", (portal.ids["student"],))
+    time.sleep(0.3)
+    assert not [m for m in mail if "changed their email settings" in m[3]] and not [m for m in mail if "Kid-Own-Secret-22" in m[4] or "kid.box@example.com" in m[4]]
     for other in (portal.ids["student2"], portal.ids["parent"], uid(portal, "admin")):
-        assert s.get(f"/settings/email?user={other}").status_code == 403
-        assert post(s, "/settings/email", {"act": "save", "user": other, "username": "x@example.com", "host": "smtp.example.com", "port": "587", "security": "starttls"}, page="/settings/email").status_code == 403
+        assert s.get(f"/settings/email?user={other}").status_code == 404
+        assert post(s, "/settings/email", {"act": "save", "user": other, "username": "x@example.com", "host": "smtp.example.com", "port": "587", "security": "starttls"}).status_code == 404
+        assert s.get(f"/account/notifications/child/{other}").status_code in (302, 403)                 # parents only
+    for o, row in kept.items(): assert tuple(portal.one("SELECT * FROM user_mail WHERE user_id = ?", (o,))) == row
 
 
 # ============================================================================================== email: no generic config means a clear message, never someone else's mailbox

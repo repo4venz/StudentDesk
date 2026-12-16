@@ -1,0 +1,70 @@
+{% extends "base.html" %}{% from "macros.html" import tip %}
+{% block content %}
+<h1>Admin</h1>{% set tab = 'otp' %}{% include "admin_nav.html" %}
+<p>Student Desk sends notices and sign-in codes in four ways: Telegram, email, the ntfy app and text messages (Textbelt). Set up each shared sender here, then each person connects their own under My account &gt; Notifications. {{ tip('admin-senders', 'Setting up the shared senders') }}</p>
+
+<section class="sheet">
+  <h2>Check the senders</h2>
+  <form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="check"><button class="btn small">Check all four now</button></form>
+  {% if health %}<ul class="rows">{% for k in ['telegram', 'email', 'ntfy', 'sms_textbelt'] %}<li><span><strong>{{ names[k] }}</strong></span><span>{% if health[k][0] %}<span class="tag tag-done">working</span>{% else %}<span class="tag tag-wait">needs attention</span>{% endif %} <span class="muted small">{{ health[k][1] }}</span></span></li>{% endfor %}</ul>{% endif %}
+  <p class="muted small">Sent today: {% for k in ['telegram', 'email', 'ntfy', 'sms_textbelt'] %}{{ names[k] }} {{ sent[k].ok if sent.get(k) else 0 }}{% if sent.get(k) and sent[k].bad %} ({{ sent[k].bad }} failed){% endif %}{{ ', ' if not loop.last }}{% endfor %}.</p>
+</section>
+
+<section class="sheet">
+  <h2>Which ways people can choose</h2>
+  <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="channels">
+    {% for k in ['telegram', 'email', 'ntfy', 'sms_textbelt'] %}<label class="check"><input type="checkbox" name="nc_{{ k }}" value="1" {{ 'checked' if k in channels_on }}> {{ names[k] }}{% if k in channels_on and k not in offered %} <span class="muted small">(switched on, but its sender below isn't set up yet)</span>{% endif %}</label>{% endfor %}
+    <label class="check"><input type="checkbox" name="notify_channels" value="1" {{ 'checked' if S.notify_channels != '0' }}> Send notices to people's connected channels (switch off to keep every notice inside the portal only)</label>
+    <button class="btn small">Save</button></form>
+</section>
+
+<section class="sheet two">
+  <div><h2>Telegram</h2>
+    <p>{% if S.telegram_bot_token %}<span class="tag tag-done">bot saved</span>{% if S.telegram_bot_username %} @{{ S.telegram_bot_username }}{% endif %} <span class="muted small">Updates arrive {{ 'by webhook through the Cloudflare Tunnel' if mode == 'webhook' else 'by long polling (the portal asks Telegram)' }}.</span>{% else %}<span class="tag tag-wait">not set up</span>{% endif %}</p>
+    <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="telegram">
+      <label>Bot token {% if S.telegram_bot_token %}(saved; leave empty to keep){% endif %} <input type="password" name="telegram_bot_token" autocomplete="off" placeholder="from @BotFather"></label>
+      {% if S.telegram_bot_token %}<label class="check"><input type="checkbox" name="clear_telegram" value="1"> Remove the saved bot</label>{% endif %}
+      <button class="btn small">Save and check</button></form>
+    <details><summary>How to make the bot</summary><ol class="steps"><li>In Telegram, message <strong>@BotFather</strong>, send <code>/newbot</code> and follow the steps.</li>
+      <li>Copy the token it gives you into the box above and press Save and check. The portal finds the bot's name itself.</li>
+      <li>People connect with a one-time link or QR code on their notifications page: nobody types a chat ID.</li></ol></details>
+  </div>
+  <div><h2>Email</h2>
+    <p>{% if 'email' in offered %}<span class="tag tag-done">shared mailbox set up</span>{% else %}<span class="tag tag-wait">not set up</span>{% endif %}</p>
+    <p>Email uses the portal's shared mailbox: <a href="{{ url_for('parent_settings') }}">Admin &gt; Shared email and Claude</a>. Each person's address is confirmed before notices are sent to it.</p>
+  </div>
+  <div><h2>ntfy app</h2>
+    <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="ntfy">
+      <label>ntfy server <input name="ntfy_server" value="{{ S.ntfy_server or 'https://ntfy.sh' }}"></label>
+      <label>Access token {% if S.ntfy_token %}(saved; leave empty to keep){% endif %} <span class="muted small">optional; needed for sign-in codes</span> <input type="password" name="ntfy_token" autocomplete="off"></label>
+      {% if S.ntfy_token %}<label class="check"><input type="checkbox" name="clear_ntfy_token" value="1"> Remove the access token</label>{% endif %}
+      <button class="btn small">Save</button></form>
+    <p class="muted small">The portal makes each person's topic: 32 random characters nobody can guess. Pushes only say there's something new in Student Desk. Sign-in codes never go to a public topic: they need your own ntfy server with an access token.</p>
+  </div>
+  <div><h2>Text messages (Textbelt)</h2>
+    <p>{% if free %}<span class="tag tag-wait">free key</span> {{ textbelt_left }} left today{% else %}<span class="tag tag-done">own key saved</span>{% endif %}</p>
+    <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="textbelt">
+      <label>Your own Textbelt key <input type="password" name="textbelt_key" autocomplete="off" placeholder="leave empty to keep"></label>
+      {% if not free %}<label class="check"><input type="checkbox" name="free_textbelt" value="1"> Go back to the free key</label>{% endif %}
+      <button class="btn small">Save</button></form>
+    <p class="muted small">The free key sends one text a day for the whole portal, so it's kept for critical security alerts to admins and never used for sign-in codes. A paid key from textbelt.com lifts the limit.</p>
+  </div>
+</section>
+
+<section class="sheet">
+  <h2>Sign-in codes by message {{ tip('admin-otp', 'Which ways can carry 2-step sign-in codes') }}</h2>
+  <p>A separate choice from notices: people can get their sign-in code at home by one of these. Codes by message only count at home; from the internet the authenticator app is always required.</p>
+  <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="check"><input type="checkbox" name="ch_telegram" value="1" {{ 'checked' if 'telegram' in on }}> Telegram{% if not code_ok.telegram %} <span class="muted small">(set up the bot first)</span>{% endif %}</label>
+    <label class="check"><input type="checkbox" name="ch_ntfy" value="1" {{ 'checked' if 'ntfy' in on }}> The ntfy app{% if not code_ok.ntfy %} <span class="muted small">(needs your own server's access token)</span>{% endif %}</label>
+    <label class="check"><input type="checkbox" name="ch_textbelt" value="1" {{ 'checked' if 'textbelt' in on }}> Text message{% if not code_ok.textbelt %} <span class="muted small">(needs a paid Textbelt key)</span>{% endif %}</label>
+    <input type="hidden" name="ntfy_server" value="{{ S.ntfy_server or 'https://ntfy.sh' }}">
+    <button class="btn small">Save</button></form>
+</section>
+
+<section class="sheet">
+  <h2>Try it on yourself</h2>
+  <p>Connect your own channels on <a href="{{ url_for('account_notifications') }}">My account &gt; Notifications</a>, then send yourself a test.</p>
+  {% for k in ['telegram', 'email', 'ntfy', 'sms_textbelt'] %}<form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="test_me"><input type="hidden" name="channel" value="{{ k }}"><button class="btn small ghost" {{ 'disabled' if k not in offered }}>Test {{ names[k] }}</button></form> {% endfor %}
+</section>
+{% endblock %}

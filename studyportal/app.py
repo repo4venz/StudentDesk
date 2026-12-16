@@ -49,6 +49,12 @@ def create_app(db_path=None):
     seed_photo_timetable(boot, MEDIA_DIR); ensure_default_admin(boot, P["data"], notes); expire_temporary_admins(boot)
     stray = journal.clean_orphans(boot)
     if stray: AUD.write(category="system", action="Removed rows left behind by an earlier undo", user="(system)", detail=str(stray))
+    from . import channels as _ch
+    db.NOTIFY_HOOK = _ch.on_notice                                 # 38.0 (R3): every notice also goes to the recipients' chosen channels
+    try: _ch.migrate_legacy(boot, db_path)                         # once: confirmed Telegram chats and phones copied, sealed; nothing deleted
+    except Exception as e:
+        from . import friendly as _fr
+        notes.append("The notification channels couldn't be set up from the old sign-in code settings (" + _fr.why(e) + "). People can connect them under My account > Notifications.")
     for n in notes: db.notify(boot, n, audience="admin")          # upgrades, failsafe admin, database: admins only
     from . import offsite as _off
     _off.tidy_settings(boot, db_path)                              # old single-destination setting converted; destinations that aren't set up are switched off
@@ -157,7 +163,8 @@ def create_app(db_path=None):
                  "admin_home": "admin-navigation", "admin_health": "health", "admin_errors": "error-review", "parent_audit": "admin-audit", "parent_backups": "delete-backups", "admin_offsite": "backup-plan",
                  "parent_security": "log-retention", "admin_users": "admin-navigation",
                  "student_attempts": "past-attempts", "parent_attempt": "review-page", "admin_general": "portal-general",
-                 "admin_security_feed": "security-feed", "admin_under_attack": "under-attack", "admin_security_recovery": "security-recovery", "parent_network": "home-range", "parent_firewall": "access-modes"}
+                 "admin_security_feed": "security-feed", "admin_under_attack": "under-attack", "admin_security_recovery": "security-recovery", "parent_network": "home-range", "parent_firewall": "access-modes",
+                 "account_notifications": "notifications-channels", "account_notifications_child": "notification-locks", "admin_otp": "admin-senders", "verify_email": "channel-email"}
     def page_help(endpoint):
         from . import help_content as _hc
         ids = {x_["id"] for x_ in _hc.A}; aid = PAGE_HELP.get(endpoint or "")
@@ -281,7 +288,7 @@ def create_app(db_path=None):
            "user_type": "god", "expires_at": None, "auto_created": None, "exam_strict": 1, "repeat_mistakes": 1, "self_mode": "practice",
            "email": "", "phone": "", "tz": "", "sms_enabled": 0, "pw_hash": "", "last_login_at": "", "last_login_ip": "", "locked_until": None, "recovery_codes": None, "totp_secret": None}
 
-    VIEWER_POST_OK = {"logout", "password", "account", "account_codes", "account_2fa", "help_ask", "notes_seen", "settings_email",
+    VIEWER_POST_OK = {"logout", "password", "account", "account_codes", "account_2fa", "help_ask", "notes_seen", "settings_email", "account_notifications", "verify_email", "telegram_webhook",
                       "account_display", "account_calendar", "theme_switch",                          # SD-006: the relative's own display and calendar choices
                       "login", "login_code", "login_2fa", "forgot_password", "activate_resend", "activate", "reset_password", "reset_assigned_password",
                       "setup", "setup_restore", "recovery_console"}                                   # SD-006: sign-in and password-link pages answer as for anyone
@@ -360,8 +367,8 @@ def create_app(db_path=None):
                 if (now - datetime.datetime.fromisoformat(row["last_seen"])).total_seconds() > 60:
                     if not request.headers.get("X-Session-Check"):          # the page's own "still signed in?" check isn't activity
                         g.con.execute("UPDATE sessions SET last_seen = ?, ip = ? WHERE id = ?", (db.now(), g.ip, row["id"]))
-        # 6. forms must come from the portal itself (CSRF)
-        if request.method == "POST":
+        # 6. forms must come from the portal itself (CSRF). Telegram's webhook has its own secret token instead (routes_v38_channels, D38-7).
+        if request.method == "POST" and request.endpoint != "telegram_webhook":
             token = request.form.get("csrf") or request.headers.get("X-CSRF")
             if not token or not secrets.compare_digest(str(token).encode(), str(session.get("csrf") or "").encode()):    # 38.0: constant-time
                 audit_event("security", "Rejected form without a valid token", "", 400)
@@ -781,19 +788,20 @@ def create_app(db_path=None):
                     return render_template("login.html")
                 methods = []; ask = internet or _v36.asks_at_home(user, st)           # at home the code is skipped unless an admin chose 'Ask at home too'
                 if user["totp_enabled"] and ask: methods.append("app")
-                ch, tgt = (user["otp_channel"], user["otp_target"]) if user["otp_channel"] else (("sms", user["phone"]) if user["sms_enabled"] and user["phone"] else (None, None))
-                if not internet and ask and ch and tgt and ch in otp.enabled(st): methods.append("sms")
+                ch, tgt = (user["otp_channel"], _ch.open_target(g.con, user)) if user["otp_channel"] else (None, None)     # 38.0: Paid SMS retired (D38-4)
+                if not internet and ask and ch and tgt and ch in otp.enabled(st) and _ch.code_route_ok(st, ch): methods.append("sms")
                 if not methods and (user["totp_enabled"] or (ch and tgt)) and not internet: audit_event("auth", "2-step code not asked: home network", g.ip, user=u)
                 if methods:
                     session.clear(); session["csrf"] = secrets.token_hex(16)
                     pre = {"uid": user["id"], "t": time.time(), "methods": methods, "internet": internet, "pw": True}
                     if methods == ["sms"]:
-                        code = f"{secrets.randbelow(1000000):06d}"; pre["sms"] = security.hash_token(code); pre["sms_t"] = time.time()
+                        # 38.0 (V38-B2): the code is kept only as a keyed hash in one_time_tokens (5 tries, 5 minutes, once), never in the cookie
+                        _l, code = _ch.issue(g.con, user["id"], "signin_code", ip=g.ip); pre["sms"] = True; pre["sms_t"] = time.time()
                         ok, info = otp.send(st, ch, tgt, f"{st.get('portal_name', 'Student Desk')} sign-in code: {code}. It expires in 5 minutes.")
-                        audit_event("auth", "Text-message code sent" if ok else "Text-message code failed", info[:100], user=u)
-                        if not ok:
-                            flash("The text message with your code couldn't be sent, so you've been signed in with your password only. " + info, "error")
-                            session.pop("pre2fa", None); complete_login(user); _v37.mark_password_proven(user); return redirect(url_for("home"))
+                        audit_event("auth", "Text-message code sent" if ok else "Text-message code failed", _ch.redact(info)[:100], user=u)
+                        if not ok:                                     # 38.0 (V38-B3): fail closed: never signed in with the password alone
+                            pre["sms"] = False; pre["sms_t"] = 0
+                            flash("Your sign-in code couldn't be sent, so you can't sign in this way just now. Try sending it again below in a minute, use your authenticator app if you have one, or sign in with an email code. " + _ch.redact(info), "error")
                     session["pre2fa"] = pre
                     return redirect(url_for("login_2fa"))
                 complete_login(user); _v37.mark_password_proven(user)        # a forced change right after this won't ask for the same password again
@@ -821,17 +829,20 @@ def create_app(db_path=None):
         if request.method == "POST" and request.form.get("act") == "send_sms" and "sms" in methods:
             if time.time() - pre.get("sms_t", 0) < 30: flash("Wait half a minute before asking for another code.", "error")
             else:
-                code = f"{secrets.randbelow(1000000):06d}"; pre["sms"] = security.hash_token(code); pre["sms_t"] = time.time(); session["pre2fa"] = pre
-                ch, tgt = (user["otp_channel"], user["otp_target"]) if user["otp_channel"] else ("sms", user["phone"])
+                ch, tgt = user["otp_channel"], _ch.open_target(g.con, user)
+                if not (ch and tgt and _ch.code_route_ok(g.settings, ch)):
+                    flash("Codes can't be sent that way any more. Use your authenticator app, or sign in with an email code.", "error"); return redirect(url_for("login_2fa"))
+                _l, code = _ch.issue(g.con, user["id"], "signin_code", ip=g.ip); pre["sms"] = True; pre["sms_t"] = time.time(); session["pre2fa"] = pre
                 ok, info = otp.send(g.settings, ch, tgt, f"{g.settings.get('portal_name', 'Student Desk')} sign-in code: {code}. It expires in 5 minutes.")
-                audit_event("auth", "Text-message code sent" if ok else "Text-message code failed", info[:100], user=user["username"])
+                audit_event("auth", "Text-message code sent" if ok else "Text-message code failed", _ch.redact(info)[:100], user=user["username"])
+                if not ok: pre["sms"] = False; session["pre2fa"] = pre
                 flash(f"Code sent ({otp.mask(ch, tgt)})." if ok else info, "ok" if ok else "error")
             return redirect(url_for("login_2fa"))
         if request.method == "POST":
             code = request.form.get("code", "").strip()
             ok = "app" in methods and security.totp_verify(user["totp_secret"], code, who=user["id"])
-            if not ok and "sms" in methods and pre.get("sms") and time.time() - pre.get("sms_t", 0) < 300 and re.fullmatch(r"\d{6}", code):
-                ok = secrets.compare_digest(security.hash_token(code), pre["sms"])
+            if not ok and "sms" in methods and pre.get("sms") is True and re.fullmatch(r"\d{6}", code):
+                ok = _ch.check(g.con, user["id"], "signin_code", code)[0]           # 5 minutes, 5 tries, used up at once (V38-B2)
                 if ok: audit_event("auth", "Signed in with a text-message code", "", user=user["username"])
             if not ok and len(code) > 6 and "app" in methods:
                 ok, rest = security.use_recovery_code(user["recovery_codes"], code)
@@ -848,8 +859,8 @@ def create_app(db_path=None):
             since = (timekeeper.now() - datetime.timedelta(minutes=15)).isoformat(sep=" ")
             if g.con.execute("SELECT COUNT(*) FROM login_attempts WHERE username = ? AND reason = 'wrong 2-step code' AND ts >= ?", (user["username"], since)).fetchone()[0] >= int(g.settings.get("susp_2fa_max") or 5):
                 block_account(user["id"], "too many wrong 2-step codes"); session.pop("pre2fa", None); return redirect(url_for("login"))
-        ch, tgt = (user["otp_channel"], user["otp_target"]) if user["otp_channel"] else ("sms", user["phone"] or "")
-        return render_template("login_2fa.html", methods=methods, phone=otp.mask(ch, tgt), sms_sent=bool(pre.get("sms")), channel=otp.CHANNELS.get(ch, ("message",))[0])
+        ch, tgt = (user["otp_channel"], _ch.open_target(g.con, user)) if user["otp_channel"] else ("sms", "")
+        return render_template("login_2fa.html", methods=methods, phone=otp.mask(ch, tgt), sms_sent=pre.get("sms") is True, channel=otp.CHANNELS.get(ch, ("message",))[0])
 
     def count_failure(user, reason):
         """A wrong code counts like a wrong password: towards locking the account and blocking the address."""
@@ -2625,6 +2636,9 @@ def create_app(db_path=None):
         app.jinja_env.globals["fmt_time"] = fmt_time_tz
         @app.context_processor
         def _fmt_time_with_zone(): return {"fmt_time": fmt_time_tz}          # registered last, so every page shows the zone
+    from . import routes_v38_channels as _v38c                                 # 38.0 (R3): registered last, as it takes over /admin/otp and /account/codes
+    _v38c.register(app, dict(login_required=login_required, log=log, audit_event=audit_event, setv=setv, caps=caps, kid_ids=kid_ids))
+
     return app
 
 
@@ -3023,9 +3037,10 @@ def register_v12(app, h):
             if not row: return resp
             text = f"Hello {row['name']},\n\n{what[act]} by {g.user['name']}" + (f". Your username is {row['username']}" if act in ("create", "username") else "") + ".\nIf you didn't expect this, tell a parent or the admin."
             if (row["email"] or "").strip() and mailer.configured(g.settings): mailer.send_in_background(g.settings, row["email"], what[act], text)
-            if row["otp_channel"] and row["otp_target"]:
+            from . import channels as _ch
+            if row["otp_channel"] and row["otp_target"] and _ch.code_route_ok(g.settings, row["otp_channel"]):
                 import threading as _th
-                st_, ch_, tg_ = dict(g.settings), row["otp_channel"], row["otp_target"]
+                st_, ch_, tg_ = dict(g.settings), row["otp_channel"], _ch.open_target(g.con, row)
                 _th.Thread(target=lambda: otp.send(st_, ch_, tg_, f"Student Desk: {what[act]} by {g.user['name'] if False else 'an adult'}.", what[act]), daemon=True).start()
             AUD.write(category="account", action="Told the person about an account change", user=g.user["username"] if isinstance(g.user["username"], str) else "", detail=f"{act} {row['username']}")
         except Exception: pass

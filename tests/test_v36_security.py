@@ -104,9 +104,14 @@ def test_stored_and_reflected_input_is_escaped_and_headers_cant_be_injected(port
 
 
 def test_unknown_account_numbers_look_like_forbidden_ones(portal, clients):
+    # 38.0 (D38-4, V38-K7): the personal mailbox page is "not found" whatever the number; the child notifications page answers an
+    # unknown account number exactly as it answers someone else's child, so numbers can't be probed
     a = clients["admin"]; a2 = 999999
     r1, r2 = a.get(f"/settings/email?user={a2}", follow=False), a.get(f"/settings/email?user={uid(portal, 'auditor')}", follow=False)
-    assert r1.status_code == r2.status_code == 403
+    assert r1.status_code == r2.status_code == 404
+    p = clients["parent"]
+    r1, r2 = p.get(f"/account/notifications/child/{a2}", follow=False), p.get(f"/account/notifications/child/{portal.ids['student2']}", follow=False)
+    assert r1.status_code == r2.status_code == 403 and text(r1) == text(r2)
 
 
 def test_new_pages_send_security_headers(portal, clients):

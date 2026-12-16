@@ -17,23 +17,18 @@
     <p><strong>Authenticator app</strong> (Authy, Google or Microsoft Authenticator): {% if me.totp_enabled %}<span class="tag tag-done">on</span>{% else %}<span class="tag tag-wait">off</span>{% endif %}<br>
       <span class="muted small">Optional at home; required to use the portal from outside the home.</span></p>
     <p><a class="btn small" href="{{ url_for('account_2fa') }}">{{ 'Manage' if me.totp_enabled else 'Set up' }} the authenticator app</a></p>
-    <p id="codes"><strong>Sign-in code by message</strong> {{ tip('codes', 'Get a code by email, Telegram, notification or text when signing in at home') }}:
+    <p id="codes"><strong>Sign-in code by message</strong> {{ tip('codes', 'Get a code by Telegram, the ntfy app or a text message when signing in at home') }}:
       {% if my_code %}<span class="tag tag-done">on</span> {{ my_code[0] }} ({{ my_code[1] }}){% else %}<span class="tag tag-wait">off</span>{% endif %}</p>
     {% if my_code %}<form method="post" action="{{ url_for('account_codes') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="off"><button class="btn small ghost">Turn off sign-in codes</button></form>
     {% elif code_check %}<form method="post" action="{{ url_for('account_codes') }}" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="confirm">
         <label>The code we sent you <input name="code" inputmode="numeric" autocomplete="one-time-code"></label><button class="btn small">Confirm</button></form>
     {% elif channels %}<form method="post" action="{{ url_for('account_codes') }}" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="start">
-        <label>Send codes by <select name="channel">{% for c, info in channels %}<option value="{{ c }}">{{ info[0] }} ({{ info[1] }})</option>{% endfor %}</select></label>
-        <label>Where to send them <input name="target" value="studydesk-{{ me.username|replace('.', '-') }}-{{ range(1000, 9999)|random }}" placeholder="ntfy topic, Telegram chat ID or +44 number"></label>
+        <label>Send codes by <select name="channel">{% for c, info in channels %}<option value="{{ c }}">{{ info[0] }}{% if c in code_ready and not code_ready[c] %} (connect it first){% endif %}</option>{% endfor %}</select></label>
+        {% if 'textbelt' in channels|map('first') %}<label>Mobile number, for a text message <span class="muted small">(with the country code, for example +44 7700 900123)</span> <input name="target" inputmode="tel" autocomplete="tel" maxlength="20"></label>{% endif %}
         <button class="btn small">Send me a code</button></form>
-      <details class="howto" open><summary>How to set it up</summary>
-        <p><strong>Phone notification (ntfy), free:</strong></p>
-        <ol><li>Install the free <strong>ntfy</strong> app on your phone (Google Play, App Store or F-Droid).</li>
-          <li>In the app, tap <strong>+</strong> (Subscribe to topic) and type the topic shown in "Where to send them" above (it's private: keep it to yourself).{% if S.ntfy_server and 'ntfy.sh' not in S.ntfy_server %} Tick <em>Use another server</em> and enter <strong>{{ S.ntfy_server }}</strong>.{% endif %}</li>
-          <li>Choose <em>Phone notification (ntfy)</em> above and press <strong>Send me a code</strong>. A notification with the code appears on your phone: type it here to finish.</li></ol>
-        <p><strong>Telegram, free:</strong> open the portal's Telegram bot (ask the admin for its name) and press Start; message <strong>@userinfobot</strong> to get your chat ID; choose Telegram above and enter that number.</p>
-        <p><strong>Text message:</strong> enter your mobile number with the country code, for example +447700900123.</p></details>
-    {% else %}<p class="empty">No free code services are switched on yet. {% if 'admin' in caps %}Switch on ntfy, Telegram or text messages in <a href="{{ url_for('admin_otp') }}">Admin &gt; Sign-in codes</a>.{% else %}Ask the admin to switch them on (Admin &gt; Sign-in codes).{% endif %}</p>{% endif %}
+      <p class="muted small">Telegram and the ntfy app use the ones you connected on <a href="{{ url_for('account_notifications') }}">Notifications</a>: connect them there first.</p>
+    {% else %}<p class="empty">No ways of sending sign-in codes are switched on yet. {% if 'admin' in caps %}Switch them on in <a href="{{ url_for('admin_otp') }}">Admin &gt; Sign-in codes and senders</a>.{% else %}Ask the admin to switch them on (Admin &gt; Sign-in codes and senders).{% endif %}</p>{% endif %}
+    <p><a class="btn small ghost" href="{{ url_for('account_notifications') }}">Notifications on my phone or by email</a></p>
   </div>
 </section>
 {% include "_display_calendar.html" %}

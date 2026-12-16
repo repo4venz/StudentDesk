@@ -7,9 +7,9 @@
     <li><a href="{{ url_for('account') }}">My account</a><span>Name, email, description, time zone</span></li>
     <li><a href="{{ url_for('password') }}">Password</a><span>Change your password</span></li>
     <li><a href="{{ url_for('account_2fa') }}">2-step sign-in</a><span>Authenticator app and recovery codes</span></li>
-    <li><a href="{{ url_for('account') }}#codes">Sign-in codes by message</a><span>Phone notification (ntfy), Telegram or text</span></li>
-    <li><a href="{{ url_for('settings_email') }}">My email account</a><span>Your own Gmail and App Password for your emails</span></li>
-    <li><a href="{{ url_for('notifications_page') }}">Notifications</a><span>Everything the portal told you, by importance</span></li></ul></section>{% endif %}
+    <li><a href="{{ url_for('account') }}#codes">Sign-in codes by message</a><span>Telegram, the ntfy app or a text message</span></li>
+    <li><a href="{{ url_for('account_notifications') }}">Notifications on my phone or by email</a><span>Telegram, email, the ntfy app, text messages; what you get</span></li>
+    <li><a href="{{ url_for('notifications_page') }}">Notices</a><span>Everything the portal told you, by importance</span></li></ul></section>{% endif %}
   {% if 'parent' in caps and 'viewer' not in caps %}<section class="card"><h2>Family</h2><ul class="links">
     <li><a href="{{ url_for('settings_claude') }}">Claude API key</a><span>Your own key, or one for each child</span></li>
     <li><a href="{{ url_for('parent_students') }}">My children</a><span>Year, goals, test mode, passwords</span></li>
@@ -19,8 +19,7 @@
     <li><a href="{{ url_for('admin_users') }}">Users</a><span>Accounts, types, passwords</span></li>
     <li><a href="{{ url_for('parent_settings') }}">Shared email and Claude</a><span>The portal's shared mailbox and key</span></li>
     <li><a href="{{ url_for('settings_claude') }}">Claude keys for parents</a><span>Each family's own key</span></li>
-    <li><a href="{{ url_for('settings_email') }}">Email accounts for others</a><span>Set up someone's own mailbox</span></li>
-    <li><a href="{{ url_for('admin_otp') }}">Sign-in codes</a><span>Switch on ntfy, Telegram, text messages</span></li>
+    <li><a href="{{ url_for('admin_otp') }}">Sign-in codes and senders</a><span>Telegram, email, ntfy and text messages</span></li>
     <li><a href="{{ url_for('parent_network') }}">Network</a><span>Address, port, HTTPS, internet</span></li>
     <li><a href="{{ url_for('admin_time') }}">Time</a><span>Time zone and time servers</span></li>
     <li><a href="{{ url_for('parent_security') }}">Security</a><span>Sessions, lockouts, blocks</span></li>

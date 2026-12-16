@@ -13,7 +13,7 @@ from . import db, security, timekeeper
 from .fieldrules import whole_number
 
 # =============================================================================================== secrets never leave the portal
-_SENSITIVE_EXACT = {"current", "new", "confirm", "code", "pw", "pin", "key"}
+_SENSITIVE_EXACT = {"current", "new", "confirm", "code", "pw", "pin", "key", "phone", "target"}           # 38.0: destinations too (D38-5)
 _SENSITIVE_PARTS = ("password", "passphrase", "secret", "token", "api_key", "apikey", "pass_", "pass2_", "refresh", "private")
 
 
@@ -57,7 +57,8 @@ def scrub(text, values=()):
     for v in sorted({v for v in values if v and len(str(v)) >= 4}, key=len, reverse=True):
         t = t.replace(str(v), "[removed]")
     for rx, rep in _PATTERNS: t = rx.sub(rep, t)
-    return t
+    from .channels import redact as _channel_redact                 # 38.0 (R3): bot tokens, /bot<token>/ addresses, chat IDs, topics, phone numbers, keys, codes
+    return _channel_redact(t)
 
 
 ERROR_CODES = re.compile(r"\b(AADSTS\d{4,6}|invalid_grant|invalid_client|invalid_request|unauthorized_client|access_denied|expired_token|consent_required|"

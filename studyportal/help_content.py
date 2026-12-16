@@ -780,3 +780,63 @@ for _name, _ids in SECTIONS:
     if _name == "Getting started": _ids += ["browser-check", "rate-limits"]
     if _name == "For parents": _ids += ["access-modes"]
     if _name == "For admins": _ids += ["home-range", "cloudflare-tunnel", "under-attack", "security-feed", "security-recovery"]
+
+# version 38 (R3): the four notification channels, notification groups and parent locks, the shared senders, sign-in codes by message
+_put("notifications-channels", "Getting notices on your phone or by email", "student parent admin", "Connect Telegram, email, the ntfy app or text messages under My account > Notifications.",
+    "Every notice always appears in Student Desk. You can also get notices outside the portal in four ways: Telegram, email, the ntfy app and text messages. Open My account > Notifications, connect the ways you'd like "
+    "and confirm each one, then choose which notices you get under What I get. Every notice you choose goes to every way you've connected and switched on. Telegram and email are on once connected; the ntfy app and text "
+    "messages are off until you switch them on. Send a test to check a way works, switch one off for a while, or disconnect it. Only the end of an address or number is ever shown; the portal stores where to send "
+    "messages encrypted, and nobody else, not even an admin, can see or change your channels.")
+_put("channel-telegram", "Notices by Telegram", "student parent admin", "Press Connect Telegram and open the one-time link or QR code: no chat IDs to type.",
+    "On My account > Notifications, press Connect Telegram. Open the link (or scan the QR code with your phone) where you use Telegram, and press Start in the chat with the portal's bot. The link works once, for 15 minutes; "
+    "when Telegram says you're connected, refresh the page. Messages are sent with forwarding and saving turned off. To stop, press Disconnect, or send /stop to the bot. The bot only answers private chats, never groups.")
+_put("channel-email", "Notices by email", "student parent admin", "Notices go to your account's email address once you've confirmed it.",
+    "Email uses the address on My account. A new or changed address must be confirmed before notices are sent to it: on My account > Notifications press Send a confirmation email, then open the link in the email "
+    "(and press Confirm) or type its code on the page. The link lasts 48 hours and works once. Addresses saved before version 38 count as confirmed. Some notices aren't sent by email because the portal already "
+    "emails you about them (for example security alerts and marks for students), so you never get the same thing twice.")
+_put("channel-ntfy", "Notices in the ntfy app", "student parent admin", "Install the free ntfy app and subscribe to the private topic the portal makes for you.",
+    "On My account > Notifications, press Connect the ntfy app. Install the free ntfy app (Google Play, App Store or F-Droid), tap + and subscribe to the topic shown (copy it, or scan the QR code), then type the code "
+    "shown on the page to confirm. The portal makes the topic: 32 random characters that nobody can guess. Keep it to yourself. Pushes only say that there's something new in Student Desk; the details stay in the portal.")
+_put("channel-textbelt", "Notices by text message", "student parent admin", "Choose your country, type your mobile number and confirm it with the code we text you.",
+    "On My account > Notifications, choose the country (the United Kingdom, +44, unless you change it), type your mobile number and press Send me a code, then type the code from the text message. "
+    "Text messages are sent through Textbelt. With Textbelt's free key the whole portal can send only one text a day, so texts are kept for the most urgent security alerts to admins and your other ways are used instead. "
+    "If an admin adds a paid key, texts are sent for every notice you choose.")
+_put("notification-groups", "Choosing which notices you get", "student parent admin", "Each kind of notice belongs to a group; tick the groups you want sent to your phone or email.",
+    "Under What I get on My account > Notifications, each group says what it covers. Students: Work set and due reminders, Marks and feedback ready, and Account and security. Parents: Work handed in or ended early, "
+    "Marking and corrections, Tests and timetables set, and Your account and Claude use. Admins: Security alerts, Problems and errors, Backups and off-site copies, Accounts and temporary admins, Upgrades, certificates and "
+    "restarts, and Restored versions. Security and account groups are always on. A group a parent has locked on says who kept it on. Critical alerts reach a connected Telegram or email even when you've switched every "
+    "way off. Notices only go to people who would see them in the portal: never another family, and auditors don't get admin notices.")
+_put("notification-locks", "Locking a child's notifications on", "parent", "Parents can lock a child's Work set and Marks groups on, so they can't be switched off.",
+    "On My account > Notifications, under My children, open a child to see which groups they get and which ways they've connected (never where messages go). Press Lock on next to Work set and due reminders or "
+    "Marks and feedback ready, and the child can't switch it off; press Unlock to let them choose again. You can also disconnect one of the child's ways, for example a lost phone. View-only relatives can see this page "
+    "but can't lock, unlock or disconnect anything. Only a child's own linked parents can open it.")
+_put("admin-senders", "Setting up the shared senders", "admin", "Admin > Sign-in codes and senders: the Telegram bot, the shared mailbox, the ntfy server and the Textbelt key, with health checks.",
+    "Telegram: message @BotFather, send /newbot, paste the token and press Save and check; the portal finds the bot's name, and receives updates by webhook through the Cloudflare Tunnel, or by asking Telegram itself "
+    "(long polling) when the portal isn't on the internet. Email uses the shared mailbox (Admin > Shared email and Claude). ntfy: the server (https://ntfy.sh unless you run your own) and an optional access token. "
+    "Textbelt: the free key sends one text a day for the whole portal (kept for critical security alerts to admins); paste a paid key to lift that. Choose which ways people can connect, or switch sending outside the portal off "
+    "altogether. Check all four now shows whether each sender works, and Sent today counts what was sent and what failed. Paid SMS through Twilio or a gateway, and personal mailboxes, are no longer offered; their old settings are kept.")
+_put("codes", "Getting a sign-in code by message", "student parent admin", "At home you can get your sign-in code by Telegram, the ntfy app or a text message you've connected.",
+    "On My account, under Sign-in code by message, choose a way and press Send me a code, then type the code to confirm. Telegram and the ntfy app use the ones you connected under My account > Notifications; "
+    "for a text message, type your mobile number. After that, at home you'll get a code when you sign in (if the admin chose to ask at home). Each code works once, for 5 minutes, and five wrong tries cancel it. "
+    "If the code can't be sent, you aren't signed in with your password alone: send it again, use your authenticator app, or sign in with an email code. Codes never go to a public ntfy topic (an admin must set up "
+    "their own ntfy server with an access token) or by Textbelt's free key. From outside the home you always need the authenticator app.")
+_put("admin-otp", "Sign-in codes by message (admins)", "admin", "Choose which ways people can use for sign-in codes at home: Telegram, the ntfy app or text messages.",
+    "On Admin > Sign-in codes and senders, under Sign-in codes by message, tick Telegram, the ntfy app or text messages. Telegram needs the bot set up; the ntfy app needs your own server's access token, because codes "
+    "never go to a public topic; text messages need a paid Textbelt key, because the free key's one text a day is kept for alerts. Codes by message only count at home: from the internet the authenticator app is "
+    "always required. Email isn't offered as a second step: anyone with an email address can sign in with an email code instead.")
+_put("account-notices", "Telling people about changes to their account", "admin", "People are told by email (and their sign-in code channel) when their account is created or changed, never their password.",
+    "When an admin creates, changes, renames, switches off or unlocks an account, or a parent changes a child's details, password or year, the person gets an email and, if they get sign-in codes by message, a short "
+    "message there. Admins switch this on or off at the top of Admin > Users.")
+_put("own-email", "Personal mailboxes (no longer offered)", "student parent admin", "Version 38 no longer offers a personal mailbox: every email comes from the portal's own mailbox.",
+    "Earlier versions let people save their own mailbox and app password under Settings. That page is no longer offered, and nothing was ever sent through it; saved settings are kept but not used. "
+    "Every email the portal sends comes from its own mailbox, which an admin sets up on Admin > Shared email and Claude. To get notices by email, confirm your address under My account > Notifications.")
+_put("email-permissions", "Whose email address you can change", "student parent admin", "Your own; parents also their linked children's; admins parents' and students'.",
+    "Everyone can change the email address on their own account (entering their current password to change one that's already set). Parents can change their linked children's, and admins parents' and students'. "
+    "A new or changed address must be confirmed by its owner before notices are sent to it. Every refusal is in the audit log.")
+_more("security-alerts", "Admins also get security alerts on their connected Telegram, ntfy app or text messages (My account > Notifications > Security alerts, always on); with the free Textbelt key, one text a day at most.")
+_more("notifications", "To get notices on your phone or by email as well, see Getting notices on your phone or by email.")
+_more("who-sees", "The same rules decide who gets a notice by Telegram, email, the ntfy app or text message.")
+for _name, _ids in SECTIONS:
+    if _name == "Getting started": _ids += ["notifications-channels", "channel-telegram", "channel-email", "channel-ntfy", "channel-textbelt", "notification-groups"]
+    if _name == "For parents": _ids += ["notification-locks"]
+    if _name == "For admins": _ids += ["admin-senders"]

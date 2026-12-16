@@ -6,14 +6,15 @@ ROLES = [("anon", "Signed out"), ("student", "Student"), ("guardian", "Parent or
          ("admin", "Administrator"), ("auditor", "Auditor"), ("god", "God mode")]
 
 AREAS = [("Signing in", ["login", "login_code", "login_2fa", "forgot_password", "activate_resend", "setup", "logout", "home"]),
-         ("Everyone's own pages", ["notifications_page", "ping", "settings_hub", "account", "account_2fa", "password", "settings_email", "settings_claude", "help_page"]),
+         ("Everyone's own pages", ["notifications_page", "ping", "settings_hub", "account", "account_notifications", "account_2fa", "password", "settings_claude", "help_page"]),
          ("Student pages", ["student_home", "find_tests", "student_attempts", "timetable_page", "student_progress", "student_flashcards", "work_list", "jump"]),
          ("Parent pages", ["parent_home", "parent_marking", "parent_quick_mark", "parent_corrections", "parent_assignments", "parent_time", "jump", "parent_results", "parent_progress", "parent_activity", "parent_students", "parent_set_test", "parent_set_test_preview", "parent_surprise", "parent_timers",
                            "parent_upload_eval", "parent_timetables", "undo_page"]),
          ("Question bank", ["parent_content", "question_search", "parent_years", "parent_export_all", "parent_template", "parent_blank_template", "parent_blank_evaluation"]),
-         ("Administration", ["admin_home", "admin_users", "admin_general", "parent_settings", "parent_network", "admin_certs", "admin_time", "admin_otp", "admin_sms", "parent_security",
+         ("Administration", ["admin_home", "admin_users", "admin_general", "parent_settings", "parent_network", "admin_certs", "admin_time", "admin_otp", "parent_security",
                              "admin_security_feed", "admin_under_attack", "admin_security_recovery", "parent_firewall", "parent_firewall_bat", "parent_firewall_windows", "parent_audit", "parent_audit_download", "parent_backups", "admin_offsite",
-                             "admin_database", "admin_versions", "admin_errors", "admin_errors_download", "admin_health"])]
+                             "admin_database", "admin_versions", "admin_errors", "admin_errors_download", "admin_health"]),
+         ("No longer offered (38.0)", ["admin_sms", "settings_email"])]
 
 PAGE_INFO = {
     "login": ("Sign in", "Sign in with a password (2-step code from the internet)."),
@@ -27,7 +28,8 @@ PAGE_INFO = {
     "notifications_page": ("Notifications (bell)", "Every notice, grouped into urgent, important and information."),
     "ping": ("Stay signed in", "Used by the 'Stay signed in' button before the idle sign-out."),
     "settings_hub": ("Settings (gear icon)", "Every setting this person may change, in one place."),
-    "settings_email": ("My email account", "Your own mailbox and app password. Parents: also their linked children's. Admins: parents' and students' settings, never their app password; other admins' are private."),
+    "settings_email": ("My email account (no longer offered)", "38.0: personal mailboxes are hidden from everyone (404); every email goes through the portal's shared mailbox. Mailboxes saved before are kept, unused."),
+    "admin_sms": ("Paid SMS (no longer offered)", "38.0: hidden from everyone (404); text messages go through Textbelt (Sign-in codes and senders). Saved settings are kept."),
     "settings_claude": ("Claude API keys", "A parent's own key (or one per child); admins set parents' keys. Never shared between families."),
     "account": ("My account", "Name, email, description, time zone, sign-in codes."),
     "account_2fa": ("2-step sign-in set-up", "Authenticator app and recovery codes."),
@@ -65,8 +67,8 @@ PAGE_INFO = {
     "admin_security_recovery": ("Recovery", "The recovery checklist after an attack, rotating the session key and the incident timeline (read-only for auditors)."),
     "admin_certs": ("HTTPS certificates", "Free certificates and renewal."),
     "admin_time": ("Time", "Time zone and time servers (parents may change these too)."),
-    "admin_otp": ("Sign-in codes", "Which free code services are offered."),
-    "admin_sms": ("Paid SMS", "Optional paid text messages."),
+    "admin_otp": ("Sign-in codes and senders", "The four shared senders (Telegram bot, shared mailbox, ntfy server, Textbelt key) with health checks; which ways people can connect; which ways can carry sign-in codes."),
+    "account_notifications": ("Notifications on my phone or by email", "Each person's own Telegram, email, ntfy app and text messages (connect, confirm, test, switch off, disconnect) and which groups of notices they get. Parents also lock their children's groups (view-only relatives see them)."),
     "parent_security": ("Security", "Sessions, lockouts, blocked accounts, how long logs are kept (read-only for auditors)."),
     "parent_firewall": ("Firewall", "Allow and block lists, traps, study hours, and where new accounts can be used."),
     "parent_firewall_bat": ("Firewall script", "Windows Firewall rules as a script."),
@@ -103,7 +105,7 @@ ROLE_INFO = {
     "viewer": ("A relative with a view-only account (for example a grandparent). Created by an admin.",
                "Sees the progress, results and timetable of the children linked to them. Can't change anything: no tests, no marking, no timetables, no question bank, no passwords."),
     "admin": ("Portal administrator. The default admin, the set-up page or the super admin creates admins. Several admins share the same rights.",
-              "Settings (email, Claude, network, HTTPS, time, sign-in codes, SMS), security, firewall, audit log, backups, off-site backups, database check, error reports, "
+              "Settings (email, Claude, network, HTTPS, time, sign-in codes and senders), security, firewall, audit log, backups, off-site backups, database check, error reports, "
               "question versions, and parents' and students' accounts (create, type, rename, reset passwords). Admins don't see children's work or the question bank, and can't "
               "manage other admin accounts. Upgrading and rolling back the program also need Windows administrator rights on the laptop."),
     "auditor": ("A read-only admin. Created by the super admin.", "Reads the admin dashboard, users, security, audit log, database check, versions and error reports. Can't change anything."),
@@ -125,7 +127,9 @@ OPERATIONS = [
     ("Default timers; portal time zone", "guardian admin god"),
     ("Create parents and students, choose their type, rename them, reset their passwords", "admin god"),
     ("Create, rename or reset admin accounts; give admin rights", "god"),
-    ("Settings, network, HTTPS, sign-in codes, SMS, firewall, backups, off-site backups", "admin god"),
+    ("Connect own Telegram, email, ntfy app or text messages; choose which notices to get", "student guardian viewer admin auditor"),
+    ("Lock a child's notification groups on", "guardian god"),
+    ("Settings, network, HTTPS, sign-in codes and senders, firewall, backups, off-site backups", "admin god"),
     ("Read audit log, security, database check, versions, error reports", "admin auditor god"),
     ("Switch a test back to an earlier version of its questions", "admin god"),
     ("Upgrade or roll back the program (laptop, Windows administrator + portal admin)", "admin"),

@@ -13,7 +13,7 @@ sys.path.insert(0, APP)
 TMP = tempfile.mkdtemp(prefix="studydesk-test-"); os.environ["STUDYDESK_NO_THREADS"] = "1"; os.environ["STUDYDESK_DATA"] = os.path.join(TMP, "default")
 from openpyxl import Workbook, load_workbook
 from studyportal.app import create_app
-from studyportal import db, security, recovery, audit, backup, excel_io, evaluator, mailer, netsetup, timekeeper, sms, acme, tracking, otp, clientinfo, help_content
+from studyportal import db, security, recovery, audit, backup, excel_io, evaluator, mailer, netsetup, timekeeper, sms, acme, tracking, otp, clientinfo, help_content, channels
 security.HIBP_FETCH = lambda prefix: ""             # 38.0: the breached-password service is faked (no real calls from the checks)
 from tests.mocks import MockAcme, MockNtp, MockGoogle
 from studyportal import offsite
@@ -478,18 +478,18 @@ def main(live=False):
     sent = []; real_send = sms.send
     sms.send = lambda st, to, text: (sent.append((to, text)) or (True, "Sent"))
     db.set_setting(con, "sms_enabled", "1", dbp); con.commit()
-    m.post("/account", {"csrf": m.csrf("/account"), "act": "phone_start", "phone": "+447700900123"})
-    code = re.search(r"(\d{6})", sent[-1][1]).group(1); m.post("/account", {"csrf": m.csrf("/account"), "act": "phone_confirm", "code": code})
-    check("A parent confirms their mobile number with a texted code", con.execute("SELECT sms_enabled, phone FROM users WHERE id = ?", (mum,)).fetchone()[0] == 1)
+    h = m.text(m.post("/account", {"csrf": m.csrf("/account"), "act": "phone_start", "phone": "+447700900123"}))
+    check("38.0: Paid SMS is retired, so a mobile number can't be confirmed for it any more (text messages are under Notifications, D38-4)",
+          "no longer offered" in h and not sent and not con.execute("SELECT sms_enabled FROM users WHERE id = ?", (mum,)).fetchone()[0])
+    con.execute("UPDATE users SET sms_enabled = 1, phone = '+447700900123' WHERE id = ?", (mum,)); con.commit()     # a number confirmed before 38.0 (kept, D38-4)
     n0 = len(sent); k0 = Client(app, ip=HOME); h = k0.text(k0.login("mum", "Rose-Own-Words-62"))
     check("Version 36: at home, no texted code is asked by default", "Overview" in h and len(sent) == n0)
     adm = Client(app); adm.login("admin", PW_ADMIN)
     adm.post(f"/admin/users/{mum}/mfa-home", {"csrf": adm.csrf("/admin/users"), "mfa_home": "ask"})
     check("An admin can choose 'Ask at home too' for one person", con.execute("SELECT mfa_home FROM users WHERE id = ?", (mum,)).fetchone()[0] == "ask")
-    k = Client(app, ip=HOME); h = k.text(k.login("mum", "Rose-Own-Words-62")); code = re.search(r"code: (\d{6})", sent[-1][1]).group(1)
-    check("With that choice, a texted code is sent at sign-in at home", "We sent a 6-digit code" in h)
-    check("A wrong texted code is refused", "isn't right" in k.text(k.post("/login/2fa", {"csrf": k.csrf("/login/2fa"), "code": "111111" if code != "111111" else "222222"})))
-    check("The texted code signs in", "Overview" in k.text(k.post("/login/2fa", {"csrf": k.csrf("/login/2fa"), "code": code})))
+    k = Client(app, ip=HOME); h = k.text(k.login("mum", "Rose-Own-Words-62"))
+    check("38.0: a number confirmed for Paid SMS is never sent a code; with no other way set up, the person signs in at home as before (codes by message: group U)",
+          len(sent) == n0 and "We sent a 6-digit code" not in h and "Overview" in h)
     n = len(sent); k2 = Client(app, ip=PUBLIC2); h = k2.text(k2.login("mum", "Rose-Own-Words-62"))
     check("A texted code is never enough from the internet", "outside the home" in h and len(sent) == n)
     sms.send = real_send; db.set_setting(con, "sms_enabled", "0", dbp); con.commit()
@@ -742,36 +742,60 @@ def v5_groups(app, D, dbp, con, ad, c, s, m, u, MAIL, chem, tid, evx):
     check("An admin unblocks the account", "Hello" in s.text(s.get("/student")))
 
     group("U. Free ways to send sign-in codes")
-    sent = []; real_post = otp._post
+    sent = []; real_post = otp._post; real_http = channels._http
     def fake_post(url, data, headers=None, as_json=False):
         sent.append((url, data if not isinstance(data, bytes) else data.decode()))
         if "textbelt" in url: return 200, json.dumps({"success": True})
         if "telegram" in url: return 200, json.dumps({"ok": True})
         return 200, "{}"
-    otp._post = fake_post
+    def fake_http(url, data=None, headers=None, method=None, timeout=15):       # 38.0: the notification senders (studyportal/channels.py) use this
+        if url.endswith("/getMe"): return 200, json.dumps({"ok": True, "result": {"username": "family_desk_bot"}})
+        sent.append((url, data.decode("utf-8", "replace") if isinstance(data, bytes) else data))
+        return 200, json.dumps({"ok": True, "result": True} if "telegram" in url else {"success": True})
+    otp._post = fake_post; channels._http = fake_http
     ad.post("/admin/otp", {"csrf": ad.csrf("/admin/otp"), "ch_telegram": "1", "ch_ntfy": "1", "ch_textbelt": "1", "telegram_bot_token": "123:ABC", "ntfy_server": "https://ntfy.sh"})
     check("The admin switches on free code services", set(otp.enabled(db.get_settings(con, dbp))) >= {"telegram", "ntfy", "textbelt"})
-    def setup_codes(cl, channel, target):
+    ad.post("/admin/otp", {"csrf": ad.csrf("/admin/otp"), "act": "telegram"})           # 38.0: the bot is checked with Telegram, which gives its name for the connect links
+    ad.post("/admin/otp", {"csrf": ad.csrf("/admin/otp"), "act": "ntfy", "ntfy_server": "https://ntfy.sh", "ntfy_token": "tk_family_ntfy_1"})
+    st = db.get_settings(con, dbp)
+    check("38.0: the Telegram bot is checked, and ntfy gets an access token, stored encrypted (codes never go to a topic anyone could read)",
+          st.get("telegram_bot_username") == "family_desk_bot" and st.get("ntfy_token") == "tk_family_ntfy_1" and "tk_family_ntfy_1" not in str(con.execute("SELECT value FROM settings WHERE key = 'ntfy_token'").fetchone()[0]))
+    def setup_codes(cl, channel, target=""):
         cl.post("/account/codes", {"csrf": cl.csrf("/account"), "act": "start", "channel": channel, "target": target})
-        msg = str(sent[-1][1]) if channel != "email" else MAIL[-1]
-        code = re.search(r"(?:is|code:) (\d{6})", msg).group(1)
+        code = re.search(r"(?:is|code:) (\d{6})", str(sent[-1][1])).group(1)
         cl.post("/account/codes", {"csrf": cl.csrf("/account"), "act": "confirm", "code": code})
-    setup_codes(s, "telegram", "987654321")
-    check("A student sets up codes by Telegram", con.execute("SELECT otp_channel, otp_target FROM users WHERE username = 'student'").fetchone()[0] == "telegram" and "bot123:ABC/sendMessage" in sent[-1][0] and sent[-1][1]["chat_id"] == "987654321")
-    stu_id = con.execute("SELECT id FROM users WHERE username = 'student'").fetchone()[0]
+    def me_(name): return con.execute("SELECT * FROM users WHERE username = ?", (name,)).fetchone()
+    h = s.text(s.post("/account/notifications", {"csrf": s.csrf("/account/notifications"), "act": "connect", "channel": "telegram"}))
+    tok = re.search(r"https://t\.me/family_desk_bot\?start=([A-Za-z0-9_-]+)", h).group(1)
+    upd = lambda chat, text: channels.handle_update(con, db.get_settings(con, dbp), {"message": {"chat": {"id": chat, "type": "private"}, "text": text}})
+    first, again = upd(987654321, f"/start {tok}"), upd(555000111, f"/start {tok}"); con.commit()
+    check("38.0: a student connects Telegram with a one-time link from the portal (no chat ID typed), and the link works only once",
+          first == "connected" and again == "expired" and channels.verified(con, me_("student"), "telegram") and channels.destination(con, me_("student"), "telegram") == "987654321")
+    setup_codes(s, "telegram")
+    check("A student sets up codes by Telegram", me_("student")["otp_channel"] == "telegram" and "bot123:ABC/sendMessage" in sent[-1][0] and sent[-1][1]["chat_id"] == "987654321")
+    stu_id = me_("student")["id"]
     ad.post(f"/admin/users/{stu_id}/mfa-home", {"csrf": ad.csrf("/admin/users"), "mfa_home": "ask"})          # version 36: at home codes are asked only when an admin chose it
     x = Client(app, ip=HOME); h = x.text(x.login("student", PW_STUDENT)); code = re.search(r"code: (\d{6})", str(sent[-1][1])).group(1)
+    check("A wrong message code is refused", "isn't right" in x.text(x.post("/login/2fa", {"csrf": x.csrf("/login/2fa"), "code": "111111" if code != "111111" else "222222"})))
     check("At home, the code arrives by Telegram and signs in", "by telegram message" in h.lower() and "Hello" in x.text(x.post("/login/2fa", {"csrf": x.csrf("/login/2fa"), "code": code})))
-    setup_codes(c, "ntfy", "")
-    tgt = con.execute("SELECT otp_target FROM users WHERE username = 'parent'").fetchone()[0]
-    check("ntfy gets a long private topic made by the portal", con.execute("SELECT otp_channel FROM users WHERE username = 'parent'").fetchone()[0] == "ntfy" and len(tgt) > 25 and tgt in sent[-1][0] if False else tgt.startswith("studydesk-") and len(tgt) > 25)
+    h = c.text(c.post("/account/notifications", {"csrf": c.csrf("/account/notifications"), "act": "connect", "channel": "ntfy"}))
+    c.post("/account/notifications", {"csrf": c.csrf("/account/notifications"), "act": "confirm", "code": re.search(r"Type this code below to confirm: <strong>(\d{6})</strong>", h).group(1)})
+    setup_codes(c, "ntfy")
+    pu = me_("parent"); tgt = channels.open_target(con, pu) or ""
+    check("ntfy gets a long private topic made by the portal (38.0: 128 random bits, stored sealed)",
+          pu["otp_channel"] == "ntfy" and re.fullmatch(r"sd-[0-9a-f]{32}", tgt) and tgt not in (pu["otp_target"] or "") and sent[-1][0].endswith("/" + tgt))
+    n = len(sent); h = ad.text(ad.post("/account/codes", {"csrf": ad.csrf("/account"), "act": "start", "channel": "textbelt", "target": "+447700900123"}))
+    check("38.0: the free Textbelt key (one text a day for everyone) is never used for sign-in codes", "Choose one of the ways listed" in h and len(sent) == n)
+    ad.post("/admin/otp", {"csrf": ad.csrf("/admin/otp"), "act": "textbelt", "textbelt_key": "paid-textbelt-key-1"})
     setup_codes(ad, "textbelt", "+447700900123")
-    check("Textbelt sends with the free key", "textbelt.com" in sent[-1][0] and sent[-1][1]["key"] == "textbelt" and sent[-1][1]["phone"] == "+447700900123")
+    check("Textbelt sends with the portal's own key (38.0: a paid key)",
+          "textbelt.com" in sent[-1][0] and sent[-1][1]["key"] == "paid-textbelt-key-1" and sent[-1][1]["phone"] == "+447700900123" and me_("admin")["otp_channel"] == "textbelt")
     h = mm.text(mm.post("/account/codes", {"csrf": mm.csrf("/account"), "act": "start", "channel": "email", "target": "mum@example.com"}))
     check("Email isn't offered as a second step (email sign-in codes do that job)", "Choose one of the ways listed" in h and "email" not in otp.enabled(db.get_settings(con, dbp)))
-    check("Wrong formats are refused", "doesn't look right" in s.text(s.post("/account/codes", {"csrf": s.csrf("/account"), "act": "start", "channel": "telegram", "target": "not-a-chat"})))
+    check("Wrong formats are refused (38.0: a mobile number for text messages; Telegram and ntfy come from Notifications)",
+          "doesn't look like a mobile number" in s.text(s.post("/account/codes", {"csrf": s.csrf("/account"), "act": "start", "channel": "textbelt", "target": "not-a-number"})))
     y = Client(app, ip=PUBLIC2); check("From the internet a message code is never enough", "outside the home" in y.text(y.login("student", PW_STUDENT)))
-    otp._post = real_post
+    otp._post = real_post; channels._http = real_http
 
     group("V. Time settings for parents and admins")
     h = c.text(c.get("/admin/time"))
@@ -787,7 +811,7 @@ def v5_groups(app, D, dbp, con, ad, c, s, m, u, MAIL, chem, tid, evx):
     group("W. Help, tooltips and Ask Claude")
     check("Help is searchable", "Setting a surprise test" in c.text(c.get("/help?q=surprise")))
     check("Students see student help, not admin settings", "Making your own test" in s.text(s.get("/help")) and "Audit log" not in s.text(s.get("/help?q=audit MAC")))
-    check("Admins see help for every setting", all(x in ad.text(ad.get("/help")) for x in ("Firewall", "Audit log", "Time servers", "Sign-in code services", "Network, portal name and HTTPS")))
+    check("Admins see help for every setting", all(x in ad.text(ad.get("/help")) for x in ("Firewall", "Audit log", "Time servers", "Sign-in codes by message", "Network, portal name and HTTPS")))
     check("Tooltips link to help across the portal", all('class="tip"' in x.text(x.get(p)) for x, p in ((s, "/student"), (c, "/parent/surprise"), (ad, "/admin/otp"), (s, "/account"))))
     r = s.post("/help/ask", {"csrf": s.csrf("/student"), "question": "How do I make a quiz?"}); check("Ask Claude is off until the admin turns it on", r.get_json()["ok"] is False)
     seen = []
@@ -1092,17 +1116,18 @@ def v7_groups(app, D, dbp, con, MAIL):
 
     group("FF. Least privilege: every page, every role")
     db.set_setting(con, "susp_forbidden_max", "999", dbp); con.commit()       # this test visits forbidden pages on purpose
-    ANY = {"account", "account_2fa", "help_page", "password", "home", "settings_hub", "settings_email", "notifications_page", "ping"}
+    ANY = {"account", "account_2fa", "help_page", "password", "home", "settings_hub", "account_notifications", "notifications_page", "ping"}
     STUDENT = {"student_home", "student_progress", "find_tests", "timetable_page", "student_flashcards", "work_list", "jump", "student_attempts"}
     CONTENT_EXTRA = {"parent_years", "undo_page"}
     PARENT = {"parent_home", "parent_activity", "parent_progress", "parent_results", "parent_set_test", "parent_students", "parent_surprise", "parent_upload_eval", "find_tests", "admin_time",
               "timetable_page", "parent_timetables", "parent_years", "undo_page", "parent_timers", "parent_marking", "parent_quick_mark", "parent_corrections", "settings_claude", "parent_set_test_preview", "parent_assignments", "work_list", "parent_time", "jump",
               "parent_content", "question_search", "parent_blank_evaluation", "parent_blank_template", "parent_export_all", "parent_template"}
-    ADMIN = {"admin_general", "settings_claude", "admin_errors", "admin_errors_download", "admin_health", "admin_versions", "admin_database", "admin_certs", "admin_home", "admin_offsite", "admin_otp", "admin_sms", "admin_time", "admin_users", "parent_audit", "parent_audit_download", "parent_backups", "parent_firewall",
+    ADMIN = {"admin_general", "settings_claude", "admin_errors", "admin_errors_download", "admin_health", "admin_versions", "admin_database", "admin_certs", "admin_home", "admin_offsite", "admin_otp", "admin_time", "admin_users", "parent_audit", "parent_audit_download", "parent_backups", "parent_firewall",
              "parent_firewall_bat", "parent_firewall_windows", "parent_network", "parent_security", "parent_settings", "admin_security_feed", "admin_under_attack", "admin_security_recovery"}
+    HIDDEN = {"admin_sms", "settings_email"}            # 38.0 (D38-4): Paid SMS and personal mailboxes are hidden from everyone (404); their data is kept
     PUBLIC = {"login", "login_code", "login_2fa", "setup", "logout", "forgot_password", "activate_resend"}          # version 36: password reset and activation emails are public pages
     eps = sorted({r.endpoint for r in app.url_map.iter_rules() if "GET" in r.methods and not r.arguments and r.endpoint != "static"})
-    unclassified = [e for e in eps if e not in ANY | STUDENT | PARENT | ADMIN | PUBLIC]
+    unclassified = [e for e in eps if e not in ANY | STUDENT | PARENT | ADMIN | PUBLIC | HIDDEN]
     check("Every page has a declared access rule", not unclassified, str(unclassified))
     for un, role in (("matrix-student", "student"), ("matrix-parent", "parent"), ("matrix-admin", "admin")):          # throwaway accounts: this test visits forbidden pages on purpose
         con.execute("INSERT INTO users(username, name, role, pw_hash, created_at, email, description, user_type) VALUES (?,?,?,?,?,?,?,?)",
@@ -1617,7 +1642,9 @@ def v11_groups(app, D, dbp, con):
     hp = c.text(c.get(f"/parent/attempt/{at['id']}"))
     check("Whoever marks sees the rough work and the drawing", "Rough work" in hp and "25 - 18 = 7 degrees" in hp and 'class="drawimg"' in hp)
     wb = load_workbook(io.BytesIO(c.get(f"/parent/attempt/{at['id']}/download").data)); ws = wb["Evaluation"]
-    check("The marking spreadsheet includes the rough work and says there's a drawing", any("[Rough work] 25 - 18 = 7 degrees" in str(v) and "drew a picture" in str(v) for row in ws.iter_rows(values_only=True) for v in row))
+    hdr_ = [v.value for v in ws[1]]; rows_ = [dict(zip(hdr_, r_)) for r_ in ws.iter_rows(min_row=2, values_only=True)]   # 38.0 R1: rough work and the drawing have their own columns
+    check("The marking spreadsheet includes the rough work and says there's a drawing",
+          any("25 - 18 = 7 degrees" in str(r_.get("Rough work") or "") and str(r_.get("Drawing") or "").startswith("Yes") and "25 - 18" not in str(r_.get("Student answer") or "") for r_ in rows_))
     rows = {int(m.group(2)): int(m.group(1)) for m in re.finditer(r'rows="(\d+)" aria-label="Your answer for Q?([0-9]+)', "")}
     check("Answer boxes grow with the marks (2 lines for 1 mark, up to 7 for 4 or more)", 'rows="{{ 2 if d.marks <= 1 else (4 if d.marks <= 3 else 7) }}"' in open(os.path.join(APP, "templates", "macros.html")).read())
 
@@ -1838,7 +1865,7 @@ def v13_groups():
     db.set_setting(gx, "susp_forbidden_max", "999", os.path.join(GD, "portal.db")); gx.commit()
     clients = AG.make_clients(ga, GD, gx, Client); res = AG.probe(ga, clients); recovery.disarm(GD)
     allowed = {k: {ep for ep, r in res.items() if r[k]} for k, _ in AG.ROLES}
-    ANY = {"account", "account_2fa", "password", "help_page", "home", "logout", "settings_hub", "settings_email", "notifications_page", "ping"}
+    ANY = {"account", "account_2fa", "password", "help_page", "home", "logout", "settings_hub", "account_notifications", "notifications_page", "ping"}
     PUBLIC = {"login", "login_code", "login_2fa", "setup", "forgot_password", "activate_resend"}
     STU = {"student_home", "find_tests", "timetable_page", "student_progress", "student_flashcards", "work_list", "jump", "student_attempts"}
     PAR = {"parent_home", "parent_results", "parent_progress", "parent_activity", "parent_students", "find_tests", "timetable_page", "parent_assignments", "work_list", "parent_time", "jump"}
@@ -1846,9 +1873,9 @@ def v13_groups():
                       "parent_content", "question_search", "parent_years", "parent_export_all", "parent_template", "parent_blank_template", "parent_blank_evaluation"}
     AUD = {"admin_home", "admin_users", "parent_security", "parent_audit", "parent_audit_download", "admin_errors_download", "admin_health", "admin_database", "admin_versions", "admin_errors",
            "admin_security_feed", "admin_under_attack", "admin_security_recovery"}              # 38.0 R2: the security pages (auditors read only)
-    ADM = AUD | {"admin_general", "settings_claude", "parent_settings", "parent_network", "admin_certs", "admin_time", "admin_otp", "admin_sms", "parent_firewall", "parent_firewall_bat", "parent_firewall_windows", "parent_backups", "admin_offsite"}
+    ADM = AUD | {"admin_general", "settings_claude", "parent_settings", "parent_network", "admin_certs", "admin_time", "admin_otp", "parent_firewall", "parent_firewall_bat", "parent_firewall_windows", "parent_backups", "admin_offsite"}
     expect = {"anon": {"login", "login_code"} - set() , "student": ANY | STU, "guardian": ANY | PAR_FULL, "viewer": ANY | PAR, "admin": ANY | ADM, "auditor": ANY | AUD,
-              "god": (ANY - {"account", "account_2fa", "password", "settings_email"}) | PAR_FULL | ADM}
+              "god": (ANY - {"account", "account_2fa", "password", "account_notifications"}) | PAR_FULL | ADM}      # 38.0: Paid SMS and personal mailboxes are gone for everyone (D38-4)
     for k, label in AG.ROLES:
         got = allowed[k] - (PUBLIC if k != "anon" else set()) - {"login", "login_code", "login_2fa", "setup", "forgot_password", "activate_resend"} if k != "anon" else allowed[k]
         want = expect[k] - (PUBLIC if k != "anon" else set())
@@ -2143,32 +2170,27 @@ def v16_groups():
     kid = sx.execute("SELECT id FROM users WHERE username = 'student'").fetchone()[0]; dad = sx.execute("SELECT id FROM users WHERE username = 'parent'").fetchone()[0]
     hs, hp, ha = s.text(s.get("/settings")), p.text(p.get("/settings")), a.text(a.get("/settings"))
     check("Everyone has a Settings (gear) menu at the top", all('class="gear' in c0.text(c0.get("/help")) for c0 in (s, p, a)))
-    check("...showing only what each person may change", "My email account" in hs and "Claude API key" not in hs and "Portal (admins)" not in hs and "Claude API key" in hp and "Timers" in hp and "Portal (admins)" in ha)
-    h = s.text(s.post("/settings/email", {"csrf": s.csrf("/settings/email"), "act": "save", "username": "kid@gmail.com", "password": "MyNormalPass1", "host": "smtp.gmail.com", "port": "587", "security": "starttls"}))
-    check("A student's normal Gmail password is refused (Gmail needs an App Password)", "App Password" in h and not sx.execute("SELECT 1 FROM user_mail WHERE user_id = ?", (kid,)).fetchone())
-    s.post("/settings/email", {"csrf": s.csrf("/settings/email"), "act": "save", "username": "kid.mail@example.com", "password": "kid-secret-pass", "host": "127.0.0.1", "port": str(p2), "security": "none"})
-    row = sx.execute("SELECT * FROM user_mail WHERE user_id = ?", (kid,)).fetchone()
-    check("Every user can save their own mailbox; the password is stored encrypted and never shown", row and "kid-secret-pass" not in (row["password"] or "") and "kid-secret-pass" not in s.text(s.get("/settings/email")) and "Set up" in s.text(s.get("/settings/email")))
+    check("...showing only what each person may change", "Notifications on my phone or by email" in hs and "My email account" not in hs and "Claude API key" not in hs and "Portal (admins)" not in hs and "Claude API key" in hp and "Timers" in hp and "Portal (admins)" in ha)
+    form = {"act": "save", "username": "kid@gmail.com", "password": "MyNormalPass1", "host": "smtp.gmail.com", "port": "587", "security": "starttls"}
+    check("38.0: personal mailboxes are no longer offered: the page is gone for everyone and nothing can be saved (D38-4)",
+          all(c0.get("/settings/email").status_code == 404 for c0 in (s, p, a)) and s.post("/settings/email", dict(form, csrf=s.csrf("/account"))).status_code == 404
+          and not sx.execute("SELECT 1 FROM user_mail WHERE user_id = ?", (kid,)).fetchone())
+    for who, box in ((kid, "kid.mail@example.com"), (dad, "dad.mail@example.com")):      # mailboxes saved before 38.0 are kept, unused
+        sx.execute("INSERT INTO user_mail(user_id, host, port, security, username, password, updated_at, set_by) VALUES (?, '127.0.0.1', ?, 'none', ?, 'enc:kept-from-37', ?, ?)", (who, p2, box, db.now(), who))
+    sx.commit()
     chem = sx.execute("SELECT id FROM subjects WHERE name = 'Chemistry'").fetchone()[0]
     def set_test():
         time.sleep(0.8)                                   # version 36: a child's own change emails their parents; let that arrive first
         n_own, n_sh = len(OWN), len(SHARED); p.post("/parent/set-test", {"csrf": p.csrf(f"/parent/set-test?student={kid}"), "student": kid, "what": f"s:{chem}", "kind": "quiz", "email": "1"}); time.sleep(0.8)
         return len(OWN) - n_own, len(SHARED) - n_sh
     check("Version 36: email to the student comes from the portal's shared mailbox, never the student's own", set_test() == (0, 1))
-    s.post("/settings/email", {"csrf": s.csrf("/settings/email"), "act": "remove"})
-    p.post("/settings/email", {"csrf": p.csrf("/settings/email"), "act": "save", "username": "dad.mail@example.com", "password": "dad-secret-pass", "host": "127.0.0.1", "port": str(p2), "security": "none"})
     check("...and never from the mailbox of the parent whose action caused it", set_test() == (0, 1))
-    p.post("/settings/email", {"csrf": p.csrf("/settings/email"), "act": "remove"})
-    check("...and otherwise through the shared portal mailbox", set_test() == (0, 1))
-    p.post("/settings/email", {"csrf": p.csrf("/settings/email"), "act": "save", "username": "dad.mail@example.com", "password": "dad-secret-pass", "host": "127.0.0.1", "port": str(p2), "security": "none"})
     db.set_setting(sx, "smtp_host", "", sdb); sx.commit()
     check("With no shared portal mailbox nothing is sent, not even through personal mailboxes", set_test() == (0, 0))
-    check("Version 36: an admin gets 403 trying to set a student's email password", a.post("/settings/email", {"csrf": a.csrf("/settings/email"), "act": "save", "user": kid, "username": "kid2@example.com", "password": "set-by-admin-1", "host": "127.0.0.1", "port": str(p2), "security": "none"}).status_code == 403)
-    a.post("/settings/email", {"csrf": a.csrf("/settings/email"), "act": "save", "user": kid, "username": "kid2@example.com", "password": "", "host": "127.0.0.1", "port": str(p2), "security": "none"})
-    r2 = sx.execute("SELECT * FROM user_mail WHERE user_id = ?", (kid,)).fetchone()
-    check("...but can change a student's non-secret email settings", r2 and r2["username"] == "kid2@example.com" and r2["set_by"] == sx.execute("SELECT id FROM users WHERE username = 'admin'").fetchone()[0] and "set-by-admin-1" not in a.text(a.get(f"/settings/email?user={kid}")))
-    check("A parent can set up their linked child's mailbox, password included", p.post("/settings/email", {"csrf": p.csrf("/settings/email"), "act": "save", "user": kid, "username": "kid3@example.com", "password": "x" * 10, "host": "127.0.0.1", "port": str(p2), "security": "none"}, follow=False).status_code == 302
-          and sx.execute("SELECT username FROM user_mail WHERE user_id = ?", (kid,)).fetchone()[0] == "kid3@example.com")
+    check("38.0: nobody can set up someone else's mailbox either (404 for admins and parents), and the saved ones are left as they were",
+          a.post("/settings/email", dict(form, csrf=a.csrf("/account"), user=kid, password="set-by-admin-1")).status_code == 404
+          and p.post("/settings/email", dict(form, csrf=p.csrf("/account"), user=kid), follow=False).status_code == 404
+          and [tuple(r_) for r_ in sx.execute("SELECT user_id, username, password FROM user_mail ORDER BY user_id")] == sorted([(kid, "kid.mail@example.com", "enc:kept-from-37"), (dad, "dad.mail@example.com", "enc:kept-from-37")]))
     check("Students can't open Claude keys", s.get("/settings/claude").status_code == 403)
     p.post("/settings/claude", {"csrf": p.csrf("/settings/claude"), "act": "save", "key": "sk-ant-dad-key-1234567890abcdef"})
     kr = sx.execute("SELECT * FROM claude_keys WHERE owner_id = ? AND student_id IS NULL", (dad,)).fetchone()
@@ -2208,10 +2230,13 @@ def v16_groups():
     check("Upgraded portals that had one shared key keep working until each family has its own", sqlite3.connect(os.path.join(ud, "portal.db")).execute("SELECT value FROM settings WHERE key = 'claude_shared_fallback'").fetchone()[0] == "1")
     a.post("/admin/otp", {"csrf": a.csrf("/admin/otp"), "ntfy_server": "https://ntfy.sh"})          # every code service off
     h = s.text(s.get("/account")); ha = a.text(a.get("/account"))
-    check("Sign-in codes: without a code service the page says who switches it on", "No free code services are switched on yet" in h and "Ask the admin" in h and "Admin &gt; Sign-in codes" in ha.replace(">", "&gt;") or "Admin > Sign-in codes" in ha)
+    check("Sign-in codes: without a code service the page says who switches it on", "No ways of sending sign-in codes are switched on yet" in h and "Ask the admin" in h and "Admin > Sign-in codes" in ha)
     a.post("/admin/otp", {"csrf": a.csrf("/admin/otp"), "ch_ntfy": "1", "ntfy_server": "https://ntfy.sh"})
-    h = s.text(s.get("/account"))
-    check("Phone notification (ntfy) shows where and how to set it up: the app, a private topic, then a test code", all(x in h for x in ("Install the free", "ntfy", "Subscribe to topic", "Send me a code")) and 'value="studydesk-student-' in h)
+    check("38.0: ntfy isn't offered for codes until the admin adds an access token (an open topic could be read by anyone, V38-B4)", "No ways of sending sign-in codes are switched on yet" in s.text(s.get("/account")))
+    a.post("/admin/otp", {"csrf": a.csrf("/admin/otp"), "act": "ntfy", "ntfy_server": "https://ntfy.sh", "ntfy_token": "tk_settings_group_1"})
+    h = s.text(s.get("/account")); hn = s.text(s.post("/account/notifications", {"csrf": s.csrf("/account/notifications"), "act": "connect", "channel": "ntfy"}))
+    check("Phone notification (ntfy) shows where and how to set it up: the app, a private topic made by the portal, then a code (38.0: on Notifications)",
+          "Send me a code" in h and "studydesk-student-" not in h and all(x in hn for x in ("Install the free", "ntfy", "subscribe to this topic", "Type this code below to confirm")) and re.search(r'value="sd-[0-9a-f]{32}"', hn))
 
 def v17_groups():
     group("V17. Finding and setting tests, notifications, banner, idle sign-out, help, backups")
@@ -2339,7 +2364,7 @@ def v18_groups():
     check("...it signs in to the share, copies the backup, then signs out (38.0: the copy is encrypted with the NAS's passphrase)", ok_ and ran[0][:3] == ["net", "use", "\\\\nas\\share"] and "/user:nasuser" in ran[0] and ran[-1][-2:] == ["/delete", "/y"] and any(f.endswith(".sdbk") for f in os.listdir(nasdir)), msg_)
     check("Google Drive is described as user-authorized uploads (OAuth 2.0)", "user-authorized uploads (OAuth 2.0)" in a.text(a.get("/admin/offsite")))
     a2 = xx.execute("INSERT INTO users(username, name, role, pw_hash, created_at, email, description, user_type) VALUES ('admin2', 'Second Admin', 'admin', 'x', ?, 'a2@example.com', 'Helper', 'admin')", (db.now(),)).lastrowid; xx.commit()
-    check("Version 36: an admin can't open another admin's email settings (403), and other admins aren't listed", a.get(f"/settings/email?user={a2}").status_code == 403 and "Second Admin" not in a.text(a.get("/settings/email")))
+    check("Version 36: an admin can't open another admin's email settings (38.0: the page is gone for everyone, 404)", a.get(f"/settings/email?user={a2}").status_code == 404 and a.get("/settings/email").status_code == 404)
     a.post("/settings/claude", {"csrf": a.csrf("/settings/claude"), "act": "save", "owner": a2, "key": "sk-ant-admin2-key-0000000000"})
     check("...and admins' own Claude keys", xx.execute("SELECT COUNT(*) FROM claude_keys WHERE owner_id = ?", (a2,)).fetchone()[0] == 1)
     hsec = a.text(a.get("/parent/security"))

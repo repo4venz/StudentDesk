@@ -353,24 +353,17 @@ def register(app, h):
                     if changed:                                                    # 38.0: other devices signed in to this account must sign in again
                         g.con.execute("UPDATE sessions SET revoked = 1 WHERE user_id = ? AND id != ?", (u["id"], g.sess["id"] if g.get("sess") else ""))
                         audit_event("security", "Email address changed; other devices signed out")
-                        flash("Saved. Your other devices have been signed out.", "ok")
+                        flash("Saved. Your other devices have been signed out. Confirm the new address under My account > Notifications so notices can be sent to it.", "ok")
                     else: flash("Saved.", "ok")
-            elif act == "phone_start" and u["role"] in ("parent", "admin"):
-                phone = re.sub(r"[^\d+]", "", f.get("phone", ""))
-                if not re.fullmatch(r"\+\d{8,15}", phone): flash("Enter the number in international form, e.g. +447700900123.", "error")
-                else:
-                    code = f"{secrets.randbelow(1000000):06d}"; ok, info = sms.send(g.settings, phone, f"{g.settings.get('portal_name')}: your code to confirm this number is {code}.")
-                    if ok: session["phone_check"] = {"phone": phone, "code": security.hash_token(code), "t": time.time()}; flash(f"Code sent to {sms.mask(phone)}.", "ok")
-                    else: flash(info, "error")
-            elif act == "phone_confirm":
-                pc = session.get("phone_check")
-                if pc and time.time() - pc["t"] < 600 and secrets.compare_digest(security.hash_token(f.get("code", "").strip()), pc["code"]):
-                    g.con.execute("UPDATE users SET phone = ?, sms_enabled = 1 WHERE id = ?", (pc["phone"], u["id"])); session.pop("phone_check", None)
-                    log("Turned on text-message codes"); flash("Number confirmed. At home, you can now sign in with a code sent by text message.", "ok")
-                else: flash("That code isn't right or has expired.", "error")
+            elif act in ("phone_start", "phone_confirm"):
+                # 38.0 (D38-4, V38-B2): Paid SMS (Twilio or a gateway) is retired; text messages are connected under My account > Notifications
+                session.pop("phone_check", None)
+                flash("Text messages through Twilio or a gateway are no longer offered. Connect text messages (Textbelt) under My account > Notifications.", "error")
             elif act == "sms_off":
                 g.con.execute("UPDATE users SET sms_enabled = 0 WHERE id = ?", (u["id"],)); log("Turned off text-message codes"); flash("Text-message codes are off.", "ok")
             return redirect(url_for("account"))
-        from . import otp
-        return render_template("account.html", zones=timekeeper.all_zones(), phone_check=session.get("phone_check"), masked=sms.mask(u["phone"] or ""),
-                               channels=[(c, otp.CHANNELS[c]) for c in otp.enabled(g.settings)], code_check=session.get("code_check"), my_code=(otp.CHANNELS.get(u["otp_channel"], ("",))[0], otp.mask(u["otp_channel"], u["otp_target"])) if u["otp_channel"] else None)
+        from . import otp, channels as _ch
+        return render_template("account.html", zones=timekeeper.all_zones(), phone_check=None, masked=sms.mask(u["phone"] or ""),
+                               channels=[(c, otp.CHANNELS[c]) for c in otp.enabled(g.settings) if _ch.code_route_ok(g.settings, c)], code_check=session.get("code_check"),
+                               my_code=(otp.CHANNELS.get(u["otp_channel"], ("",))[0], otp.mask(u["otp_channel"], _ch.open_target(g.con, u))) if u["otp_channel"] else None,
+                               code_ready={c: _ch.verified(g.con, u, _ch.OTP_CHANNEL[c]) for c in ("telegram", "ntfy")})

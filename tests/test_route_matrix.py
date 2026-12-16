@@ -31,6 +31,8 @@ JUSTIFIED = {
     "/media/<path:fn>": "question pictures; signed-out visitors are refused, a missing file is 404 (Phase 9: path traversal)",
     "/parent/content/upload/<token>": "an upload waiting for review; a made-up token is sent back to the question bank",
     "/parent/content/upload/<token>/import": "as above",
+    "/verify-email/<link>": "email-confirmation link (38.0); a made-up link is refused (400) for everyone (test_v38_channels: real link and code)",
+    "/telegram/webhook": "Telegram's updates (38.0), only on the tunnel listener with the secret token; here (the home-network listener) 404 for everyone (test_v38_channels)",
 }
 
 # Fields sent with a POST besides the csrf token, where an empty form couldn't show who may act: a child of the FIRST family.
@@ -50,6 +52,10 @@ EXPECTED = {
     ('/account/calendar', 'POST'):                               "L333333333",   # SD-006
     ('/account/codes', 'POST'):                                  "L333333333",
     ('/account/display', 'POST'):                                "L333333333",   # SD-006
+    ('/account/notifications', 'GET'):                           "L222222F22",   # 38.0 R3: each person's own channels and groups (god mode has none)
+    ('/account/notifications', 'POST'):                          "L333333F33",
+    ('/account/notifications/child/<int:sid>', 'GET'):           "LF222FF2FF",   # 38.0 R3: a linked child's groups (view-only relatives read only)
+    ('/account/notifications/child/<int:sid>', 'POST'):          "LF33FFF3FF",
     ('/activate', 'GET'):                                        "2222222222",
     ('/activate', 'POST'):                                       "2222222222",   # SD-006
     ('/activate/<token>', 'GET'):                                "BBBBBBBBBB",
@@ -90,8 +96,8 @@ EXPECTED = {
     ('/admin/security/feed', 'POST'):                            "LFF3F3F3FF",
     ('/admin/security/recovery', 'GET'):                         "LFF2F222FF",   # 38.0 R2: recovery checklist
     ('/admin/security/recovery', 'POST'):                        "LFF3F3F3FF",
-    ('/admin/sms', 'GET'):                                       "LFF2F2F2FF",
-    ('/admin/sms', 'POST'):                                      "LFF3F3F3FF",
+    ('/admin/sms', 'GET'):                                       "LFFNFNFNFF",   # 38.0 (D38-4): Paid SMS hidden, settings kept
+    ('/admin/sms', 'POST'):                                      "LFFNFNFNFF",
     ('/admin/time', 'GET'):                                      "LF22F2F22F",
     ('/admin/time', 'POST'):                                     "LF33F3F33F",
     ('/admin/users', 'GET'):                                     "LFF2F222FF",
@@ -222,8 +228,8 @@ EXPECTED = {
     ('/settings/claude', 'GET'):                                 "LF22F2F22F",
     ('/settings/claude', 'POST'):                                "LF33F3F33F",
     ('/settings/claude/limit', 'POST'):                          "LF33FFF33F",
-    ('/settings/email', 'GET'):                                  "L222222322",
-    ('/settings/email', 'POST'):                                 "LBBBBBB3BB",
+    ('/settings/email', 'GET'):                                  "LNNNNNNNNN",   # 38.0 (D38-4): personal mailboxes hidden, data kept
+    ('/settings/email', 'POST'):                                 "LNNNNNNNNN",
     ('/setup', 'GET'):                                           "LLLLLLLLLL",
     ('/setup', 'POST'):                                          "LLLLLLLLLL",   # SD-006
     ('/setup/restore', 'POST'):                                  "FFFFFFFFFF",
@@ -239,11 +245,14 @@ EXPECTED = {
     ('/student/attempts', 'GET'):                                "L2FFFFFFF2",   # 38.0 R1: Past attempts (each child their own)
     ('/student/revise', 'POST'):                                 "L3FFFFFFF3",
     ('/student/subject/<int:sid>', 'GET'):                       "L2FFFFFFF2",
+    ('/telegram/webhook', 'POST'):                               "NNNNNNNNNN",   # 38.0 R3: only on the tunnel listener (see JUSTIFIED)
     ('/tests', 'GET'):                                           "L2222FF222",
     ('/theme', 'POST'):                                          "3333333333",   # SD-006
     ('/timetable', 'GET'):                                       "L2222FF222",
     ('/undo', 'GET'):                                            "LF22FFF22F",
     ('/undo', 'POST'):                                           "LFFFFFFFFF",
+    ('/verify-email/<link>', 'GET'):                             "BBBBBBBBBB",   # 38.0 R3: a made-up link (see JUSTIFIED)
+    ('/verify-email/<link>', 'POST'):                            "BBBBBBBBBB",
     ('/work', 'GET'):                                            "L2222FF222",
 }
 
@@ -265,7 +274,8 @@ def samples(p):
     p.con.commit()
     return {"tid": {"take": live, "heartbeat": live, "save": live, "exam_left": live, "status": live, "parent_timetable_edit": own_tt, "parent_timetable_excel": own_tt, "_": ev},
             "qid": {"fix_it": one("SELECT question_id FROM responses WHERE attempt_id = ? ORDER BY id", (ev,)), "_": one("SELECT id FROM questions ORDER BY id")},
-            "aid": p.ids["assessment"], "asg": p.ids["assignment"], "sid": one("SELECT id FROM subjects ORDER BY id"), "uid": p.ids["student"], "eid": "1", "x": "box",
+            "aid": p.ids["assessment"], "asg": p.ids["assignment"], "sid": {"account_notifications_child": p.ids["student"], "_": one("SELECT id FROM subjects ORDER BY id")},
+            "uid": p.ids["student"], "eid": "1", "x": "box", "link": "0123456789abcdef0123456789abcdef",
             "topic": one("SELECT id FROM topics ORDER BY id"),
             "name": "StudyDesk-backup-20990101-000000.zip", "token": "0123456789abcdef", "fn": "nothing-here.png", "filename": "v37.css"}
 
@@ -310,7 +320,8 @@ def test_every_rule_has_an_expectation(portal):
 def test_every_rule_has_a_permission_check_or_a_reason(portal):
     open_ = {r["endpoint"] for r in inventory(portal.app) if r["cap"] == NO_DECORATOR}
     assert open_ == {"acme_challenge", "activate", "activate_resend", "calendar_feed", "forgot_password", "login", "login_2fa", "login_code", "logout", "media",
-                     "recovery_console", "reset_assigned_password", "reset_password", "setup", "setup_restore", "static", "theme_switch"}, \
+                     "recovery_console", "reset_assigned_password", "reset_password", "setup", "setup_restore", "static", "theme_switch",
+                     "verify_email", "telegram_webhook"}, \
         "a route without @login_required must check access itself: review it and add it here"
 
 

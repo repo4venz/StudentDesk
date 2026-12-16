@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% from "macros.html" import tip %}
+{% block content %}
+<h1>Notifications for {{ kid.name }}</h1>
+<p>{{ kid.name }} chooses their own notifications. {% if read_only %}You can see what they get; only a parent can lock a group on.{% else %}You can lock a group on, so it can't be switched off; unlock it to let them choose again.{% endif %} {{ tip('notification-locks', 'Locking a child\'s notifications on') }}</p>
+<section class="sheet">
+  <h2>What they get</h2>
+  <ul class="rows">{% for gr in groups %}<li><span><strong>{{ gr.label }}</strong> {% if gr.on %}<span class="tag tag-done">on</span>{% else %}<span class="tag tag-wait">off</span>{% endif %}
+      {% if gr.mandatory %}<span class="muted small">always on</span>{% elif gr.locked_by %}<span class="muted small">locked on by {{ gr.locked_by }}</span>{% endif %}<br><span class="muted small">{{ gr.what }}.</span></span>
+    <span>{% if gr.lockable and not read_only %}<form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="group" value="{{ gr.key }}">
+      <input type="hidden" name="act" value="{{ 'unlock' if gr.locked_by else 'lock' }}"><button class="btn small ghost">{{ 'Unlock' if gr.locked_by else 'Lock on' }}</button></form>{% endif %}</span></li>{% endfor %}</ul>
+</section>
+<section class="sheet">
+  <h2>Ways they're reached</h2>
+  <ul class="rows">{% for r in rows %}<li><span>{{ r.name }}</span><span>{% if r.verified %}<span class="tag tag-done">connected</span>{% if not r.enabled %} <span class="tag tag-wait">off</span>{% endif %}
+      {% if not read_only and r.key != 'email' %}<form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="disconnect"><input type="hidden" name="channel" value="{{ r.key }}"><button class="btn small ghost" data-confirm="Disconnect {{ r.name }} for {{ kid.name }}?">Disconnect</button></form>{% endif %}
+      {% else %}<span class="tag tag-wait">not connected</span>{% endif %}</span></li>{% endfor %}</ul>
+  <p class="muted small">Where messages go (chat, topic or number) is never shown here. {{ kid.name }} connects their own on their notifications page.</p>
+</section>
+<p><a href="{{ url_for('account_notifications') }}">Back to my notifications</a></p>
+{% endblock %}

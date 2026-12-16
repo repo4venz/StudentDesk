@@ -4,7 +4,20 @@ import re
 
 H = {
     "2-step sign-in": "Adds a code from your phone to your password, so a stolen password alone can't get in. Needed to use the portal from outside the home.",
-    # 38.0 (V38-K8): the security pages and who can use the portal from where
+    # 38.0 (V38-K8): notifications on a phone or by email, the senders, and the security pages
+    "Connect Telegram": "Open the link where you use Telegram and press Start: the portal's bot then knows it's you. The link works once, for 15 minutes.",
+    "Connect the ntfy app": "Subscribe to your own topic in the free ntfy app, then type the code it receives, so notices reach your phone.",
+    "Ways to reach me": "The ways notices can reach you outside Student Desk: Telegram, email, the ntfy app or a text message. Connect the ones you'd like.",
+    "My children": "Your children's notifications: see what each child gets, and lock a group on so it can't be switched off.",
+    "What they get": "Which notices your child gets, and how. A group a parent has locked on stays on until a parent unlocks it.",
+    "Ways they're reached": "The ways your child has connected for notices. A parent can disconnect one.",
+    "Check the senders": "Checks that each way of sending works, and shows how many messages went out today.",
+    "Which ways people can choose": "The ways of sending notices that people can connect on My account > Notifications. Only ways that are set up can be offered.",
+    "Telegram": "Notices and codes sent by the portal's own Telegram bot. Each person connects it with a one-time link.",
+    "Email": "Notices sent from the portal's shared mailbox. Each person's address is confirmed before anything is sent to it.",
+    "ntfy app": "Push notices to the free ntfy app. Each person gets their own topic that nobody can guess.",
+    "Text messages (Textbelt)": "Text messages through Textbelt. The free key sends one text a day, kept for urgent security alerts to admins.",
+    "Try it on yourself": "Send yourself a test by each way you've connected, to see what people will get.",
     "Home network": "The addresses that count as home. Everything else, including everything through the Cloudflare Tunnel, counts as the internet.",
     "Right now": "Failed sign-ins, addresses trying and blocks in the last few minutes, and whether strict or maintenance mode is on.",
     "Addresses with the most failed sign-ins in the last hour": "Where most of the wrong passwords are coming from. Block one below if it keeps going.",
