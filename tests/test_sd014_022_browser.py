@@ -165,6 +165,22 @@ def test_sd021_chart_links_are_reachable_named_and_show_focus(site, new_context)
     assert all(f["name"] and f["name"] != "a" for f in seen), seen               # each is named by the words it shows
 
 
+# ------------------------------------------------------------------ SD-021b
+SLICE_FOCUS = r"""() => { const a = document.activeElement; return a && a.closest('svg.chart') ? getComputedStyle(a).outlineStyle : null; }"""
+
+
+def test_sd021b_a_focused_pie_slice_has_no_square_box_and_its_legend_row_keeps_the_ring(site, new_context):
+    page = as_("parent", site, new_context, LAPTOP)
+    visit(page, site, "/parent/progress")
+    slice_ = page.locator("svg.chart.pie a[tabindex='-1']").first
+    assert slice_.count(), "no pie slice links to check"
+    page.keyboard.press("Tab"); slice_.focus()                                          # focus after a key press, so :focus-visible applies
+    assert page.evaluate(SLICE_FOCUS) == "none", "a focused pie slice draws a square focus box"
+    row = page.locator("svg.chart.pie a:not([tabindex])").first
+    page.keyboard.press("Tab"); row.focus()
+    assert page.evaluate(SLICE_FOCUS) == "solid", "the legend row lost its focus ring (SD-021)"
+
+
 # ------------------------------------------------------------------ SD-021a
 @pytest.mark.parametrize("viewport", [LAPTOP, PHONE], ids=["laptop", "phone"])
 def test_sd021a_each_subject_bar_link_is_named_by_the_words_on_it(site, new_context, viewport):
