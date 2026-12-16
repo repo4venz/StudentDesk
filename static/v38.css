@@ -1,0 +1,52 @@
+/* Student Desk 38: marking feedback (deductions, model answers, how each answer was marked), past attempts and confidence choices.
+   Loaded after v37.css. Only the semantic theme variables (ui.css and themes.css) are used for colour and spacing, so every colour
+   scheme and dark mode work. Flex rows wrap and children get min-width: 0, so nothing pushes the page sideways on a phone. */
+
+/* ------------------------------------------------------------------ small labels on a question: confidence, flagged, how it was marked */
+.qmeta { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2) 0 0; }
+.qmeta > * { min-width: 0; }
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px var(--s2); border-radius: 999px; font-size: .82rem; line-height: 1.5;
+        border: 1px solid var(--border); background: var(--surface-2); color: var(--text-secondary); }
+.chip-conf { border-color: var(--info-border); background: var(--info-bg); color: var(--info-fg); }
+.chip-flag { border-color: var(--warning-border); background: var(--warning-bg); color: var(--warning-fg); }
+.chip-src { font-style: normal; }
+
+/* ------------------------------------------------------------------ where the marks went */
+.deds { margin: var(--s2) 0; padding: var(--s2) var(--s3); border-left: 3px solid var(--danger-line); background: var(--danger-soft); border-radius: var(--radius-sm); }
+.deds ul { margin: var(--s1) 0 0; padding: 0; list-style: none; }
+.deds li { display: flex; gap: var(--s2); align-items: baseline; padding: 2px 0; }
+.deds li > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.ded-n { flex: 0 0 auto; font-weight: 700; color: var(--danger); font-variant-numeric: tabular-nums; min-width: 2.6em; }
+
+/* ------------------------------------------------------------------ the marking form on the review page */
+.marking .dedin, .marking .modin { width: 100%; font-family: var(--mono); font-size: .9rem; }
+.marking .hint { display: block; font-weight: 400; color: var(--text-muted); font-size: .85rem; }
+.marking details.modelbox { margin-top: var(--s2); }
+.marking details.modelbox > summary { cursor: pointer; color: var(--text-secondary); }
+.marking .ro { margin: var(--s1) 0; }
+.marking .ro .lbl { margin-right: var(--s1); }
+
+/* ------------------------------------------------------------------ attempt history and other attempts */
+.attempt-list { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); margin: var(--s2) 0 0; padding: 0; list-style: none; }
+.attempt-list li { min-width: 0; }
+.attempt-list .here { font-weight: 700; }
+table.evhist td { vertical-align: top; }
+table.evhist tr.old td { color: var(--text-muted); }
+table.evhist details > summary { cursor: pointer; }
+table.evhist .snap { margin: var(--s1) 0 0; padding-left: var(--s4); }
+
+/* ------------------------------------------------------------------ past attempts (student) */
+.pastsearch { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: flex-end; }
+.pastsearch label { min-width: 0; }
+.pastsearch .grow { flex: 1 1 16rem; }
+.pastsearch .grow input { width: 100%; }
+.pager { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin: var(--s3) 0 0; }
+
+/* ------------------------------------------------------------------ confidence choices (admin) */
+table.confstates input[type=text] { width: 100%; max-width: 18rem; }
+table.confstates td { vertical-align: middle; }
+
+@media (max-width: 720px) {
+  .deds { padding: var(--s2); }
+  .pastsearch > * { flex: 1 1 100%; }
+}

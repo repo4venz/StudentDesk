@@ -667,3 +667,47 @@ for _name, _ids in SECTIONS:
     if _name == "Getting started": _ids += ["forgot-password", "account-activation", "email-permissions"]
     if _name == "For admins": _ids += ["twostep-home", "password-security", "generic-email", "error-review", "log-search", "offsite-remove"]
     if _name == "Getting started": _ids += ["password-set-link"]          # version 37: choosing your own password after someone set one for you
+
+
+# version 38 (R1): reasons for lost marks, model answers, one review page for every way of marking, past attempts and the confidence choices
+_put("deductions", "Where the marks went", "student parent", "Each mark lost can have its own reason, so it's clear what to do differently next time.",
+    "When work is marked, each mark lost can come with a short reason, such as '-1: no units given'. Students see them on their results under each question, in a box called Where the marks went, "
+    "with the feedback and, once you've tried Fix it (or got full marks), the model answer. "
+    "Parents type them on the review page, one line for each mark lost, like -1: no units given (−1, 1 mark - … and -0.5 | … work too). Together they should come to the marks lost; "
+    "if they come to more than the question is worth they aren't saved and the page says why, and if they don't match the marks lost you're warned. "
+    "Claude adds them too, whether it marks straight away or through the Excel file. Changing a mark without giving new reasons sets the old ones aside; they stay in the marking history.")
+_put("review-page", "The review page: one place for every marking", "parent", "Every way of marking ends up on the same page, where you can check it, change it and see its history.",
+    "Evaluate > All results > open any piece of work. Whether it was marked automatically (multiple choice), by Claude straight away, from Claude's uploaded Excel file, one answer at a time or by you, "
+    "the marks, feedback, reasons for lost marks and model answers are all here, with a label on each answer saying how it was marked and how sure your child said they were. "
+    "Change anything and press Save marks and feedback: only what you changed is saved, marked as yours, and your child sees the newest marking (if nothing changed, nothing is saved). "
+    "Marking history lists each marking with when, how, by whom and the score; open 'Marks then' to see each question's marks and reasons at that time. Earlier markings are kept, never overwritten. "
+    "'Attempt 2 of 3' counts only work handed in; unfinished work shows as Unfinished. View-only relatives see the same page without the boxes and buttons.")
+_put("past-attempts", "Past attempts", "student", "Find and look back at every piece of work you've handed in.",
+    "Past attempts (in the menu) lists everything you've handed in, newest first: the date, the work, the subject, which attempt it was (for example 2 of 3: only handed-in work counts), your mark and its status. "
+    "Search for words in a title, an ID such as ATT-20261214-M9P4, a question or your answer; when your results are shown to you, the search also looks through feedback, model answers and the reasons for lost marks. "
+    "Filter by subject, type, status and dates. Open any row to see your answers, marks, feedback and where the marks went, whichever way the work was marked. Only your own work is ever listed.")
+_put("confidence-admin", "Changing the 'How sure are you?' choices", "admin", "Admin > General settings: rename the choices, add your own (up to 8) or hide one.",
+    "Admin > General settings > 'How sure are you?' choices. Each row is one choice students see under every question. Type a new name to rename it, use an empty row to add one, or tick Hide to stop offering it. "
+    "Choices are never deleted: a hidden one isn't offered or accepted any more, but answers that used it still show its name, and the progress charts keep counting them. At least one choice must stay visible. "
+    "Names can be up to 30 characters, without commas or colons. Every change is in the audit log.")
+_more("confidence", "The choices are Sure, Not sure and Guess unless an admin has renamed them or added others (Admin > General settings). Whoever marks your work sees what you chose, so they can see where you were unsure.")
+_put("excel-round-trip", "Evaluating offline with Claude (Excel)", "parent", "Download the work as Excel, let Claude mark it at claude.ai, and upload the file back.",
+    "A single attempt downloads as <test ID>_<attempt ID>_<subject>_<type>.xlsx (types: TST practice test, QUZ quiz, HWK homework, ACT activity, SUR surprise test). The How to use sheet has the prompt for Claude; "
+    "the Details sheet lists the IDs. On the Evaluation sheet every row carries the test ID, attempt ID, student ID and question ID, the question, the mark scheme, the answer, the rough work, whether there's a drawing "
+    "(open the work in Student Desk to see it), how sure your child was and whether they flagged it. Claude fills the yellow columns: Marks awarded, Feedback, Model answer and Mark deductions "
+    "(one line for each mark lost, like -1: no units given). When you upload it, every row is checked first: if an ID doesn't match one of your children's attempts, a mark isn't a number or is more than Max marks, "
+    "the reasons add up to more than the question is worth, or a question is marked twice, nothing is changed and each problem is listed with its row. Otherwise everything is saved together as one marking. "
+    "Rows with no mark are left unmarked, and an empty Feedback, Model answer or Mark deductions cell keeps what's already there. Files downloaded before version 38 can still be uploaded.")
+_more("evaluate", "Claude's reasons for each lost mark go in the Mark deductions column; after uploading, check or change anything on the work's review page (see The review page).")
+_more("marking", "The file also has a column for Claude's reasons for each lost mark (Mark deductions), and your child's rough work and confidence are in their own columns, so Claude can use them.")
+_more("claude-now", "Claude also gives a reason for each mark lost; reasons that add up to more than the question is worth are left out. Check or change anything afterwards on the work's review page.")
+_put("quick-marking", "Marking one answer at a time", "parent", "Mark answers one by one with big buttons: easy on a phone.",
+    "Evaluate work > Evaluate one answer at a time shows one answer, the mark scheme and a button for each mark. Choose the mark, add feedback if you like, and, under 'Where the marks went, and a model answer', "
+    "the reason for each mark lost (like -1: no units given) and what a full-mark answer looks like. Press Save and next. Reasons that add up to more than the question is worth aren't saved, and the page says why. "
+    "Skip (or swipe left on a phone) leaves it for later. When the last answer of a test is marked, the whole test is marked and your child (and only their own parents) are told.")
+_more("rough-work", "Rough work has its own column in the Excel file for Claude, and a drawing is noted there too; whoever marks the work sees both on the review page.")
+_more("fix-it", "Under the feedback, Where the marks went lists the reason for each mark lost, which helps you write a better answer.")
+for _name, _ids in SECTIONS:
+    if _name == "For students": _ids += ["past-attempts", "deductions"]
+    if _name == "For parents": _ids += ["review-page"]
+    if _name == "For admins": _ids += ["confidence-admin"]

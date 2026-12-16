@@ -4,7 +4,7 @@ new versions only ADD tables and columns, and a backup is taken before every upg
 import os, sqlite3, datetime
 from . import config, secure, backup, timekeeper
 
-LATEST = 23
+LATEST = 24
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, name TEXT, role TEXT NOT NULL, pw_hash TEXT NOT NULL, created_at TEXT);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
@@ -119,6 +119,16 @@ MIGRATIONS = {
     # knows (the person chooses their own through the emailed link and one-time code); one_time_tokens.issued_by records who set it. The link and
     # code themselves stay hashed in one_time_tokens, as in version 22, and the forced change uses the existing users.must_change_pw. All additive.
     23: [("users", "pw_random", "INTEGER DEFAULT 0"), ("one_time_tokens", "issued_by", "INTEGER")],
+    # version 24 (portal 38): a reason for every mark lost (deductions), a history of every marking (evaluations, with a snapshot of the result
+    # after it), and how and by whom each answer was marked. Earlier deductions are marked superseded, never deleted. All additive.
+    24: [("responses", "eval_source", "TEXT"), ("responses", "evaluated_by", "INTEGER"), ("responses", "evaluated_at", "TEXT"), ("attempts", "evaluated_by", "INTEGER"),
+         "CREATE TABLE IF NOT EXISTS evaluations (id INTEGER PRIMARY KEY, attempt_id INTEGER NOT NULL REFERENCES attempts(id) ON DELETE CASCADE, source TEXT NOT NULL, "
+         "by_user INTEGER, file_name TEXT, file_sha256 TEXT, score REAL, max_score REAL, snapshot TEXT, created_at TEXT, superseded_at TEXT)",
+         "CREATE TABLE IF NOT EXISTS deductions (id INTEGER PRIMARY KEY, attempt_id INTEGER NOT NULL REFERENCES attempts(id) ON DELETE CASCADE, "
+         "question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE, evaluation_id INTEGER REFERENCES evaluations(id) ON DELETE SET NULL, "
+         "pos INTEGER DEFAULT 0, marks_lost REAL NOT NULL, reason TEXT NOT NULL, created_at TEXT, superseded_at TEXT)",
+         "CREATE INDEX IF NOT EXISTS ix_deductions_resp ON deductions(attempt_id, question_id, superseded_at)",
+         "CREATE INDEX IF NOT EXISTS ix_evaluations_attempt ON evaluations(attempt_id, id)"],
 }
 DEFAULTS = {"portal_name": "Student Desk", "claude_model": "claude-sonnet-5-5", "claude_auto": "0", "claude_key": "", "claude_key_source": "stored", "claude_daily_cap": "20",
             "show_results": "1", "smtp_host": "smtp.gmail.com", "smtp_port": "587", "smtp_security": "starttls", "smtp_verify": "1", "smtp_user": "", "smtp_password": "",
@@ -136,7 +146,7 @@ DEFAULTS = {"portal_name": "Student Desk", "claude_model": "claude-sonnet-5-5", 
             "sms_enabled": "0", "sms_provider": "twilio", "sms_twilio_sid": "", "sms_twilio_token": "", "sms_twilio_from": "", "sms_webhook_url": "", "sms_webhook_secret": "",
             "default_year": "Year 7", "fw_block_until_admin": "1", "susp_forbidden_max": "5", "susp_2fa_max": "5",
             "otp_channels": "email,telegram,ntfy,textbelt", "telegram_bot_token": "", "ntfy_server": "https://ntfy.sh", "textbelt_key": "textbelt",
-            "help_claude": "0", "help_claude_daily": "20",
+            "help_claude": "0", "help_claude_daily": "20", "confidence_states": "sure:Sure,unsure:Not sure,guess:Guess",
             "email_login": "1",
             "offsite_mode": "multi", "offsite_folder": "", "offsite_time": "02:00", "offsite_keep": "14", "offsite_encrypt": "1", "offsite_passphrase": "",
             "offsite_last": "", "offsite_status": "", "gdrive_client_id": "", "gdrive_client_secret": "", "gdrive_refresh": "", "gdrive_folder": "StudyDesk backups", "gdrive_folder_id": "",
@@ -170,7 +180,8 @@ def begin_write(con):
 def _columns(con, table): return {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
 
 KEEP_TABLES = ("users", "settings", "subjects", "topics", "assessments", "questions", "attempts", "responses", "activity", "notifications",
-               "sessions", "ip_rules", "login_attempts", "known_ips", "assignments", "parent_links", "api_usage", "timetables", "timetable_blocks", "timetable_links", "journal", "user_mail", "claude_keys", "one_time_tokens", "error_reviews")
+               "sessions", "ip_rules", "login_attempts", "known_ips", "assignments", "parent_links", "api_usage", "timetables", "timetable_blocks", "timetable_links", "journal", "user_mail", "claude_keys", "one_time_tokens", "error_reviews",
+              "corrections", "exams", "evaluations", "deductions")
 
 def table_counts(con):
     have = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
@@ -348,7 +359,8 @@ RELS = [("topics", "subject_id", "subjects", "cascade"), ("assessments", "subjec
         ("questions", "assessment_id", "assessments", "cascade"), ("attempts", "assessment_id", "assessments", "cascade"), ("attempts", "student_id", "users", "cascade"),
         ("responses", "attempt_id", "attempts", "cascade"), ("responses", "question_id", "questions", "cascade"), ("assignments", "assessment_id", "assessments", "cascade"),
         ("assignments", "student_id", "users", "cascade"), ("parent_links", "parent_id", "users", "cascade"), ("parent_links", "student_id", "users", "cascade"),
-        ("timetable_blocks", "timetable_id", "timetables", "cascade"), ("timetable_links", "student_id", "users", "cascade"), ("timetable_links", "timetable_id", "timetables", "cascade")]
+        ("timetable_blocks", "timetable_id", "timetables", "cascade"), ("timetable_links", "student_id", "users", "cascade"), ("timetable_links", "timetable_id", "timetables", "cascade"),
+        ("evaluations", "attempt_id", "attempts", "cascade"), ("deductions", "attempt_id", "attempts", "cascade"), ("deductions", "question_id", "questions", "cascade")]
 KIND_ABBR = "CASE {k} WHEN 'Quiz' THEN 'QZ' WHEN 'Homework' THEN 'HW' WHEN 'Activity' THEN 'AC' WHEN 'Practice Test' THEN 'PT' WHEN 'Surprise Test' THEN 'ST' ELSE 'TS' END"
 SUBJ_BASE = "'Y' || replace(replace(NEW.year, 'Year ', ''), ' ', '') || '-' || upper(substr(replace(NEW.name, ' ', ''), 1, 3))"
 

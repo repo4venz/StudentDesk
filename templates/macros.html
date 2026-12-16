@@ -54,10 +54,15 @@
     {% if d.qtype == 'MCQ' %}<ol class="opts-list" type="A">{% for o in d.options %}<li>{{ md(o)|safe }}</li>{% endfor %}</ol>{% endif %}
     {% if mode in ('review', 'parent') %}
       <div class="yours"><span class="lbl">{{ 'Your answer' if mode == 'review' else 'Answer given' }}</span>{% if d.given %}{{ md(d.given)|safe }}{% else %}<em>Not answered</em>{% endif %}</div>
+      {% if d.confidence_label or (mode == 'parent' and d.flagged) or (d.mark_source and (mode == 'parent' or d.got is not none)) %}<p class="qmeta">
+        {% if d.confidence_label %}<span class="chip chip-conf">{{ 'You said' if mode == 'review' else 'Said' }}: {{ d.confidence_label }}</span>{% endif %}
+        {% if mode == 'parent' and d.flagged %}<span class="chip chip-flag">Flagged for review</span>{% endif %}
+        {% if d.mark_source and (mode == 'parent' or d.got is not none) %}<span class="chip chip-src">{{ source_label(d.mark_source)|capfirst }}</span>{% endif %}</p>{% endif %}
     {% endif %}
     {% if mode == 'review' and d.got is not none %}
       <div class="mark {{ 'full' if d.got >= d.marks else ('part' if d.got > 0 else 'none') }}"><span class="pen">{{ '✓' if d.got >= d.marks else ('½' if d.got > 0 else '✗') }}</span> {{ '%g'|format(d.got) }} / {{ '%g'|format(d.marks) }}</div>
       {% if d.feedback %}<div class="fb"><span class="lbl">Feedback</span>{{ md(d.feedback)|safe }}</div>{% endif %}
+      {% if d.deductions %}<div class="deds"><span class="lbl">Where the marks went</span><ul>{% for x in d.deductions %}<li><span class="ded-n">−{{ '%g'|format(x.marks_lost) }}</span><span>{{ x.reason }}</span></li>{% endfor %}</ul></div>{% endif %}
       {% if d.fix_url %}<div class="fixit"><strong>Fix it first:</strong> correct your answer using the feedback, and win back half the marks you lost. The full-mark answer appears after. <a class="btn small" href="{{ d.fix_url }}">Fix it</a></div>{% endif %}
       {% if d.correction %}<div class="fixdone">{% if d.correction.state == 'right' %}<strong>Fixed:</strong> {{ '%g'|format(d.correction.marks_back or 0) }} mark{{ '' if d.correction.marks_back == 1 else 's' }} won back.{% elif d.correction.state == 'waiting' %}<strong>Your correction</strong> is waiting for a parent to check it.{% elif d.correction.state == 'wrong' %}<strong>Correction:</strong> not quite yet. Compare it with the full-mark answer.{% else %}You chose to see the answer.{% endif %}</div>{% endif %}
       {% if d.model_answer %}<div class="model"><span class="lbl">Model answer</span>{{ md(d.model_answer)|safe }}</div>{% endif %}

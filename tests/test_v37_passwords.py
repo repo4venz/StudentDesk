@@ -266,7 +266,7 @@ def test_activation_and_reset_links_are_scrubbed_from_the_audit_log(portal, clie
 
 
 def test_schema_change_is_additive(portal):
-    assert db.LATEST == 23
+    assert db.LATEST >= 23                       # 23 brought these columns; later versions only add (38.0: 24)
     cols = {r[1] for r in portal.con.execute("PRAGMA table_info(users)")}; assert {"pw_random", "must_change_pw", "pw_hash"} <= cols
     assert "issued_by" in {r[1] for r in portal.con.execute("PRAGMA table_info(one_time_tokens)")}
-    assert portal.one("PRAGMA user_version")[0] == 23
+    assert portal.one("PRAGMA user_version")[0] == db.LATEST

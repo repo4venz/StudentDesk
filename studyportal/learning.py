@@ -108,10 +108,13 @@ def confident_wrong(con, sid, limit=8):
         "WHERE t.student_id = ? AND t.status = 'evaluated' AND r.confidence = 'sure' AND r.marks IS NOT NULL AND r.marks < q.marks ORDER BY t.evaluated_at DESC LIMIT ?", (sid, limit)).fetchall()
 
 
+CONFIDENCE_SOURCE = None          # set by routes_v38: the portal's own confidence choices (CONFIDENCE stays the default list)
+
+
 def calibration(con, sid):
     """How often each confidence level turned out right (full marks)."""
     out = {}
-    for c, _l in CONFIDENCE:
+    for c, _l in (CONFIDENCE_SOURCE() if CONFIDENCE_SOURCE else CONFIDENCE):
         r = con.execute("SELECT COUNT(*), SUM(CASE WHEN r.marks >= q.marks THEN 1 ELSE 0 END) FROM responses r JOIN questions q ON q.id = r.question_id JOIN attempts t ON t.id = r.attempt_id "
                         "WHERE t.student_id = ? AND t.status = 'evaluated' AND r.confidence = ? AND r.marks IS NOT NULL AND q.marks > 0", (sid, c)).fetchone()
         out[c] = {"n": r[0] or 0, "right": r[1] or 0, "pct": round(100.0 * (r[1] or 0) / r[0]) if r[0] else None}

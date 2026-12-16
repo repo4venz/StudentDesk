@@ -3,6 +3,7 @@
 <h1>Results</h1>
 {{ jump_form() }}
 <form class="filterbar" method="get">
+  <label>Search <input type="search" name="q" value="{{ f.get('q', '') }}" maxlength="100" placeholder="Work, title, ID or child"></label>
   {% if kids|length > 1 %}<label>Student <select name="who"><option value="">All</option>{% for k in kids %}<option value="{{ k.id }}" {{ 'selected' if f.get('who') == k.id|string }}>{{ k.name }}</option>{% endfor %}</select></label>{% endif %}
   <label>Subject <select name="subject"><option value="">All</option>{% for s in subjects %}<option value="{{ s.id }}" {{ 'selected' if f.get('subject') == s.id|string }}>{{ s.name }}</option>{% endfor %}</select></label>
   <label>Type <select name="kind"><option value="">All</option>{% for k in kinds %}<option {{ 'selected' if f.get('kind') == k }}>{{ k }}</option>{% endfor %}</select></label>
@@ -22,7 +23,7 @@
       {% if full %}<td>{% if r.status != 'in_progress' %}<label class="tick"><input type="checkbox" name="ids" value="{{ r.id }}" aria-label="Tick {{ r.code }}"></label>{% endif %}</td>{% endif %}
       <td class="nowrap">{{ fmt_time(r.started_at) }}</td><td>{{ r.student }}</td><td>{{ r.subject }}</td>
       <td><a href="{{ url_for('parent_attempt', tid=r.id) }}">{{ r.code }}</a> <span class="muted small">{{ r.title }}</span></td><td class="ids">{% set i_ = att_ids(r.id) %}<code>{{ i_.test }}</code><br><code>{{ i_.attempt }}</code></td><td>{{ r.kind|kindname }}</td>
-      <td>{{ r.attempt_no }} of {{ r.tries }}</td><td>{{ r.na }} / {{ r.nq }}</td><td class="nowrap">{{ fmt_secs(r.time_spent) if r.time_spent else '' }}</td>
+      <td class="nowrap">{% if r.status == 'in_progress' %}In progress{% else %}{{ r.pos }} of {{ r.tries }}{% endif %}</td><td>{{ r.na }} / {{ r.nq }}</td><td class="nowrap">{{ fmt_secs(r.time_spent) if r.time_spent else '' }}</td>
       <td class="num">{% if r.status == 'evaluated' %}{{ '%g'|format(r.score) }} / {{ '%g'|format(r.max_score) }} ({{ pct(r.score, r.max_score) }}%){% endif %}</td><td>{{ status(r) }}</td>
     </tr>{% endfor %}</tbody>
   </table></div>{% else %}<p class="empty">Nothing matches these filters.</p>{% endif %}

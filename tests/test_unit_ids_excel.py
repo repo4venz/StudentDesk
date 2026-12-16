@@ -64,7 +64,7 @@ def upload(clients, wb):
 
 def fill(wb, value=1):
     e = wb["Evaluation"]; h = [c.value for c in e[1]]
-    for r in range(2, e.max_row + 1): e.cell(r, h.index("Marks Awarded") + 1, value=value)
+    for r in range(2, e.max_row + 1): e.cell(r, h.index("Marks awarded") + 1, value=value)
     return e, h
 
 
@@ -72,10 +72,10 @@ def fill(wb, value=1):
     (lambda e, h: e.cell(2, h.index("Test ID") + 1, value="TST-20200101-AAAA"), "Row 2, Test ID"),
     (lambda e, h: e.cell(2, h.index("Attempt ID") + 1, value="ATT-20200101-AAAA"), "isn't in the portal"),
     (lambda e, h: e.cell(2, h.index("Question ID") + 1, value="Y9-XX-Q99999"), "Row 2, Question ID"),
-    (lambda e, h: e.cell(3, h.index("Marks Awarded") + 1, value=-1), "outside 0 to"),
-    (lambda e, h: e.cell(3, h.index("Marks Awarded") + 1, value=999), "outside 0 to"),
-    (lambda e, h: e.cell(3, h.index("Marks Awarded") + 1, value="lots"), "isn't a number"),
-    (lambda e, h: e.cell(3, h.index("Q No") + 1, value="Q99"), "Don't change the ID columns")])
+    (lambda e, h: e.cell(3, h.index("Marks awarded") + 1, value=-1), "outside 0 to"),
+    (lambda e, h: e.cell(3, h.index("Marks awarded") + 1, value=999), "outside 0 to"),
+    (lambda e, h: e.cell(3, h.index("Marks awarded") + 1, value="lots"), "isn't a number"),
+    (lambda e, h: e.cell(3, h.index("Q no") + 1, value="Q99"), "Don't change the ID columns")])
 def test_excel_mismatches_change_nothing(portal, clients, edit, message):
     tid = portal.ids["submitted"]; other = portal.ids["evaluated"]
     before_other = portal.q("SELECT question_id, marks, feedback FROM responses WHERE attempt_id = ? ORDER BY question_id", (other,))
@@ -92,7 +92,7 @@ def test_excel_boundary_marks_are_accepted(portal, clients, mark):
     tid = portal.ids["submitted"]
     x, wb = export(portal, clients, tid); e, h = fill(wb, 0)
     if mark == "max":
-        for r in range(2, e.max_row + 1): e.cell(r, h.index("Marks Awarded") + 1, value=e.cell(r, h.index("Max Marks") + 1).value)
+        for r in range(2, e.max_row + 1): e.cell(r, h.index("Marks awarded") + 1, value=e.cell(r, h.index("Max marks") + 1).value)
     page = upload(clients, wb)
     assert "Upload complete" in page and portal.one("SELECT status FROM attempts WHERE id = ?", (tid,))[0] == "evaluated"
     sc = portal.one("SELECT score, max_score FROM attempts WHERE id = ?", (tid,))
@@ -113,4 +113,5 @@ def test_another_family_cannot_mark_with_the_file(portal, clients):
     tid = portal.ids["submitted"]; x, wb = export(portal, clients, tid); fill(wb)
     b = io.BytesIO(); wb.save(b); b.seek(0); o = clients["parent2"]
     page = text(o.post("/parent/upload-evaluation", {"csrf": csrf_of(o, "/parent/upload-evaluation"), "file": (b, "x.xlsx")}, content_type="multipart/form-data"))
-    assert "isn't linked to your account" in page and portal.one("SELECT status FROM attempts WHERE id = ?", (tid,))[0] == "submitted"
+    # 38.0 (V38-B8): another family's attempt gets the same answer as an attempt that doesn't exist, so a file can't be used to probe IDs
+    assert "isn't in the portal as one of your children's attempts" in page and "isn't linked to your account" not in page and portal.one("SELECT status FROM attempts WHERE id = ?", (tid,))[0] == "submitted"

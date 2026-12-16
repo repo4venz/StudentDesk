@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='ui.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='themes.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='v37.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='v38.css') }}">
 <meta name="theme-color" content="#F7F8FA">
 <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}"><link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
 </head>
@@ -22,6 +23,7 @@
       {% if 'student' in caps %}
         <a href="{{ url_for('student_home') }}" class="{{ 'on' if request.endpoint == 'student_home' }}">My desk</a>
         <a href="{{ url_for('find_tests') }}" class="{{ 'on' if request.endpoint == 'find_tests' }}">My tests</a>
+        <a href="{{ url_for('student_attempts') }}" class="{{ 'on' if request.endpoint in ('student_attempts', 'summary') }}">Past attempts</a>
         <a href="{{ url_for('timetable_page') }}" class="{{ 'on' if request.endpoint == 'timetable_page' }}">My timetable</a>
         <a href="{{ url_for('student_progress') }}" class="{{ 'on' if request.endpoint == 'student_progress' }}">My progress</a>
         <a href="{{ url_for('student_flashcards') }}" class="{{ 'on' if request.endpoint == 'student_flashcards' }}">Flashcards</a>
@@ -80,7 +82,7 @@
   'settings_email': ('Settings', 'settings_hub', 'Email account'), 'settings_claude': ('Settings', 'settings_hub', 'Claude API keys'), 'admin_time': ('Settings', 'settings_hub', 'Time zone'),
   'notifications_page': (None, None, 'Notifications'), 'help_page': (None, None, 'Help'),
   'student_progress': (None, None, 'My progress'), 'admin_general': ('Admin', 'admin_home', 'General settings'), 'work_list': (None, None, 'Work list'), 'parent_time': ('Progress', 'parent_progress', 'Time'), 'jump': (None, None, 'Open by ID'), 'parent_assignments': ('Tests', 'parent_set_test', 'Scheduled work'), 'parent_assignment_edit': ('Tests', 'parent_assignments', 'Change'), 'student_flashcards': (None, None, 'Flashcards'), 'fix_it': ('My tests', 'find_tests', 'Fix it'),
-  'admin_health': ('Admin', 'admin_home', 'Health'), 'parent_corrections': ('Evaluate work', 'parent_marking', 'Corrections to check'), 'parent_quick_mark': ('Evaluate work', 'parent_marking', 'One at a time'), 'take': ('My tests', 'find_tests', 'Test'), 'summary': ('My tests', 'find_tests', 'Results'), 'exam_intro': ('My tests', 'find_tests', 'Exam'),
+  'admin_health': ('Admin', 'admin_home', 'Health'), 'parent_corrections': ('Evaluate work', 'parent_marking', 'Corrections to check'), 'parent_quick_mark': ('Evaluate work', 'parent_marking', 'One at a time'), 'take': ('My tests', 'find_tests', 'Test'), 'summary': ('Past attempts', 'student_attempts', 'Results'), 'student_attempts': (None, None, 'Past attempts'), 'exam_intro': ('My tests', 'find_tests', 'Exam'),
   'admin_users': ('Admin', 'admin_home', 'Users'), 'parent_settings': ('Admin', 'admin_home', 'Shared email and Claude'), 'parent_network': ('Admin', 'admin_home', 'Network'), 'admin_certs': ('Admin', 'admin_home', 'HTTPS certificates'),
   'admin_otp': ('Admin', 'admin_home', 'Sign-in codes'), 'admin_sms': ('Admin', 'admin_home', 'Paid SMS'), 'parent_security': ('Admin', 'admin_home', 'Security'), 'parent_firewall': ('Admin', 'admin_home', 'Firewall'),
   'parent_audit': ('Admin', 'admin_home', 'Audit log'), 'parent_backups': ('Admin', 'admin_home', 'Backups'), 'admin_offsite': ('Admin', 'admin_home', 'Off-site backups'), 'admin_database': ('Admin', 'admin_home', 'Database check'),

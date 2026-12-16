@@ -1,0 +1,34 @@
+{% extends "base.html" %}{% from "macros.html" import status, tip %}
+{% block content %}
+<h1>Past attempts {{ tip('past-attempts', 'Find and look back at work you have handed in') }}</h1>
+<p class="lead">Every piece of work you've handed in. Open one to see your answers{% if show %}, your marks, the feedback, where marks were lost and the model answers{% endif %}.</p>
+<form class="filterbar pastsearch" method="get" role="search">
+  <label class="grow">Search <input type="search" name="q" value="{{ f.get('q', '') }}" maxlength="100" placeholder="{{ 'Title, ID, question, answer or feedback' if show else 'Title, ID, question or answer' }}"></label>
+  {% if subjects|length > 1 %}<label>Subject <select name="subject"><option value="">All</option>{% for s in subjects %}<option value="{{ s.id }}" {{ 'selected' if f.get('subject') == s.id|string }}>{{ s.name }}</option>{% endfor %}</select></label>{% endif %}
+  {% if kinds|length > 1 %}<label>Type <select name="kind"><option value="">All</option>{% for k in kinds %}<option value="{{ k }}" {{ 'selected' if f.get('kind') == k }}>{{ k|kindname }}</option>{% endfor %}</select></label>{% endif %}
+  <label>Status <select name="status"><option value="">All</option><option value="evaluated" {{ 'selected' if f.get('status') == 'evaluated' }}>Marked</option><option value="submitted" {{ 'selected' if f.get('status') == 'submitted' }}>Waiting for marks</option></select></label>
+  <label>From <input type="date" name="from" value="{{ f.get('from', '') }}"></label>
+  <label>To <input type="date" name="to" value="{{ f.get('to', '') }}"></label>
+  <button class="btn small">Search</button>{% if f.get('q') or f.get('subject') or f.get('kind') or f.get('status') or f.get('from') or f.get('to') %} <a class="btn small ghost" href="{{ url_for('student_attempts') }}">Clear</a>{% endif %}
+</form>
+<section class="sheet">
+  <p class="muted small" aria-live="polite">{{ total|plural('attempt', 'attempts') }}{% if f.get('q') %} matching "{{ f.get('q') }}"{% endif %}.</p>
+  {% if rows %}<div class="tscroll"><table class="data">
+    <thead><tr><th>Handed in</th><th>Work</th><th>Subject</th><th>Type</th><th>Attempt</th>{% if show %}<th class="num">Mark</th>{% endif %}<th>Status</th></tr></thead>
+    <tbody>{% for r in rows %}<tr>
+      <td class="nowrap">{{ fmt_time(r.submitted_at or r.started_at) }}</td>
+      <td><a href="{{ url_for('summary', tid=r.id) }}">{{ r.code }}</a>{% if r.title %} <span class="muted small">{{ r.title }}</span>{% endif %}<br><code class="small">{{ r.attempt_id or '' }}</code></td>
+      <td>{{ r.subject }}</td><td>{{ r.kind|kindname }}</td>
+      <td class="nowrap">{{ r.pos }} of {{ r.tries }}</td>
+      {% if show %}<td class="num">{% if r.status == 'evaluated' %}{{ '%g'|format(r.score) }} / {{ '%g'|format(r.max_score) }} ({{ pct(r.score, r.max_score) }}%){% if r.nded %}<br><span class="muted small">{{ r.nded|plural('reason', 'reasons') }} for lost marks</span>{% endif %}{% endif %}</td>{% endif %}
+      <td>{{ status(r) }}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% if pages > 1 %}<nav class="pager" aria-label="Pages">{% set qa = f.to_dict() %}
+    {% if page > 1 %}{% set _ = qa.update({'page': page - 1}) %}<a class="btn small ghost" href="{{ url_for('student_attempts', **qa) }}" rel="prev">Newer</a>{% endif %}
+    <span class="muted small">Page {{ page }} of {{ pages }}</span>
+    {% if page < pages %}{% set _ = qa.update({'page': page + 1}) %}<a class="btn small ghost" href="{{ url_for('student_attempts', **qa) }}" rel="next">Older</a>{% endif %}
+  </nav>{% endif %}
+  {% else %}<p class="empty">{% if f.get('q') or f.get('subject') or f.get('kind') or f.get('status') or f.get('from') or f.get('to') %}Nothing matches. Try fewer words or clear the filters.{% else %}You haven't handed in any work yet. Your attempts appear here once you hand them in.{% endif %}</p>{% endif %}
+</section>
+{% endblock %}

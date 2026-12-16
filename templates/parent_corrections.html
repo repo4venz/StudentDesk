@@ -4,7 +4,7 @@
 <p class="lead">After marking, your child can fix an answer they lost marks on. If the correction is right, they win back half the marks they lost (their first mark stays as it was).</p>
 {% if rows %}{% for c in rows %}<section class="sheet"><p class="muted small">{{ c.name }} · {{ c.code }} · {{ c.created_at|ukdatetime }}</p><div class="q-text">{{ md(c.text)|safe }}</div>
   <p><span class="lbl">First answer</span> {{ c.first or '(blank)' }}</p>{% if c.feedback %}<p><span class="lbl">Feedback given</span> {{ c.feedback }}</p>{% endif %}
-  <p><span class="lbl">Correction</span> <strong>{{ c.answer }}</strong></p>{% if c.model %}<p class="muted"><span class="lbl">Model answer</span> {{ c.model }}</p>{% endif %}
+  <p><span class="lbl">Correction</span> <strong>{{ c.answer }}</strong></p>{% if c.model %}<p class="muted"><span class="lbl">Mark scheme</span> {{ c.model }}</p>{% endif %}
   <form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="cid" value="{{ c.id }}">
     <button class="btn small" name="verdict" value="right">Right: give back {{ '%g'|format(((c.lost or 0) / 2 * 2)|round / 2) }} mark(s)</button> <button class="btn small ghost" name="verdict" value="wrong">Not yet</button></form></section>{% endfor %}
 {% else %}<p class="sheet muted">No corrections waiting.</p>{% endif %}

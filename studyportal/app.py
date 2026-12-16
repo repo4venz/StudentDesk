@@ -7,6 +7,7 @@ from .fieldrules import whole_number
 from . import db, content, excel_io, evaluator, mailer, config, backup, netsetup, security, audit, recovery, tracking, timekeeper, sms, otp, clientinfo, journal, versions
 from . import v36 as _v36
 from . import routes_v37 as _v37
+from . import grading as _grading
 
 BASE = config.APP_DIR
 SEED_DIR = os.path.join(BASE, "seed")
@@ -152,7 +153,8 @@ def create_app(db_path=None):
                  "parent_marking": "evaluate-work", "parent_quick_mark": "quick-marking", "parent_corrections": "fix-it", "parent_results": "evaluate-work", "parent_progress": "mastery-map",
                  "parent_content": "content", "parent_time": "time-idle", "jump": "test-ids", "parent_upload_preview": "upload-checks", "question_search": "question-search", "question_edit": "question-edit", "parent_upload_eval": "excel-round-trip", "notifications": "notices", "account": "display-reading", "account_2fa": "twostep", "settings_claude": "claude-limit", "forgot_password": "forgot-password", "reset_password": "forgot-password", "reset_assigned_password": "password-set-link","activate": "account-activation", "activate_resend": "account-activation", "settings_email": "email-permissions",
                  "admin_home": "admin-navigation", "admin_health": "health", "admin_errors": "error-review", "parent_audit": "admin-audit", "parent_backups": "delete-backups", "admin_offsite": "backup-plan",
-                 "parent_security": "log-retention", "admin_users": "admin-navigation"}
+                 "parent_security": "log-retention", "admin_users": "admin-navigation",
+                 "student_attempts": "past-attempts", "parent_attempt": "review-page", "admin_general": "portal-general"}
     def page_help(endpoint):
         from . import help_content as _hc
         ids = {x_["id"] for x_ in _hc.A}; aid = PAGE_HELP.get(endpoint or "")
@@ -896,6 +898,10 @@ def create_app(db_path=None):
                 d["confidence"] = r["confidence"] if r and "confidence" in r.keys() else None
                 d["working"] = (r["working"] or "") if r and "working" in r.keys() else ""
                 d["drawing"] = (r["drawing"] or "") if r and "drawing" in r.keys() else ""
+                d["mark_source"] = (r["eval_source"] or "") if r and "eval_source" in r.keys() else ""
+                d["confidence_label"] = _grading.confidence_label(g.settings, d["confidence"]) if d["confidence"] else ""
+            deds = _grading.deductions_for(g.con, attempt_id)
+            for d in out: d["deductions"] = deds.get(d["id"], [])
         return out
 
     def answered(d):
@@ -938,8 +944,8 @@ def create_app(db_path=None):
             if dr is not None and (dr == "" or (dr.startswith("data:image/png;base64,") and len(dr) < 900_000)):
                 g.con.execute("INSERT INTO responses(attempt_id, question_id, drawing) VALUES (?,?,?) ON CONFLICT(attempt_id, question_id) DO UPDATE SET drawing = excluded.drawing", (attempt["id"], qid, dr or None))
         for qid in [r["id"] for r in g.con.execute("SELECT id FROM questions WHERE assessment_id = ?", (attempt["assessment_id"],))]:
-            c_ = form.get(f"c{qid}")                      # how sure the child is: sure, unsure or guess (anything else is ignored)
-            if c_ in ("sure", "unsure", "guess"):
+            c_ = form.get(f"c{qid}")                      # how sure the child is: one of the confidence choices offered now (anything else is ignored)
+            if c_ in _grading.confidence_keys(g.settings):
                 g.con.execute("INSERT INTO responses(attempt_id, question_id, confidence) VALUES (?,?,?) ON CONFLICT(attempt_id, question_id) DO UPDATE SET confidence = excluded.confidence", (attempt["id"], qid, c_))
         if form.get("flags_sent"):                     # "flag for review" boxes on every question
             for qid in [r["id"] for r in g.con.execute("SELECT id FROM questions WHERE assessment_id = ?", (attempt["assessment_id"],))]:
@@ -972,12 +978,14 @@ def create_app(db_path=None):
             r = g.con.execute("SELECT answer FROM responses WHERE attempt_id = ? AND question_id = ?", (a["id"], q["id"])).fetchone()
             given = (r["answer"] if r else "") or ""
             got = q["marks"] if given[:1].upper() == (q["answer"] or "")[:1].upper() and given else 0
-            g.con.execute("INSERT INTO responses(attempt_id, question_id, answer, marks) VALUES (?,?,?,?) ON CONFLICT(attempt_id, question_id) DO UPDATE SET marks = excluded.marks", (a["id"], q["id"], given, got))
+            g.con.execute("INSERT INTO responses(attempt_id, question_id, answer, marks, eval_source, evaluated_at) VALUES (?,?,?,?,'auto',?) ON CONFLICT(attempt_id, question_id) "
+                          "DO UPDATE SET marks = excluded.marks, eval_source = 'auto', evaluated_at = excluded.evaluated_at", (a["id"], q["id"], given, got, db.now()))
         complete, got, mx = db.recompute_attempt(g.con, a["id"])
         if complete:
-            g.con.execute("UPDATE attempts SET status = 'evaluated', eval_source = 'auto', evaluated_at = ? WHERE id = ?", (db.now(), a["id"]))
-        log("Submitted", f"{a['subject']}: {a['code']} (attempt {a['attempt_no']}), {fmt_secs(spent)}" + (f", {fmt_secs(over)} over the time limit" if late else ""))
-        db.notify(g.con, f"{g.user['name']} finished {a['subject']}: {a['code']} (attempt {a['attempt_no']})" + (f": {got:g} / {mx:g}" if complete else ": ready for evaluation"), f"/parent/attempt/{a['id']}", student_id=g.user["id"], audience="parents")
+            _grading.finish(g.con, _grading.begin(g.con, a["id"], "auto"), a["id"])
+        n_ = _grading.position(g.con, a)[0] or a["attempt_no"]            # the n-th time this work was handed in (38.0: one meaning of "attempt" everywhere)
+        log("Submitted", f"{a['subject']}: {a['code']} (attempt {n_}), {fmt_secs(spent)}" + (f", {fmt_secs(over)} over the time limit" if late else ""))
+        db.notify(g.con, f"{g.user['name']} finished {a['subject']}: {a['code']} (attempt {n_})" + (f": {got:g} / {mx:g}" if complete else ": ready for evaluation"), f"/parent/attempt/{a['id']}", student_id=g.user["id"], audience="parents")
         g.con.commit()
         s = claude_settings(a["student_id"])
         if not complete and s.get("claude_auto") == "1" and s.get("claude_key"):
@@ -986,14 +994,16 @@ def create_app(db_path=None):
         to = parent_emails(g.user["id"])
         if to:
             qs = questions_for(a["assessment_id"], a["id"]); secs = section_summary(qs)
-            lines = [f"{g.user['name']} has finished {a['subject']}: {a['code']} {a['title'] or ''} (attempt {a['attempt_no']}).", "",
+            lines = [f"{g.user['name']} has finished {a['subject']}: {a['code']} {a['title'] or ''} (attempt {n_}).", "",
                      f"Time taken: {fmt_secs(spent)}" + (f" ({fmt_secs(over)} over the {a['time_limit']}-minute limit)" if late else ""), f"Questions answered: {sum(x['answered'] for x in secs)} of {sum(x['total'] for x in secs)}", ""]
             lines += [f"  {x['name']}: {x['answered']} of {x['total']} answered" for x in secs]
-            lines += ["", "The attached Excel file has every question, its marks, the mark scheme and the answers given.",
+            lines += ["", ("The attached Excel file" if s.get("email_attach") == "1" else "The Excel file (download it from the portal: Evaluate > All results)") +
+                      f" has every question, its marks, the mark scheme, the answers given, the rough work and how sure {g.user['name']} was.",
                       "To evaluate with Claude: open claude.ai, attach the file, and paste the prompt from its 'How to use' sheet.",
-                      "Then upload Claude's completed file in the portal: Results > Upload evaluation."]
+                      "Claude fills in the marks, feedback, a model answer and the reason for each mark lost (Mark deductions).",
+                      "Then upload Claude's completed file in the portal: Evaluate > Upload evaluation. You can check or change everything afterwards on the work's review page."]
             if s.get("portal_url"): lines += ["", f"Open in the portal: {s['portal_url'].rstrip('/')}/parent/attempt/{a['id']}"]
-            att = [(f"{a['subject']}_{a['code']}_attempt{a['attempt_no']}.xlsx".replace(" ", "_"), excel_io.export_attempts(g.con, [a["id"]]))] if s.get("email_attach") == "1" else []
+            att = [(f"{a['subject']}_{a['code']}_attempt{a['attempt_no']}.xlsx".replace(" ", "_"), excel_io.export_attempts(g.con, [a["id"]], g.settings))] if s.get("email_attach") == "1" else []
             dbp = app.config["DB_PATH"]
             def done(ok, info):
                 c = db.connect(dbp); db.log(c, None, "Email to parent", ("sent" if ok else info)); c.commit(); c.close()
@@ -1077,7 +1087,7 @@ def create_app(db_path=None):
                   "You can try this one again once it's been marked.", "error")
             return redirect(request.referrer if (request.referrer or "").startswith(request.host_url) else url_for("find_tests"))
         if mode_for(aid, g.user) == "exam" and request.form.get("begin") != "1": return redirect(url_for("exam_intro", aid=aid))   # exam mode: read the instructions first
-        n = g.con.execute("SELECT COUNT(*) FROM attempts WHERE assessment_id = ? AND student_id = ?", (aid, g.user["id"])).fetchone()[0] + 1
+        n = _grading.next_attempt_no(g.con, g.user["id"], aid)
         tid = g.con.execute("INSERT INTO attempts(assessment_id, student_id, attempt_no, started_at, status, max_score) VALUES (?,?,?,?,?,?)",
                             (aid, g.user["id"], n, db.now(), "in_progress", x["total_marks"])).lastrowid
         g.con.execute("UPDATE attempts SET mode = ? WHERE id = ?", (mode_for(aid, g.user), tid))
@@ -1086,7 +1096,8 @@ def create_app(db_path=None):
 
     def own_attempt(tid):
         a = attempt_row(tid)
-        if a["student_id"] != g.user["id"]: abort(403)
+        if a["student_id"] != g.user["id"]:
+            audit_event("security", "Refused: another student's attempt", str(tid), 403); suspicious("forbidden", f"attempt {tid}"); g.con.commit(); abort(403)
         return a
 
     EXAM_KINDS = ("Practice Test", "Surprise Test")
@@ -1332,7 +1343,7 @@ def create_app(db_path=None):
         qs = questions_for(a["assessment_id"], tid)
         show = a["status"] == "evaluated" and g.settings.get("show_results") == "1"
         if not show:
-            for d in qs: d["got"] = None; d["feedback"] = ""; d["model_answer"] = ""
+            for d in qs: d["got"] = None; d["feedback"] = ""; d["model_answer"] = ""; d["deductions"] = []
         else:
             # model answers appear only after marking; MCQ shows the correct letter
             for d, q in zip(qs, questions_for(a["assessment_id"], with_answers=True)):
@@ -1349,7 +1360,9 @@ def create_app(db_path=None):
             g.con.execute("UPDATE notifications SET seen = 1 WHERE seen = 0 AND student_id = ? AND link LIKE ?", (g.user["id"], f"/attempt/{tid}/summary%"))
         from . import learning as _lrn
         log("Viewed summary", f"{a['subject']}: {a['code']} (attempt {a['attempt_no']})")
+        pos = _grading.position(g.con, a)
         return render_template("summary.html", a=a, qs=qs, secs=section_summary(qs), show=show, timing=timing(qs), best=show and _lrn.personal_best(g.con, a),
+                               pos=pos, sib=_grading.siblings(g.con, a), src_label=_grading.SOURCE_LABELS.get(a["eval_source"] or "", ""),
                                slow=[d for d in qs if (d.get("secs") or 0) > max(120, 120 * (d["marks"] or 1))][:3])
 
     @app.route("/attempt/<int:tid>/status")
@@ -1571,13 +1584,18 @@ def create_app(db_path=None):
     def attempts_query(f):
         sql = ("SELECT t.*, x.code, x.title, x.kind, x.generated, s.name AS subject, u.name AS student, (SELECT COUNT(*) FROM questions q WHERE q.assessment_id = x.id) AS nq, "
                "(SELECT COUNT(*) FROM responses r WHERE r.attempt_id = t.id AND TRIM(COALESCE(r.answer, '')) != '') AS na, "
-               "(SELECT COUNT(*) FROM attempts t2 WHERE t2.assessment_id = t.assessment_id AND t2.student_id = t.student_id) AS tries "
+               "(SELECT COUNT(*) FROM attempts t2 WHERE t2.assessment_id = t.assessment_id AND t2.student_id = t.student_id AND t2.status IN ('submitted', 'evaluated')) AS tries, "
+               "(SELECT COUNT(*) FROM attempts t2 WHERE t2.assessment_id = t.assessment_id AND t2.student_id = t.student_id AND t2.status IN ('submitted', 'evaluated') AND "
+               "(COALESCE(t2.submitted_at, t2.started_at) < COALESCE(t.submitted_at, t.started_at) OR (COALESCE(t2.submitted_at, t2.started_at) = COALESCE(t.submitted_at, t.started_at) AND t2.id <= t.id))) AS pos "
                "FROM attempts t JOIN assessments x ON x.id = t.assessment_id JOIN subjects s ON s.id = x.subject_id JOIN users u ON u.id = t.student_id WHERE 1 = 1" + in_kids("t.student_id"))
         args = []
         if f.get("subject"): sql += " AND s.id = ?"; args.append(f["subject"])
         if f.get("who"): sql += " AND t.student_id = ?"; args.append(f["who"])
         if f.get("kind"): sql += " AND x.kind = ?"; args.append(f["kind"])
         if f.get("status"): sql += " AND t.status = ?"; args.append(f["status"])
+        if (f.get("q") or "").strip():
+            like = "%" + _v36.like_escape(f["q"].strip()[:100]) + "%"
+            sql += " AND (x.code LIKE ? ESCAPE '\\' OR x.title LIKE ? ESCAPE '\\' OR t.attempt_id LIKE ? ESCAPE '\\' OR t.test_id LIKE ? ESCAPE '\\' OR u.name LIKE ? ESCAPE '\\')"; args += [like] * 5
         if f.get("from"): sql += " AND substr(t.started_at, 1, 10) >= ?"; args.append(f["from"])
         if f.get("to"): sql += " AND substr(t.started_at, 1, 10) <= ?"; args.append(f["to"])
         return g.con.execute(sql + " ORDER BY t.started_at DESC", args).fetchall()
@@ -1599,26 +1617,40 @@ def create_app(db_path=None):
     def parent_attempt(tid):
         a = kid_attempt(tid)
         if request.method == "POST":
-            for q in g.con.execute("SELECT id, marks FROM questions WHERE assessment_id = ?", (a["assessment_id"],)).fetchall():
-                v = request.form.get(f"m{q['id']}", "").strip(); fb = request.form.get(f"f{q['id']}", "").strip()
-                mark = None
+            f = request.form; db.begin_write(g.con); g.con.execute("SAVEPOINT mark")
+            ev = _grading.begin(g.con, tid, "manual", g.user["id"]); changed = False
+            for q in g.con.execute("SELECT id, qno, marks FROM questions WHERE assessment_id = ? ORDER BY pos", (a["assessment_id"],)).fetchall():
+                if f"m{q['id']}" not in f: continue
+                v = f.get(f"m{q['id']}", "").strip(); mark = None
                 if v != "":
-                    try: mark = max(0.0, min(float(v), q["marks"] or 0))
-                    except ValueError: flash(f"'{v}' is not a number, so that mark wasn't saved.", "error"); continue
-                g.con.execute("INSERT INTO responses(attempt_id, question_id, marks, feedback) VALUES (?,?,?,?) ON CONFLICT(attempt_id, question_id) DO UPDATE SET marks = excluded.marks, feedback = excluded.feedback",
-                              (tid, q["id"], mark, fb))
-            g.con.execute("UPDATE attempts SET strengths = ?, improvements = ?, overall = ? WHERE id = ?", (request.form.get("strengths", ""), request.form.get("improvements", ""), request.form.get("overall", ""), tid))
-            complete, got, mx = db.recompute_attempt(g.con, tid)
-            if complete and a["status"] != "in_progress":
-                g.con.execute("UPDATE attempts SET status = 'evaluated', eval_source = COALESCE(NULLIF(eval_source, 'auto'), 'manual'), evaluated_at = ? WHERE id = ?", (db.now(), tid))
-            elif a["status"] == "evaluated":
-                g.con.execute("UPDATE attempts SET status = 'submitted' WHERE id = ?", (tid,))
+                    try: mark = max(0.0, min(float(v.replace(",", ".")), q["marks"] or 0))
+                    except ValueError: flash(f"{q['qno']}: '{v[:12]}' isn't a number, so that question wasn't saved.", "error"); continue
+                deds, bad = _grading.parse_deductions(f.get(f"ded{q['id']}", ""))
+                errs, warns = _grading.check_deductions(deds, mark, q["marks"]) if not bad else (bad, [])
+                if f"ded{q['id']}" not in f: deds, errs, warns = _grading.KEEP, [], []      # no deductions box for this question: leave them as they are
+                if errs: flash(f"{q['qno']}: " + "; ".join(errs) + ". Its deductions weren't saved; the rest was.", "error"); deds = _grading.KEEP
+                for w in warns: flash(f"{q['qno']}: {w}.", "error")
+                changed |= _grading.record(g.con, tid, q["id"], "manual", g.user["id"], ev, marks=mark, feedback=f.get(f"f{q['id']}", "").strip()[:4000],
+                                           model_answer=f.get(f"mod{q['id']}", "").strip()[:4000] if f"mod{q['id']}" in f else _grading.KEEP, deductions=deds)
+            overall = (f.get("strengths", "")[:4000], f.get("improvements", "")[:4000], f.get("overall", "")[:4000])
+            if overall != (a["strengths"] or "", a["improvements"] or "", a["overall"] or ""):
+                g.con.execute("UPDATE attempts SET strengths = ?, improvements = ?, overall = ? WHERE id = ?", (*overall, tid)); changed = True
+            if not changed:
+                g.con.execute("ROLLBACK TO mark"); g.con.execute("RELEASE mark"); g.con.commit()
+                flash("Nothing had changed, so nothing was saved.", "ok"); return redirect(url_for("parent_attempt", tid=tid))
+            g.con.execute("RELEASE mark")
+            complete, got, mx = _grading.finish(g.con, ev, tid, overall=dict(zip(("strengths", "improvements", "overall"), overall)))
+            g.con.execute("UPDATE attempts SET evaluated_by = ? WHERE id = ?", (g.user["id"], tid))
+            if complete and a["status"] == "submitted": _grading.tell_family(g.con, tid, got, mx, url_for("summary", tid=tid), url_for("parent_attempt", tid=tid))
             log("Marked by parent", f"{a['subject']}: {a['code']} attempt {a['attempt_no']}")
             flash("Marks saved." + (f" Total {got:g} / {mx:g}." if complete else " Some questions still need a mark."), "ok")
             return redirect(url_for("parent_attempt", tid=tid))
         qs = questions_for(a["assessment_id"], tid, with_answers=True)
-        prev = g.con.execute("SELECT t.id, t.attempt_no, t.score, t.max_score, t.status, t.submitted_at FROM attempts t WHERE t.assessment_id = ? AND t.student_id = ? ORDER BY t.attempt_no", (a["assessment_id"], a["student_id"])).fetchall()
-        return render_template("parent_attempt.html", a=a, qs=qs, secs=section_summary(qs), prev=prev, models=evaluator.MODELS, timing=timing(qs))
+        for d in qs: d["deductions_text"] = _grading.format_deductions(d.get("deductions"))
+        sib = {s["id"]: s["pos"] for s in _grading.siblings(g.con, a)}            # "attempt n" counts work handed in only
+        prev = [dict(r, pos=sib.get(r["id"])) for r in g.con.execute("SELECT t.id, t.attempt_no, t.score, t.max_score, t.status, t.submitted_at FROM attempts t WHERE t.assessment_id = ? AND t.student_id = ? ORDER BY t.attempt_no", (a["assessment_id"], a["student_id"])).fetchall()]
+        return render_template("parent_attempt.html", a=a, qs=qs, secs=section_summary(qs), prev=prev, models=evaluator.MODELS, timing=timing(qs),
+                               hist=_grading.history(g.con, tid), pos=_grading.position(g.con, a), read_only="viewer" in caps(g.user), src_labels=_grading.SOURCE_LABELS)
 
     @app.route("/parent/attempt/<int:tid>/evaluate", methods=["POST"])
     @login_required("parent")
@@ -1646,7 +1678,7 @@ def create_app(db_path=None):
     @login_required("parent")
     def parent_download_one(tid):
         a = kid_attempt(tid); log("Downloaded answers", f"{a['code']} attempt {a['attempt_no']}")
-        data = excel_io.export_attempts(g.con, [tid]); i_ = g.con.execute("SELECT test_id, attempt_id FROM attempts WHERE id = ?", (tid,)).fetchone()
+        data = excel_io.export_attempts(g.con, [tid], g.settings); i_ = g.con.execute("SELECT test_id, attempt_id FROM attempts WHERE id = ?", (tid,)).fetchone()
         from . import ids as _ids
         return xlsx_response(data, _ids.filename(i_["test_id"], i_["attempt_id"], a["subject"], a["kind"]))
 
@@ -1660,7 +1692,7 @@ def create_app(db_path=None):
         ids = [i for i in ids if i in mine]
         if not ids: flash("Tick at least one attempt to download.", "error"); return redirect(url_for("parent_results"))
         log("Downloaded answers", f"{len(ids)} attempts")
-        data = excel_io.export_attempts(g.con, ids)
+        data = excel_io.export_attempts(g.con, ids, g.settings)
         if len(ids) == 1:
             from . import ids as _ids
             r_ = g.con.execute("SELECT t.test_id, t.attempt_id, s.name AS subject, x.kind FROM attempts t JOIN assessments x ON x.id = t.assessment_id JOIN subjects s ON s.id = x.subject_id WHERE t.id = ?", (ids[0],)).fetchone()
@@ -1677,14 +1709,16 @@ def create_app(db_path=None):
             else:
                 waiting = {r["id"] for r in g.con.execute("SELECT id FROM attempts t WHERE status != 'evaluated'" + in_kids("t.student_id"))}
                 _data = f.read()
-                report, gp = guarded("Marks upload", lambda: excel_io.import_evaluation(g.con, _data, allowed_students=kid_ids()), results_may_change=True)
+                report, gp = guarded("Marks upload", lambda: excel_io.import_evaluation(g.con, _data, allowed_students=kid_ids(), by_user=g.user["id"], file_name=f.filename), results_may_change=True)
                 if gp: report = {"ok": False, "errors": gp, "warnings": [], "updated": []}
                 for r in g.con.execute("SELECT t.id, t.score, t.max_score, u.name, u.email, x.code FROM attempts t JOIN users u ON u.id = t.student_id JOIN assessments x ON x.id = t.assessment_id WHERE t.status = 'evaluated'" + in_kids("t.student_id")).fetchall():
                     if r["id"] in waiting and (r["email"] or "").strip() and g.settings.get("smtp_host"):
                         mailer.send_in_background(g.settings, r["email"], f"Your marks are ready: {r['code']}", f"Hello {r['name']},\n\nYour work '{r['code']}' has been marked: {r['score']:g} out of {r['max_score']:g}.\n"
                                                   "Open the portal to see the feedback and what a full-mark answer looks like.")
                 log("Uploaded evaluation", f"{f.filename}: {len(report.get('updated', []))} attempts")
-                for line in report.get("updated", []): db.notify(g.con, "Evaluation uploaded. " + line, audience="parents", student_id=None)
+                for aid_, got_, mx_ in ([] if gp else report.get("completed", [])):          # the child and their own parents only, never other families (V38-B6)
+                    _grading.tell_family(g.con, aid_, got_, mx_, url_for("summary", tid=aid_), url_for("parent_attempt", tid=aid_))
+                if report.get("completed") and not gp: g.con.commit()
                 if report.get("errors") and not gp:              # shown on the page itself, so recorded here
                     app.config["RECORD"]("input", "Marks upload: some rows couldn't be used", shown="; ".join(report["errors"][:20])[:2000], status=200,
                                          technical=f"File {f.filename}: {len(report['errors'])} row problem(s), {len(report.get('updated', []))} attempt(s) updated.\n" + "\n".join(report["errors"][:200]))
@@ -2334,6 +2368,8 @@ def create_app(db_path=None):
     routes_v26.register(app, dict(login_required=login_required, log=log, caps=caps, setv=setv, kid_ids=kid_ids, build_test=build_test, make_generated=make_generated,
                                   redirect_start=redirect_start, own_attempt=own_attempt, questions_for=questions_for, student_years=student_years, audit_event=audit_event, kid_attempt=kid_attempt))
     register_v16(app, dict(login_required=login_required, log=log, caps=caps, kid_rows=kid_rows, audit_event=audit_event, setv=setv, user_mail_row=user_mail_row, resolve_mail=resolve_mail))
+    from . import routes_v38 as _v38
+    _v38.register(app, dict(login_required=login_required, log=log, audit_event=audit_event, setv=setv, caps=caps))
     KIND_NAMES = {"Practice Test": "Practice test", "Surprise Test": "Surprise test", "Activity": "Activity sheet"}
     app.jinja_env.filters["kindname"] = lambda k: KIND_NAMES.get(k, k)
     from . import routes_v9

@@ -275,7 +275,7 @@ def main(live=False):
     group("C. Evaluating with Claude")
     x = c.get(f"/parent/attempt/{tid}/download"); wb = load_workbook(io.BytesIO(x.data)); ws = wb["Evaluation"]; hdr = [v.value for v in ws[1]]
     check("Parent downloads the answers as Excel (with a Details sheet of test and attempt IDs)", wb.sheetnames == ["How to use", "Details", "Evaluation", "Summary"])
-    im, mx = hdr.index("Marks Awarded") + 1, hdr.index("Max Marks") + 1
+    im, mx = hdr.index("Marks awarded") + 1, hdr.index("Max marks") + 1
     for row in range(2, ws.max_row + 1): ws.cell(row, im, value=int((ws.cell(row, mx).value or 0) // 2)); ws.cell(row, im + 1, value="Feedback"); ws.cell(row, im + 2, value="Model answer")
     b = io.BytesIO(); wb.save(b); evx = b.getvalue()
     c.post("/parent/upload-evaluation", {"csrf": c.csrf("/parent/upload-evaluation"), "file": (io.BytesIO(evx), "claude.xlsx")}, content_type="multipart/form-data")
@@ -376,7 +376,7 @@ def main(live=False):
     check("...can't open, download or mark an unlinked child's attempt", u.get(f"/parent/attempt/{tid}").status_code == 403 and u.get(f"/parent/attempt/{tid}/download").status_code == 403)
     r = u.post("/parent/download", {"csrf": u.csrf("/parent/results"), "ids": [str(tid)]}); check("...gets nothing from a bulk download of it", b"PK" not in r.data[:2])
     h = u.text(u.post("/parent/upload-evaluation", {"csrf": u.csrf("/parent/upload-evaluation"), "file": (io.BytesIO(evx), "x.xlsx")}, content_type="multipart/form-data"))
-    check("...can't upload marks for it", "isn't linked to your account" in h)
+    check("...can't upload marks for it (38.0: told the same as for an attempt that doesn't exist)", "isn't in the portal as one of your children's attempts" in h and "isn't linked to your account" not in h)
     check("...doesn't see its activity or notifications", "Prangshu" not in u.text(u.get("/parent/activity")) and "Prangshu finished" not in u.text(u.get("/parent")))
     check("An unlinked child is visible to no parent", all(f">{n}<" not in x.text(x.get("/parent/students")) for x in (c, m, u) for n in ("Noor",)))
     check("Parents can't create or delete accounts", c.post("/parent/students", {"csrf": c.csrf("/parent/students"), "act": "create", "username": "x"}).status_code == 403 and c.post("/admin/users", {"csrf": c.csrf("/account"), "act": "create"}).status_code == 403)
@@ -667,9 +667,9 @@ def v5_groups(app, D, dbp, con, ad, c, s, m, u, MAIL, chem, tid, evx):
     check("The child starts it with the portal's timer", f'data-limit="{sx["time_limit"] * 60}"' in h)
     s.post(f"/attempt/{stt}/save", {"csrf": re.search(r'name="csrf" value="([0-9a-f]+)"', h).group(1), "action": "submit", "active": "200"})
     wb = load_workbook(io.BytesIO(c.get(f"/parent/attempt/{stt}/download").data)); ws = wb["Evaluation"]; hdr = [v.value for v in ws[1]]
-    for row in range(2, ws.max_row + 1): ws.cell(row, hdr.index("Marks Awarded") + 1, value=1); ws.cell(row, hdr.index("Feedback") + 2, value="Full-mark answer: ...")
+    for row in range(2, ws.max_row + 1): ws.cell(row, hdr.index("Marks awarded") + 1, value=1); ws.cell(row, hdr.index("Feedback") + 2, value="Full-mark answer: ...")
     sh_ = [v.value for v in wb["Summary"][1]]
-    wb["Summary"].cell(2, sh_.index("Strengths") + 1, value="Good recall"); wb["Summary"].cell(2, sh_.index("Areas to Improve") + 1, value="Revise particles"); wb["Summary"].cell(2, sh_.index("Overall Feedback") + 1, value="Analysis: steady")
+    wb["Summary"].cell(2, sh_.index("Strengths") + 1, value="Good recall"); wb["Summary"].cell(2, sh_.index("Areas to improve") + 1, value="Revise particles"); wb["Summary"].cell(2, sh_.index("Overall feedback") + 1, value="Analysis: steady")
     b = io.BytesIO(); wb.save(b); b.seek(0)
     c.post("/parent/upload-evaluation", {"csrf": c.csrf("/parent/upload-evaluation"), "file": (b, "claude.xlsx")}, content_type="multipart/form-data")
     r = con.execute("SELECT status, strengths, improvements, overall FROM attempts WHERE id = ?", (stt,)).fetchone()
@@ -1048,7 +1048,7 @@ def v7_groups(app, D, dbp, con, MAIL):
     s = signin("student", PW_STUDENT); h = s.text(s.post(f"/start/{sx}", {"csrf": s.csrf("/student")})); tid2 = con.execute("SELECT MAX(id) FROM attempts").fetchone()[0]
     s.post(f"/attempt/{tid2}/save", {"csrf": re.search(r'name="csrf" value="([0-9a-f]+)"', h).group(1), "action": "submit", "active": "120"})
     wb = load_workbook(io.BytesIO(c.get(f"/parent/attempt/{tid2}/download").data)); ws = wb["Evaluation"]; hdr = [v.value for v in ws[1]]
-    for row in range(2, ws.max_row + 1): ws.cell(row, hdr.index("Marks Awarded") + 1, value=0)
+    for row in range(2, ws.max_row + 1): ws.cell(row, hdr.index("Marks awarded") + 1, value=0)
     bb = io.BytesIO(); wb.save(bb); bb.seek(0); n0 = len(MAIL)
     c.post("/parent/upload-evaluation", {"csrf": c.csrf("/parent/upload-evaluation"), "file": (bb, "m.xlsx")}, content_type="multipart/form-data"); time.sleep(0.6)
     kid_email = con.execute("SELECT email FROM users WHERE id = ?", (stud,)).fetchone()[0]
@@ -1936,7 +1936,7 @@ def v13_groups():
     m = Client(pa); m.login("mum", "Rose-Own-Words-62")
     def marked(cl, mark):
         wb = load_workbook(io.BytesIO(cl.get(f"/parent/attempt/{t2}/download").data)); ws = wb["Evaluation"]; hd = [v.value for v in ws[1]]
-        for row in range(2, ws.max_row + 1): ws.cell(row, hd.index("Marks Awarded") + 1, value=min(mark, ws.cell(row, hd.index("Max Marks") + 1).value or 0))
+        for row in range(2, ws.max_row + 1): ws.cell(row, hd.index("Marks awarded") + 1, value=min(mark, ws.cell(row, hd.index("Max marks") + 1).value or 0))
         b = io.BytesIO(); wb.save(b); b.seek(0); return b
     bd, bm = marked(p, 1), marked(m, 0)
     p.post("/parent/upload-evaluation", {"csrf": p.csrf("/parent/upload-evaluation"), "file": (bd, "dad.xlsx")}, content_type="multipart/form-data")
@@ -1978,8 +1978,8 @@ def ux_groups():
     check("Kinds of test are written the same way everywhere (sentence case)", "Activity sheet" in hm and ">Activity<" not in hm)
     r = p.post("/parent/download", {"csrf": p.csrf("/parent/marking"), "ids": [str(tid)]})
     wb = load_workbook(io.BytesIO(r.data)); ws = wb["Evaluation"]; hd = [v.value for v in ws[1]]
-    check("...one click downloads the answers, marks and mark schemes as Excel", r.status_code == 200 and ws.max_row >= 2 and all(k in hd for k in ("Student Answer", "Max Marks", "Mark Scheme", "Marks Awarded", "Feedback")))
-    for row in range(2, ws.max_row + 1): ws.cell(row, hd.index("Marks Awarded") + 1, value=ws.cell(row, hd.index("Max Marks") + 1).value); ws.cell(row, hd.index("Feedback") + 1, value="Marked by Claude")
+    check("...one click downloads the answers, marks and mark schemes as Excel", r.status_code == 200 and ws.max_row >= 2 and all(k in hd for k in ("Student answer", "Max marks", "Mark scheme", "Marks awarded", "Feedback")))
+    for row in range(2, ws.max_row + 1): ws.cell(row, hd.index("Marks awarded") + 1, value=ws.cell(row, hd.index("Max marks") + 1).value); ws.cell(row, hd.index("Feedback") + 1, value="Marked by Claude")
     bb = io.BytesIO(); wb.save(bb); bb.seek(0)
     p.post("/parent/upload-evaluation", {"csrf": p.csrf("/parent/marking"), "file": (bb, "marked.xlsx")}, content_type="multipart/form-data")
     check("...and the marked file uploads back: the child sees the marks and progress is updated", fx.execute("SELECT status FROM attempts WHERE id = ?", (tid,)).fetchone()[0] == "evaluated"
@@ -3580,15 +3580,15 @@ def v33_groups():
     check("A single attempt downloads as <test ID>_<attempt ID>_<subject>_<type>.xlsx", name == f"{tst}_{t1['attempt_id']}_{IDS.slug(vx.execute('SELECT s.name FROM subjects s JOIN assessments x ON x.subject_id = s.id WHERE x.id = ?', (act['id'],)).fetchone()[0])}_ACT.xlsx", name)
     wb = load_workbook(io.BytesIO(x.data)); ws = wb["Evaluation"]; hdr = [v.value for v in ws[1]]; det = [[c_.value for c_ in r_] for r_ in wb["Details"].iter_rows(min_row=1)]
     check("The Details sheet and every question row carry the test, attempt, student and question IDs", det[0][1].startswith("Student Desk evaluation workbook") and det[4][:3] == [tst, t1["attempt_id"], "student"]
-          and all(x_ in hdr for x_ in ("Test ID", "Attempt ID", "Student ID", "Question ID", "Max Marks", "Marks Awarded", "Feedback")) and ws.cell(2, hdr.index("Question ID") + 1).value)
+          and all(x_ in hdr for x_ in ("Test ID", "Attempt ID", "Student ID", "Question ID", "Max marks", "Marks awarded", "Feedback")) and ws.cell(2, hdr.index("Question ID") + 1).value)
     def upload(edit):
         w = load_workbook(io.BytesIO(x.data)); e = w["Evaluation"]; hh = [v.value for v in e[1]]
-        for rr in range(2, e.max_row + 1): e.cell(rr, hh.index("Marks Awarded") + 1, value=1)
+        for rr in range(2, e.max_row + 1): e.cell(rr, hh.index("Marks awarded") + 1, value=1)
         edit(e, hh); bio = io.BytesIO(); w.save(bio); bio.seek(0)
         return html.unescape(p.text(p.post("/parent/upload-evaluation", {"csrf": p.csrf("/parent/upload-evaluation"), "file": (bio, "back.xlsx")}, content_type="multipart/form-data")))
     st = lambda: vx.execute("SELECT status FROM attempts WHERE id = ?", (t1["id"],)).fetchone()[0]
-    h1 = upload(lambda e, hh: e.cell(3, hh.index("Marks Awarded") + 1, value=999))
-    check("A mark above Max Marks rejects the whole file: nothing is saved, and the row is named", "Nothing was changed" in h1 and "Row 3, Marks Awarded" in h1 and "outside 0 to" in h1 and st() == "submitted"
+    h1 = upload(lambda e, hh: e.cell(3, hh.index("Marks awarded") + 1, value=999))
+    check("A mark above Max Marks rejects the whole file: nothing is saved, and the row is named", "Nothing was changed" in h1 and "Row 3, Marks awarded" in h1 and "outside 0 to" in h1 and st() == "submitted"
           and not vx.execute("SELECT COUNT(*) FROM responses WHERE attempt_id = ? AND marks IS NOT NULL", (t1["id"],)).fetchone()[0])
     h2 = upload(lambda e, hh: e.cell(2, hh.index("Test ID") + 1, value="TST-20200101-AAAA"))
     h3 = upload(lambda e, hh: e.cell(2, hh.index("Question ID") + 1, value="Y9-XXX-Q99999"))
@@ -3596,7 +3596,7 @@ def v33_groups():
     h4 = upload(lambda e, hh: None)
     check("A correct file saves every mark together and evaluates the attempt", "Upload complete" in h4 and st() == "evaluated")
     nbh = html.unescape(nb.text(nb.post("/parent/upload-evaluation", {"csrf": nb.csrf("/parent/upload-evaluation"), "file": (io.BytesIO(x.data), "x.xlsx")}, content_type="multipart/form-data")))
-    check("Another family can't mark this child's attempt with the file", "isn't linked to your account" in nbh)
+    check("Another family can't mark this child's attempt with the file", "isn't in the portal as one of your children's attempts" in nbh and "isn't linked to your account" not in nbh)
     group("V33. Question uploads change existing questions only where the parent ticks")
     bank = vx.execute("SELECT id, code FROM assessments WHERE kind = 'Practice Test' AND generated = 0 AND active = 1 ORDER BY id DESC LIMIT 1").fetchone()
     data = excel_io.export_questions(vx, [bank["id"]]); wq = load_workbook(io.BytesIO(data)); sq = wq["Questions"]; hq = [v.value for v in sq[1]]
@@ -4158,7 +4158,7 @@ def simulation():
     check("The child hands in the exam and the portal opens again", x.execute("SELECT status FROM attempts WHERE id = ?", (et["id"],)).fetchone()[0] in ("submitted", "evaluated") and k.get("/student", follow=False).status_code == 200)
     wb = load_workbook(io.BytesIO(p.get(f"/parent/attempt/{at['id']}/download").data)); ws = wb["Evaluation"]; hdr = [v.value for v in ws[1]]
     for row in range(2, ws.max_row + 1):
-        mx = ws.cell(row, hdr.index("Max Marks") + 1).value; ws.cell(row, hdr.index("Marks Awarded") + 1, value=mx); ws.cell(row, hdr.index("Feedback") + 1, value="Well done")
+        mx = ws.cell(row, hdr.index("Max marks") + 1).value; ws.cell(row, hdr.index("Marks awarded") + 1, value=mx); ws.cell(row, hdr.index("Feedback") + 1, value="Well done")
     bb = io.BytesIO(); wb.save(bb); bb.seek(0)
     h = p.text(p.post("/parent/upload-evaluation", {"csrf": p.csrf("/parent/upload-evaluation"), "file": (bb, "marked.xlsx")}, content_type="multipart/form-data"))
     check("The parent marks the homework with the spreadsheet", x.execute("SELECT status FROM attempts WHERE id = ?", (at["id"],)).fetchone()[0] == "evaluated")

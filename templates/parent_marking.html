@@ -15,7 +15,7 @@
   {% else %}<p class="empty">Nothing is waiting to be marked.</p>{% endif %}</section>
 <section class="card step"><h2><span class="stepno">2</span> Ask Claude to mark it</h2>
   <p>Upload the Excel file to Claude with this prompt:</p>
-  <pre class="prompt" id="mark-prompt">This Excel file has my child's answers. For every row, fill in 'Marks Awarded' (never more than 'Max Marks', following the 'Mark Scheme'), 'Feedback' (short and kind, written to my child) and 'Model Answer'. Rough work and drawings are mentioned in the answer. Don't change any other column, and don't add or remove rows. Give me back the same Excel file.</pre>
+  <pre class="prompt" id="mark-prompt">{{ claude_prompt() }}</pre>
   <button class="btn small ghost" type="button" data-copy="mark-prompt">Copy the prompt</button></section>
 <section class="card step"><h2><span class="stepno">3</span> Upload the marked file</h2>
   <form method="post" action="{{ url_for('parent_upload_eval') }}" enctype="multipart/form-data" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">

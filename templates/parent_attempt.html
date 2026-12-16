@@ -3,10 +3,10 @@
 <p class="crumbs"><a href="{{ url_for('parent_results') }}">Results</a> / {{ a.subject }}</p>
 <h1>{{ a.code }}{% if a.title %}: {{ a.title }}{% endif %}</h1>{% set i_ = att_ids(a.id) %}<p class="idline">Test ID <code>{{ i_.test }}</code> · Attempt ID <code>{{ i_.attempt }}</code></p>
 <section class="sheet">
-  <p>{{ status(a) }} Attempt {{ a.attempt_no }}. Started {{ fmt_time(a.started_at) }}{% if a.submitted_at %}, handed in {{ fmt_time(a.submitted_at) }}{% endif %}.
-  {% if a.eval_source %}<span class="muted">Marked by: {{ {'auto': 'automatic (multiple choice)', 'claude_upload': 'Claude (uploaded file)', 'claude_api': 'Claude (live)', 'manual': 'parent'}.get(a.eval_source, a.eval_source) }}.</span>{% endif %}</p>
+  <p>{{ status(a) }} {% if pos[0] %}Attempt {{ pos[0] }} of {{ pos[1] }}{% else %}Unfinished attempt{% endif %}. Started {{ fmt_time(a.started_at) }}{% if a.submitted_at %}, handed in {{ fmt_time(a.submitted_at) }}{% endif %}.
+  {% if a.eval_source %}<span class="muted">{{ src_labels.get(a.eval_source, a.eval_source)|capfirst }}.</span>{% endif %}</p>
   {% if a.ended_early %}<p class="flash flash-error">Ended early: {{ a.end_reason }}. It can be marked as it is.</p>{% endif %}
-  {% if a.status == 'in_progress' %}<form method="post" action="{{ url_for('parent_close_attempt', tid=a.id) }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small ghost" data-confirm="Close this unfinished work and hand it in for marking?">Close and hand in for marking</button></form>{% endif %}
+  {% if a.status == 'in_progress' and not read_only %}<form method="post" action="{{ url_for('parent_close_attempt', tid=a.id) }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small ghost" data-confirm="Close this unfinished work and hand it in for marking?">Close and hand in for marking</button></form>{% endif %}
   {% if a.mode == 'exam' %}<p class="muted small">Taken in exam mode{% if a.left_page %}: left the exam page {{ a.left_page }} time{{ '' if a.left_page == 1 else 's' }}{% else %}, without leaving the exam page{% endif %}.</p>{% endif %}
   {% if a.submitted_at %}<div class="timebox">
     <div><span class="lbl">Time taken</span><strong>{{ fmt_mmss(a.time_spent) }}</strong>{% if a.time_limit %} <span class="muted">of {{ a.time_limit }} min</span>{% endif %}</div>
@@ -18,35 +18,66 @@
   <div class="tscroll"><table class="data"><thead><tr><th>Section</th><th>Answered</th><th>Marks</th><th></th></tr></thead>
     <tbody>{% for s in secs %}<tr><td>{{ s.name }}</td><td>{{ s.answered }} of {{ s.total }}</td><td>{% if s.marked == s.total %}{{ '%g'|format(s.got) }} / {{ '%g'|format(s.max) }}{% else %}{{ s.marked }} of {{ s.total }} marked{% endif %}</td><td class="w-bar">{% if s.marked == s.total %}{{ bar(pct(s.got, s.max)) }}{% endif %}</td></tr>{% endfor %}</tbody></table></div>
   <div class="actions">
-    {% if a.status != 'in_progress' %}<a class="btn" href="{{ url_for('parent_download_one', tid=a.id) }}">Download Excel for Claude</a>
+    {% if a.status != 'in_progress' and not read_only %}<a class="btn" href="{{ url_for('parent_download_one', tid=a.id) }}">Download Excel for Claude</a>
     <a class="btn ghost" href="{{ url_for('parent_upload_eval') }}">Upload Claude's evaluation</a>
     {% set kc = claude_key_choices(a.student_id) %}{% if kc %}<form method="post" action="{{ url_for('parent_claude_mark') }}" class="inline-form claudenow"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="tid" value="{{ a.id }}">
   <label>Claude key <select name="keyref">{% for v, l in kc %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></label> <button class="btn small">Mark with Claude now</button></form>{% endif %}{% endif %}
   </div>
-  {% if prev|length > 1 %}<p class="muted small">All attempts at this work: {% for p in prev %}<a href="{{ url_for('parent_attempt', tid=p.id) }}">attempt {{ p.attempt_no }}{% if p.status == 'evaluated' %} ({{ pct(p.score, p.max_score) }}%){% endif %}</a>{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+  {% if prev|length > 1 %}<p class="muted small">All attempts at this work:</p><ul class="attempt-list">{% for p in prev %}<li>{% set lbl = ('Attempt ' ~ p.pos) if p.pos else 'Unfinished' %}{% if p.id == a.id %}<span class="here" aria-current="page">{{ lbl }} (this one)</span>{% else %}<a href="{{ url_for('parent_attempt', tid=p.id) }}">{{ lbl }}</a>{% endif %}{% if p.status == 'evaluated' %} <span class="muted small">{{ pct(p.score, p.max_score) }}%</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
 </section>
-<form method="post">
-<input type="hidden" name="csrf" value="{{ csrf }}">
+{% if not read_only %}<form method="post">
+<input type="hidden" name="csrf" value="{{ csrf }}">{% endif %}
 <section class="sheet">
   <h2>Answers and marks</h2>
-  <p class="muted small">You can type or correct marks yourself. Marks from Claude's uploaded file appear here too.</p>
+  {% if read_only %}<p class="muted small">View only: this account can see marks and feedback, but can't change them.</p>
+  {% else %}<p class="muted small">Every way of marking ends up here: Claude's uploaded file, Claude marking now, one-at-a-time marking and your own marks. Change anything and save; your child sees the newest marking.</p>{% endif %}
   {% set ns = namespace(shared='') %}
   {% for d in qs %}
     {{ question(d, 'parent', ns.shared) }}{% set ns.shared = d.shared %}
     <div class="marking">
-      <label>Marks <input class="mark-in" name="m{{ d.id }}" value="{{ '%g'|format(d.got) if d.got is not none else '' }}" inputmode="decimal"> / {{ '%g'|format(d.marks) }}</label>
+    {% if read_only %}
+      <p class="ro"><span class="lbl">Marks</span>{% if d.got is not none %}{{ '%g'|format(d.got) }} / {{ '%g'|format(d.marks) }}{% else %}Not marked yet{% endif %}</p>
+      {% if d.feedback %}<div class="fb"><span class="lbl">Feedback</span>{{ md(d.feedback)|safe }}</div>{% endif %}
+      {% if d.deductions %}<div class="deds"><span class="lbl">Where the marks went</span><ul>{% for x in d.deductions %}<li><span class="ded-n">−{{ '%g'|format(x.marks_lost) }}</span><span>{{ x.reason }}</span></li>{% endfor %}</ul></div>{% endif %}
+      {% if d.model_answer %}<div class="model"><span class="lbl">Model answer</span>{{ md(d.model_answer)|safe }}</div>{% endif %}
+    {% else %}
+      <label>Marks <input class="mark-in" name="m{{ d.id }}" value="{{ '%g'|format(d.got) if d.got is not none else '' }}" inputmode="decimal" aria-label="Marks for {{ d.qno }}"> / {{ '%g'|format(d.marks) }}</label>
       <label>Feedback <textarea name="f{{ d.id }}" rows="2">{{ d.feedback or '' }}</textarea></label>
-      {% if d.model_answer %}<div class="model"><span class="lbl">Model answer from Claude</span>{{ md(d.model_answer)|safe }}</div>{% endif %}
+      {% if d.marks %}<label>Where the marks went <span class="hint">One line for each mark lost, like <code>-1: no units given</code>. Together they should come to the marks lost. Leave empty if none.</span>
+        <textarea class="dedin" name="ded{{ d.id }}" rows="{{ [2, (d.deductions|length) + 1]|max }}" placeholder="-1: no units given">{{ d.deductions_text }}</textarea></label>{% endif %}
+      <details class="modelbox"{% if d.model_answer %} open{% endif %}><summary>Model answer{% if not d.model_answer %} (optional){% endif %}</summary>
+        <label><span class="sr-only">Model answer for {{ d.qno }}</span><textarea class="modin" name="mod{{ d.id }}" rows="3" placeholder="What a full-mark answer looks like. Your child sees it once the work is marked.">{{ d.model_answer or '' }}</textarea></label></details>
+    {% endif %}
     </div>
   {% endfor %}
 </section>
 <section class="sheet">
   <h2>Overall feedback</h2>
+  {% if read_only %}
+    {% for lbl, v in [('Strengths', a.strengths), ('Areas to improve', a.improvements), ('Overall feedback', a.overall)] if v %}<div class="fb"><span class="lbl">{{ lbl }}</span>{{ md(v)|safe }}</div>{% else %}<p class="muted">None yet.</p>{% endfor %}
+  {% else %}
   <label class="block">Strengths <textarea name="strengths" rows="3">{{ a.strengths or '' }}</textarea></label>
   <label class="block">Areas to improve <textarea name="improvements" rows="3">{{ a.improvements or '' }}</textarea></label>
   <label class="block">Overall feedback <textarea name="overall" rows="3">{{ a.overall or '' }}</textarea></label>
   <button class="btn">Save marks and feedback</button>
+  {% endif %}
 </section>
-</form>
-<form method="post" action="{{ url_for('parent_delete_attempt', tid=a.id) }}" class="danger-zone"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small danger" data-confirm="Delete this attempt and its answers for good?">Delete this attempt</button></form>
+{% if not read_only %}</form>{% endif %}
+{% if hist %}
+<section class="sheet">
+  <h2>Marking history</h2>
+  <p class="muted small">Each time this work was marked or changed. Your child sees the current one; earlier ones are kept here.</p>
+  <div class="tscroll"><table class="data evhist">
+    <thead><tr><th>When</th><th>How</th><th>By</th><th class="num">Score</th><th>Details</th></tr></thead>
+    <tbody>{% for e in hist %}<tr class="{{ 'old' if e.superseded_at }}">
+      <td class="nowrap">{{ fmt_time(e.created_at) }}</td>
+      <td>{{ e.label|capfirst }}{% if not e.superseded_at %} <span class="tag tag-done">Current</span>{% endif %}{% if e.file_name %}<br><span class="muted small">{{ e.file_name }}</span>{% endif %}</td>
+      <td>{{ e.by_name or ('Claude' if e.source in ('claude_api', 'claude_upload') else ('Automatic' if e.source == 'auto' else '')) }}</td>
+      <td class="num">{% if e.score is not none %}{{ '%g'|format(e.score) }} / {{ '%g'|format(e.max_score) }}{% elif e.snapshot %}Part marked{% endif %}</td>
+      <td>{% set sq = (e.snap or {}).get('questions', {}) %}{% if sq %}<details><summary>Marks then</summary><ul class="snap">{% for d in qs %}{% set r = sq.get(d.id|string) %}{% if r %}<li>{{ d.qno }}: {% if r.marks is not none %}{{ '%g'|format(r.marks) }} / {{ '%g'|format(d.marks) }}{% else %}not marked{% endif %}{% if r.deductions %} <span class="muted small">({% for x in r.deductions %}−{{ '%g'|format(x[0]) }} {{ x[1] }}{{ '; ' if not loop.last }}{% endfor %})</span>{% endif %}</li>{% endif %}{% endfor %}</ul></details>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+{% if not read_only %}<form method="post" action="{{ url_for('parent_delete_attempt', tid=a.id) }}" class="danger-zone"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small danger" data-confirm="Delete this attempt and its answers for good?">Delete this attempt</button></form>{% endif %}
 {% endblock %}

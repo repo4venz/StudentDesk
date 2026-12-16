@@ -114,7 +114,7 @@ def test_excel_round_trip_and_refused_files(site, page, tmp_path):
 
     def variant(change):
         wb = load_workbook(io.BytesIO(raw)); e = wb["Evaluation"]; h = [c.value for c in e[1]]
-        for r in range(2, e.max_row + 1): e.cell(r, h.index("Marks Awarded") + 1, value=1)
+        for r in range(2, e.max_row + 1): e.cell(r, h.index("Marks awarded") + 1, value=1)
         change(e, h); p = tmp_path / f"marks-{len(list(tmp_path.iterdir()))}.xlsx"; wb.save(p); return p
 
     def upload(path):
@@ -126,7 +126,7 @@ def test_excel_round_trip_and_refused_files(site, page, tmp_path):
 
     def dup(e, h): e.append([c.value for c in e[2]])
     bad = {"mismatched test ID": lambda e, h: e.cell(2, h.index("Test ID") + 1, value="TST-20200101-AAAA"),
-           "out of range": lambda e, h: e.cell(2, h.index("Marks Awarded") + 1, value=999),
+           "out of range": lambda e, h: e.cell(2, h.index("Marks awarded") + 1, value=999),
            "duplicate row": dup,
            "another family's attempt": lambda e, h: e.cell(2, h.index("Attempt ID") + 1, value=other_att)}
     for why, change in bad.items():

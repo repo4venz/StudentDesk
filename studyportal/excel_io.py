@@ -369,19 +369,33 @@ def export_questions(con, assessment_ids):
     bio = io.BytesIO(); wb.save(bio); return bio.getvalue()
 
 # ---------------------------------------------------------------- answers for Claude
-ECOLS = ["Test ID", "Attempt ID", "Student ID", "Subject", "Assessment", "Type", "Type Code", "Submitted", "Section", "Q No", "Question ID", "Question", "Max Marks", "Mark Scheme",
-         "Student Answer", "Marks Awarded", "Feedback", "Model Answer"]
-SCOLS = ["Test ID", "Attempt ID", "Assessment", "Max Marks", "Marks Obtained", "Strengths", "Areas to Improve", "Overall Feedback"]
-DCOLS = ["Test ID", "Attempt ID", "Student ID", "Subject", "Assessment", "Type", "Type Code", "Questions", "Max Marks", "Submitted"]
-FORMAT = "Student Desk evaluation workbook, format 2"
+# Format 3 (portal 38): headers in sentence case (the importer ignores case, so format 2 files still import), columns A to R unchanged,
+# and S to W added: the reasons for each mark lost (filled in by Claude), the rough work, whether there's a drawing, how sure the student was
+# and whether they flagged the question.
+ECOLS = ["Test ID", "Attempt ID", "Student ID", "Subject", "Assessment", "Type", "Type code", "Submitted", "Section", "Q no", "Question ID", "Question", "Max marks", "Mark scheme",
+         "Student answer", "Marks awarded", "Feedback", "Model answer", "Mark deductions", "Rough work", "Drawing", "Confidence", "Flagged for review"]
+SCOLS = ["Test ID", "Attempt ID", "Assessment", "Max marks", "Marks obtained", "Strengths", "Areas to improve", "Overall feedback"]
+DCOLS = ["Test ID", "Attempt ID", "Student ID", "Subject", "Assessment", "Type", "Type code", "Questions", "Max marks", "Submitted"]
+FORMAT = "Student Desk evaluation workbook, format 3"
+FILL_COLS = (16, 19)                                    # P to S: Marks awarded, Feedback, Model answer, Mark deductions
 
-CLAUDE_PROMPT = ("You are an experienced UK secondary-school science teacher. This Excel file contains a Year 7 student's answers. "
-    "On the 'Evaluation' sheet, for every row: (1) fill 'Marks Awarded' with a whole or half mark between 0 and 'Max Marks', using the 'Mark Scheme'; "
-    "(2) fill 'Feedback' with a short, kind explanation of why marks were given or lost, written to the student; "
-    "(3) fill 'Model Answer' with an answer that would get full marks. Accept correct answers in the student's own words and ignore spelling unless the word itself is being tested. "
-    "Unanswered questions get 0. On the 'Summary' sheet, fill 'Strengths', 'Areas to Improve' and 'Overall Feedback' for each attempt (leave 'Marks Obtained': it adds up by itself). "
-    "Do not change any other column, the sheet names or the column headings. Give the completed Excel file back so I can upload it to the study portal. "
-    "After the file, also write a short report for the parent: the score per section, the strengths, the weak areas and three next steps.")
+
+def claude_prompt(context=""):
+    """The one marking prompt (workbook, Marking page and the email to parents all use it). `context` names the subjects and school year."""
+    return ("You are an experienced, encouraging UK secondary-school teacher. This Excel file contains a student's answers" + (f" ({context})" if context else "") + ". "
+        "On the 'Evaluation' sheet, for every row: (1) fill 'Marks awarded' with a whole or half mark between 0 and 'Max marks', using the 'Mark scheme'; "
+        "(2) fill 'Mark deductions' with one line for every mark lost, written as '-1: the reason' (the numbers must add up to 'Max marks' minus 'Marks awarded'; "
+        "leave it empty when full marks are given); (3) fill 'Feedback' with a short, kind comment to the student about the answer; "
+        "(4) fill 'Model answer' with an answer that would get full marks, explaining what earns each mark. "
+        "Use 'Rough work' and 'Drawing' to see the student's method, and 'Confidence' to see how sure they were: when they were sure but wrong, say what to check next time. "
+        "Accept correct answers in the student's own words and ignore spelling unless the word itself is being tested. Unanswered questions get 0. "
+        "On the 'Summary' sheet, fill 'Strengths', 'Areas to improve' and 'Overall feedback' for each attempt (leave 'Marks obtained': it adds up by itself). "
+        "Do not change any other column, the sheet names or the column headings. Give the completed Excel file back so I can upload it to Student Desk. "
+        "After the file, also write a short report for the parent: the score per section, the strengths, the weak areas, any answers the student was sure of "
+        "but got wrong, and three next steps.")
+
+
+CLAUDE_PROMPT = claude_prompt()
 
 def question_as_text(q):
     t = (q["shared"] + "\n" if q["shared"] else "") + (q["text"] or "")
@@ -397,57 +411,68 @@ def question_as_text(q):
     if q["images"]: t += "\n[This question has a picture or diagram]"
     return re.sub(r"\*\*", "", t)
 
-def export_attempts(con, attempt_ids):
+def export_attempts(con, attempt_ids, settings=None):
     """One workbook for Claude: a Details sheet (the IDs of every attempt in it), the Evaluation sheet (one row per question, each carrying the test ID,
-    attempt ID, student ID and question ID) and a Summary sheet. The portal checks every one of those IDs when the file comes back."""
-    from . import ids as _ids
+    attempt ID, student ID and question ID, the student's rough work, whether they drew something, how sure they were and whether they flagged it)
+    and a Summary sheet. The portal checks every one of those IDs when the file comes back."""
+    from . import ids as _ids, grading as _g
     _ids.ensure(con, datetime.date.today().strftime("%Y%m%d"))
+    rows = [con.execute("SELECT t.*, x.code, x.title, x.kind, s.name AS subject, u.username, u.year FROM attempts t JOIN assessments x ON x.id = t.assessment_id "
+                        "JOIN subjects s ON s.id = x.subject_id JOIN users u ON u.id = t.student_id WHERE t.id = ?", (aid,)).fetchone() for aid in attempt_ids]
+    rows = [r for r in rows if r]
+    ctx = ", ".join(sorted({r["subject"] for r in rows})) + ("; " + ", ".join(sorted({r["year"] for r in rows if r["year"]})) if any(r["year"] for r in rows) else "")
     wb = Workbook(); ins = wb.active; ins.title = "How to use"
     _instructions(ins, "Evaluate with Claude", [
         "1. Open claude.ai, start a new chat and attach this Excel file.", "2. Copy the prompt below into the chat and send it.",
         "3. Download the completed Excel file that Claude gives back.", "4. In the portal, go to Evaluate > Upload an evaluation, then select that file.",
-        "Prompt to copy:", CLAUDE_PROMPT,
+        "Prompt to copy:", claude_prompt(ctx),
         "Yellow columns are for Claude to fill in. Please don't change the other columns: the portal checks Test ID, Attempt ID and Question ID on every row, "
-        "and refuses the whole file (changing nothing) if any of them doesn't match, or if a mark is more than Max Marks."])
-    ins["A8"].alignment = Alignment(wrap_text=True, vertical="top"); ins.row_dimensions[8].height = 150
+        "and refuses the whole file (changing nothing) if any of them doesn't match, if a mark is more than Max marks, or if the mark deductions add up to more "
+        "than the question is worth. A blank yellow cell keeps what the portal already has."])
+    ins["A8"].alignment = Alignment(wrap_text=True, vertical="top"); ins.row_dimensions[8].height = 190
     det = wb.create_sheet("Details"); det.append(["Format", FORMAT]); det.append(["Exported", datetime.datetime.now().strftime("%Y-%m-%d %H:%M")]); det.append([]); det.append(DCOLS)
     ws = wb.create_sheet("Evaluation"); ws.append(ECOLS); sm = wb.create_sheet("Summary"); sm.append(SCOLS)
-    for aid in attempt_ids:
-        a = con.execute("SELECT t.*, x.code, x.title, x.kind, s.name AS subject, u.username FROM attempts t JOIN assessments x ON x.id = t.assessment_id "
-                        "JOIN subjects s ON s.id = x.subject_id JOIN users u ON u.id = t.student_id WHERE t.id = ?", (aid,)).fetchone()
-        if not a: continue
-        nq = 0
-        for q in con.execute("SELECT q.*, r.answer AS given, r.working, (r.drawing IS NOT NULL AND r.drawing != '') AS drew, r.marks AS got, r.feedback, r.model_answer FROM questions q LEFT JOIN responses r ON r.question_id = q.id "
-                             "AND r.attempt_id = ? WHERE q.assessment_id = ? ORDER BY q.pos", (aid, a["assessment_id"])):
+    formulas = set()
+    for a in rows:
+        nq = 0; deds = _g.deductions_for(con, a["id"])
+        for q in con.execute("SELECT q.*, r.answer AS given, r.working, (r.drawing IS NOT NULL AND r.drawing != '') AS drew, r.marks AS got, r.feedback, r.model_answer, "
+                             "r.confidence, r.flagged FROM questions q LEFT JOIN responses r ON r.question_id = q.id "
+                             "AND r.attempt_id = ? WHERE q.assessment_id = ? ORDER BY q.pos", (a["id"], a["assessment_id"])):
             scheme = q["answer"]
             if q["qtype"] == "MCQ":
                 opts = json.loads(q["options"] or "[]"); k = "ABCD".find((q["answer"] or "?")[:1]); scheme = f"{q['answer']}: {opts[k]}" if 0 <= k < len(opts) else q["answer"]
-            given = (q["given"] or "") + (f"\n[Rough work] {q['working']}" if q["working"] else "") + ("\n[The student also drew a picture: see it in the portal]" if q["drew"] else "")
+            given = q["given"] or ""
             if q["qtype"] == "MCQ" and given:
                 opts = json.loads(q["options"] or "[]"); k = "ABCD".find(given[:1]); given = f"{given}: {opts[k]}" if 0 <= k < len(opts) else given
             ws.append([a["test_id"], a["attempt_id"], a["username"], a["subject"], f"{a['code']}: {a['title'] or ''}", a["kind"], _ids.type_code(a["kind"]), a["submitted_at"] or "",
-                       q["section"], q["qno"], q["uid"] or f"Q{q['id']}", question_as_text(q), q["marks"], scheme, given or "(not answered)", q["got"], q["feedback"] or "", q["model_answer"] or ""])
+                       q["section"], q["qno"], q["uid"] or f"Q{q['id']}", question_as_text(q), q["marks"], scheme, given or "(not answered)", q["got"], q["feedback"] or "", q["model_answer"] or "",
+                       _g.format_deductions(deds.get(q["id"])), q["working"] or "", f"Yes: open {a['attempt_id']} in Student Desk to see it" if q["drew"] else "No",
+                       _g.confidence_label(settings or {}, q["confidence"]) if q["confidence"] else "", "Yes" if q["flagged"] else ""])
             nq += 1
         det.append([a["test_id"], a["attempt_id"], a["username"], a["subject"], f"{a['code']}: {a['title'] or ''}", a["kind"], _ids.type_code(a["kind"]), nq, a["max_score"] or "", a["submitted_at"] or ""])
-        sm.append([a["test_id"], a["attempt_id"], f"{a['code']}: {a['title'] or ''}", a["max_score"] or "", f"=SUMIFS(Evaluation!P:P,Evaluation!B:B,B{sm.max_row + 1})",
+        r_ = sm.max_row + 1
+        sm.append([a["test_id"], a["attempt_id"], f"{a['code']}: {a['title'] or ''}", a["max_score"] or "", f"=SUMIFS(Evaluation!P:P,Evaluation!B:B,B{r_})",
                    a["strengths"] or "", a["improvements"] or "", a["overall"] or ""])
+        formulas.add((sm.title, f"E{r_}"))
     _style_header(det, len(DCOLS), row=4); _body(det, 5, len(DCOLS), [20, 20, 14, 14, 30, 14, 10, 10, 10, 18])
-    _style_header(ws, len(ECOLS)); _body(ws, 2, len(ECOLS), [20, 20, 12, 11, 26, 12, 9, 17, 20, 7, 16, 60, 8, 45, 45, 10, 45, 45])
+    _style_header(ws, len(ECOLS)); _body(ws, 2, len(ECOLS), [20, 20, 12, 11, 26, 12, 9, 17, 20, 7, 16, 60, 8, 45, 45, 10, 45, 45, 40, 40, 16, 12, 10])
     _style_header(sm, len(SCOLS)); _body(sm, 2, len(SCOLS), [20, 20, 30, 10, 12, 45, 45, 55])
-    for row in ws.iter_rows(min_row=2, min_col=16, max_col=18):
+    for row in ws.iter_rows(min_row=2, min_col=FILL_COLS[0], max_col=FILL_COLS[1]):
         for c in row: c.fill = FILL
     for row in sm.iter_rows(min_row=2, min_col=6, max_col=8):
         for c in row: c.fill = FILL
     for w in (ws, sm): w.freeze_panes = "C2"
-    bio = io.BytesIO(); defuse(wb); wb.save(bio); return bio.getvalue()
+    bio = io.BytesIO(); defuse(wb, keep=formulas); wb.save(bio); return bio.getvalue()
 
 
-def import_evaluation(con, xlsx_bytes, allowed_students=None):
+def import_evaluation(con, xlsx_bytes, allowed_students=None, by_user=None, file_name=None, settings=None):
     """Reads Claude's completed workbook. Every row is checked first (test ID, attempt ID and question ID must match the portal and each other,
-    marks must be between 0 and the question's maximum, each answer marked once). If anything is wrong nothing is changed and every problem is listed;
-    otherwise all the marks are saved together. Files from before version 33 (numeric attempt IDs, no test or question IDs) are still accepted."""
-    from . import ids as _ids
-    fail = lambda msg: {"ok": False, "errors": [msg], "updated": [], "rejected": True}
+    marks must be between 0 and the question's maximum, each answer marked once, mark deductions readable and not more than the question is worth).
+    If anything is wrong nothing is changed and every problem is listed; otherwise all the marks are saved together, and each attempt's marking is
+    recorded (who uploaded which file). A blank Feedback, Model answer or Mark deductions cell keeps what the portal already has. Files from before
+    version 38 (format 2, Title Case headers, no Mark deductions column) and before version 33 (numeric attempt IDs, no test or question IDs) are still accepted."""
+    from . import ids as _ids, grading as _g
+    fail = lambda msg: {"ok": False, "errors": [msg], "updated": [], "completed": [], "rejected": True}
     try: wb = load_workbook(io.BytesIO(xlsx_bytes), data_only=False)
     except Exception: return fail("This is not an Excel (.xlsx) file.")
     if "Evaluation" not in wb.sheetnames: return fail("The file has no 'Evaluation' sheet. Upload the file Claude completed from the portal download.")
@@ -456,19 +481,21 @@ def import_evaluation(con, xlsx_bytes, allowed_students=None):
         for i, h in enumerate(hdr):
             if h.lower() == name.lower(): return i
         return None
-    it, ia, iq, iqid, im, ifb, imod = col("Test ID"), col("Attempt ID"), col("Q No"), col("Question ID"), col("Marks Awarded"), col("Feedback"), col("Model Answer")
+    it, ia, iq, iqid, im, ifb, imod, ided = (col("Test ID"), col("Attempt ID"), col("Q no"), col("Question ID"), col("Marks awarded"), col("Feedback"), col("Model answer"),
+                                             col("Mark deductions"))
     if ia is None or im is None or (iq is None and iqid is None):
-        return fail("The Evaluation sheet needs the columns 'Attempt ID', 'Marks Awarded' and 'Question ID' (or 'Q No'). Use the file exactly as the portal made it.")
+        return fail("The Evaluation sheet needs the columns 'Attempt ID', 'Marks awarded' and 'Question ID' (or 'Q no'). Use the file exactly as the portal made it.")
     errors, plan, seen, blanks = [], [], set(), []
     cell = lambda row, i: _s(row[i]) if i is not None and i < len(row) else ""
+    keep = lambda v: v[:4000] if v != "" else _g.KEEP
     for rn, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
         if cell(row, ia) == "": continue
         raw = cell(row, ia); key = _ids.normalise(raw)
         if key and key.startswith("ATT"): a = con.execute("SELECT * FROM attempts WHERE attempt_id = ?", (key,)).fetchone()
         elif re.fullmatch(r"\d+(\.0)?", raw): a = con.execute("SELECT * FROM attempts WHERE id = ?", (int(float(raw)),)).fetchone()
         else: errors.append(f"Row {rn}, Attempt ID: '{raw[:30]}' isn't an attempt ID (they look like ATT-20261214-M9P4)."); continue
-        if not a: errors.append(f"Row {rn}, Attempt ID: {raw[:30]} isn't in the portal."); continue
-        if allowed_students is not None and a["student_id"] not in allowed_students: errors.append(f"Row {rn}, Attempt ID: {raw[:30]} belongs to a child who isn't linked to your account."); continue
+        if not a or (allowed_students is not None and a["student_id"] not in allowed_students):     # the same answer either way: another family's IDs aren't confirmed (V38-B8)
+            errors.append(f"Row {rn}, Attempt ID: {raw[:30]} isn't in the portal as one of your children's attempts."); continue
         tv = cell(row, it)
         if tv and _ids.normalise(tv) != (a["test_id"] or "").upper(): errors.append(f"Row {rn}, Test ID: {tv[:30]} doesn't belong to attempt {a['attempt_id'] or raw}."); continue
         if a["status"] == "in_progress": errors.append(f"Row {rn}: attempt {a['attempt_id'] or raw} is still being worked on, so it can't be marked yet."); continue
@@ -480,58 +507,68 @@ def import_evaluation(con, xlsx_bytes, allowed_students=None):
             if qno_v and qno_v != (q["qno"] or ""): errors.append(f"Row {rn}: Question ID {qid_v[:30]} is question {q['qno']}, not {qno_v[:10]}. Don't change the ID columns."); continue
         else:
             q = con.execute("SELECT id, qno, marks FROM questions WHERE assessment_id = ? AND qno = ?", (a["assessment_id"], qno_v)).fetchone()
-            if not q: errors.append(f"Row {rn}, Q No: question {qno_v[:10]} isn't in this attempt's test."); continue
+            if not q: errors.append(f"Row {rn}, Q no: question {qno_v[:10]} isn't in this attempt's test."); continue
         if (a["id"], q["id"]) in seen: errors.append(f"Row {rn}: question {q['qno']} of attempt {a['attempt_id'] or raw} is marked twice in this file."); continue
         seen.add((a["id"], q["id"]))
         mv = row[im] if im < len(row) else None
         if mv in (None, ""): blanks.append(f"Row {rn}: question {q['qno']} of {a['attempt_id'] or raw} has no mark yet, so it was left unmarked."); continue
-        try: mv = float(str(mv).split("/")[0].strip())
-        except ValueError: errors.append(f"Row {rn}, Marks Awarded: '{str(mv)[:12]}' isn't a number."); continue
-        if mv < 0 or mv > (q["marks"] or 0): errors.append(f"Row {rn}, Marks Awarded: {mv:g} is outside 0 to {q['marks'] or 0:g} for question {q['qno']}."); continue
-        plan.append((a["id"], q["id"], mv, cell(row, ifb)[:4000], cell(row, imod)[:4000]))
-    if errors: return {"ok": False, "errors": errors, "updated": [], "rejected": True, "rows": 0, "warnings": blanks}
+        try: mv = float(str(mv).split("/")[0].strip().replace(",", "."))
+        except ValueError: errors.append(f"Row {rn}, Marks awarded: '{str(mv)[:12]}' isn't a number."); continue
+        if mv < 0 or mv > (q["marks"] or 0): errors.append(f"Row {rn}, Marks awarded: {mv:g} is outside 0 to {q['marks'] or 0:g} for question {q['qno']}."); continue
+        deds = _g.KEEP; dv = cell(row, ided)
+        if dv:
+            deds, bad = _g.parse_deductions(dv)
+            if bad: errors.append(f"Row {rn}, Mark deductions: " + "; ".join(bad) + "."); continue
+            errs, warns = _g.check_deductions(deds, mv, q["marks"])
+            if errs: errors.append(f"Row {rn}, Mark deductions: " + "; ".join(errs) + "."); continue
+            blanks += [f"Row {rn}: question {q['qno']} of {a['attempt_id'] or raw}: {w}." for w in warns]
+        plan.append((a["id"], q["id"], mv, keep(cell(row, ifb)), keep(cell(row, imod)), deds))
+    if errors: return {"ok": False, "errors": errors, "updated": [], "completed": [], "rejected": True, "rows": 0, "warnings": blanks}
     if not plan: return fail("The Evaluation sheet has no marked rows.")
-    touched = set()
-    for aid, qid, mv, fb, mod in plan:                                  # all checks passed: every mark is saved together, in this one transaction
-        con.execute("INSERT INTO responses(attempt_id, question_id, marks, feedback, model_answer) VALUES (?,?,?,?,?) ON CONFLICT(attempt_id, question_id) DO UPDATE SET "
-                    "marks = excluded.marks, feedback = excluded.feedback, model_answer = excluded.model_answer", (aid, qid, mv, fb, mod))
-        touched.add(aid)
+    evs = {}
+    for aid, qid, mv, fb, mod, deds in plan:                            # all checks passed: every mark is saved together, in this one transaction
+        if aid not in evs: evs[aid] = _g.begin(con, aid, "claude_upload", by_user, file_name, xlsx_bytes)
+        _g.record(con, aid, qid, "claude_upload", by_user, evs[aid], marks=mv, feedback=fb, model_answer=mod, deductions=deds)
     if "Summary" in wb.sheetnames:
         sws = wb["Summary"]; sh = [_s(c.value).lower() for c in sws[1]]
         sc = lambda name: sh.index(name.lower()) if name.lower() in sh else None
-        i0, i1, i2, i3 = sc("Attempt ID"), sc("Strengths"), sc("Areas to Improve"), sc("Overall Feedback")
+        i0, i1, i2, i3 = sc("Attempt ID"), sc("Strengths"), sc("Areas to improve"), sc("Overall feedback")
         if i0 is not None:
             for row in sws.iter_rows(min_row=2, values_only=True):
                 raw = _s(row[i0]) if i0 < len(row) else ""; key = _ids.normalise(raw)
                 r = con.execute("SELECT id FROM attempts WHERE attempt_id = ?", (key,)).fetchone() if key else (con.execute("SELECT id FROM attempts WHERE id = ?", (int(float(raw)),)).fetchone() if re.fullmatch(r"\d+(\.0)?", raw) else None)
-                if r and r["id"] in touched:
-                    con.execute("UPDATE attempts SET strengths = ?, improvements = ?, overall = ? WHERE id = ?",
-                                (_s(row[i1])[:4000] if i1 is not None else "", _s(row[i2])[:4000] if i2 is not None else "", _s(row[i3])[:4000] if i3 is not None else "", r["id"]))
-    updated = []
-    for aid in sorted(touched):
-        complete, got, mx = db.recompute_attempt(con, aid)
+                if r and r["id"] in evs:
+                    for col_, i_ in (("strengths", i1), ("improvements", i2), ("overall", i3)):
+                        v = _s(row[i_])[:4000] if i_ is not None and i_ < len(row) else ""
+                        if v: con.execute(f"UPDATE attempts SET {col_} = ? WHERE id = ?", (v, r["id"]))
+    updated, completed = [], []
+    for aid in sorted(evs):
+        before = con.execute("SELECT status, strengths, improvements, overall FROM attempts WHERE id = ?", (aid,)).fetchone()
+        complete, got, mx = _g.finish(con, evs[aid], aid, overall={"strengths": before["strengths"] or "", "improvements": before["improvements"] or "", "overall": before["overall"] or ""})
+        con.execute("UPDATE attempts SET evaluated_by = ? WHERE id = ?", (by_user, aid))
         label = con.execute("SELECT attempt_id FROM attempts WHERE id = ?", (aid,)).fetchone()[0] or f"Attempt {aid}"
         if complete:
-            con.execute("UPDATE attempts SET status = 'evaluated', eval_source = 'claude_upload', evaluated_at = ? WHERE id = ?", (db.now(), aid))
-            updated.append(f"{label}: {got:g} / {mx:g} ({round(100 * got / mx) if mx else 0}%)")
+            updated.append(f"{label}: {got:g} / {mx:g} ({round(100 * got / mx) if mx else 0}%)"); completed.append((aid, got, mx))
         else: updated.append(f"{label}: some questions still have no mark")
-    return {"ok": True, "errors": [], "updated": updated, "rows": len(plan), "warnings": blanks}
+    return {"ok": True, "errors": [], "updated": updated, "completed": completed, "rows": len(plan), "warnings": blanks}
 
 
 def blank_evaluation_template():
     """The layout Claude fills in when marking. Real files come from Results > Download (with the student's answers filled in)."""
     wb = Workbook(); ins = wb.active; ins.title = "How to use"
     _instructions(ins, "Evaluation template (for reference)", [
-        "Real evaluation files are made by the portal: Results > choose the work > Download for Claude. They contain the questions, mark schemes and the student's answers.",
-        "Claude fills in Marks Awarded, Feedback (why marks were lost) and Model Answer (what a full-mark answer looks like) on the Evaluation sheet,",
-        "and Strengths, To improve and Overall comment on the Summary sheet. Then upload the file at Results > Upload an evaluation.",
-        "Keep the Test ID, Attempt ID, Question ID and Q No columns exactly as they are: the portal checks them on every row, and refuses the whole file "
+        "Real evaluation files are made by the portal: Results > choose the work > Download for Claude. They contain the questions, mark schemes, the student's answers, "
+        "rough work, how sure they were and whether they flagged a question.",
+        "Claude fills in Marks awarded, Feedback, Model answer (what a full-mark answer looks like) and Mark deductions (one line per mark lost, for example '-1: no unit') "
+        "on the Evaluation sheet, and Strengths, Areas to improve and Overall feedback on the Summary sheet. Then upload the file at Results > Upload an evaluation.",
+        "Keep the Test ID, Attempt ID, Question ID and Q no columns exactly as they are: the portal checks them on every row, and refuses the whole file "
         "(changing nothing) if any of them doesn't match.",
-        "Marks Awarded must be between 0 and Max Marks."])
+        "Marks awarded must be between 0 and Max marks, and the mark deductions can't add up to more than Max marks. A blank yellow cell keeps what the portal already has."])
     det = wb.create_sheet("Details"); det.append(["Format", FORMAT]); det.append([]); det.append(DCOLS); _style_header(det, len(DCOLS), row=3)
     ws = wb.create_sheet("Evaluation"); ws.append(ECOLS); _style_header(ws, len(ECOLS))
     sm = wb.create_sheet("Summary"); sm.append(SCOLS); _style_header(sm, len(SCOLS))
     bio = io.BytesIO(); wb.save(bio); return bio.getvalue()
+
 
 def build_mixed_tests(con, year="Year 7", per_subject=2, cross=3, target=40, seed=7):
     """Real practice tests made from the question bank: mixed topics within each subject, and mixed subjects across the year.
@@ -602,11 +639,13 @@ def add_claude_sheet(con, xlsx_bytes, ids, scope):
     defuse(wb); bio = io.BytesIO(); wb.save(bio); return bio.getvalue()
 
 
-def defuse(wb):
-    """Text that looks like a spreadsheet formula (=, +, -, @) is kept as plain text, so a typed answer can never run as a formula in Excel."""
+def defuse(wb, keep=()):
+    """Text that looks like a spreadsheet formula (=, +, -, @) is kept as plain text, so a typed answer can never run as a formula in Excel.
+    `keep` lists the portal's own formulas as (sheet title, cell), which stay formulas (V38-B7: the Summary sheet's 'Marks obtained' adds up again)."""
+    keep = set(keep)
     for ws in wb.worksheets:
         for row in ws.iter_rows():
             for c in row:
-                if isinstance(c.value, str) and c.value[:1] in ("=", "+", "-", "@") and len(c.value) > 1:
+                if isinstance(c.value, str) and c.value[:1] in ("=", "+", "-", "@") and len(c.value) > 1 and (ws.title, c.coordinate) not in keep:
                     c.data_type = "s"
     return wb

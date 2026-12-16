@@ -41,7 +41,7 @@ def test_full_lifecycle(tmp_path, monkeypatch):
     x = p.get(f"/parent/attempt/{t['id']}/download"); wb = load_workbook(io.BytesIO(x.data)); e = wb["Evaluation"]; hd = [c.value for c in e[1]]
     assert tst in x.headers["Content-Disposition"] and t["attempt_id"] in x.headers["Content-Disposition"]
     for row in range(2, e.max_row + 1):                                                  # Claude marks it offline
-        e.cell(row, hd.index("Marks Awarded") + 1, value=max(0, (e.cell(row, hd.index("Max Marks") + 1).value or 1) - 1)); e.cell(row, hd.index("Feedback") + 1, value="Nearly")
+        e.cell(row, hd.index("Marks awarded") + 1, value=max(0, (e.cell(row, hd.index("Max marks") + 1).value or 1) - 1)); e.cell(row, hd.index("Feedback") + 1, value="Nearly")
     b = io.BytesIO(); wb.save(b); b.seek(0)
     page = text(p.post("/parent/upload-evaluation", {"csrf": csrf_of(p, "/parent/upload-evaluation"), "file": (b, "back.xlsx")}, content_type="multipart/form-data"))
     assert "Upload complete" in page and con.execute("SELECT status FROM attempts WHERE id = ?", (t["id"],)).fetchone()[0] == "evaluated"

@@ -6,11 +6,14 @@ from .friendly import Problem, why, details
 API_URL = "https://api.anthropic.com/v1/messages"
 MODELS = [("claude-sonnet-5-5", "Claude Sonnet 5.5 (recommended)"), ("claude-haiku-5-5", "Claude Haiku 5.5 (fastest, lowest cost)"), ("claude-opus-5-5", "Claude Opus 5.5 (most thorough)")]
 
-SYSTEM = ("You are an experienced, encouraging UK secondary-school science teacher marking a Year 7 student's work. "
+SYSTEM = ("You are an experienced, encouraging UK secondary-school teacher marking a student's work (the subject and school year are given with the work). "
           "Mark each answer strictly against its mark scheme, but accept correct answers written in the student's own words and ignore spelling unless the word itself is being tested. "
           "Give half marks only when the mark scheme allows them. An unanswered question scores 0. Write feedback directly to the student in plain, kind language. "
+          "For every mark lost, give one deduction with the marks lost and a specific reason; the deductions must add up to max_marks minus the marks given (none for full marks). "
+          "The model answer must get full marks and say what earns each mark. Use the rough work to see the method, and the confidence to see how sure the student was: "
+          "when they were sure but wrong, say what to check next time. "
           "Reply with JSON only, no other text, in exactly this form: "
-          '{"questions": [{"qno": "Q1", "marks": 1, "feedback": "...", "model_answer": "..."}], '
+          '{"questions": [{"qno": "Q1", "marks": 1, "deductions": [{"marks": 1, "reason": "..."}], "feedback": "...", "model_answer": "..."}], '
           '"strengths": "...", "improvements": "...", "overall": "..."}')
 
 RETRY = {429, 500, 502, 503, 504, 529}
@@ -51,13 +54,19 @@ def parse_json(text):
     if i < 0 or j < 0: raise Problem("Claude's reply couldn't be read. Try again; if it keeps happening, use the spreadsheet marking instead.", "No JSON in Claude's reply")
     return json.loads(t[i:j + 1])
 
-def build_prompt(con, attempt_id):
-    a = con.execute("SELECT t.*, x.code, x.title, s.name AS subject FROM attempts t JOIN assessments x ON x.id = t.assessment_id JOIN subjects s ON s.id = x.subject_id WHERE t.id = ?", (attempt_id,)).fetchone()
+def build_prompt(con, attempt_id, settings=None):
+    from . import grading
+    a = con.execute("SELECT t.*, x.code, x.title, s.name AS subject, s.year FROM attempts t JOIN assessments x ON x.id = t.assessment_id JOIN subjects s ON s.id = x.subject_id WHERE t.id = ?", (attempt_id,)).fetchone()
     items = []
-    for q in con.execute("SELECT q.*, r.answer AS given, r.working FROM questions q LEFT JOIN responses r ON r.question_id = q.id AND r.attempt_id = ? WHERE q.assessment_id = ? ORDER BY q.pos", (attempt_id, a["assessment_id"])):
-        items.append({"qno": q["qno"], "section": q["section"], "max_marks": q["marks"], "question": excel_io.question_as_text(q), "mark_scheme": q["answer"],
-                      "question_type": q["qtype"], "student_answer": (q["given"] or "(not answered)") + (f"\nRough work shown: {q['working']}" if q["working"] else "")})
-    user = (f"Subject: {a['subject']}. Assessment: {a['code']}: {a['title'] or ''}.\n"
+    for q in con.execute("SELECT q.*, r.answer AS given, r.working, r.confidence, (r.drawing IS NOT NULL AND r.drawing != '') AS drew FROM questions q LEFT JOIN responses r "
+                         "ON r.question_id = q.id AND r.attempt_id = ? WHERE q.assessment_id = ? ORDER BY q.pos", (attempt_id, a["assessment_id"])):
+        it = {"qno": q["qno"], "section": q["section"], "max_marks": q["marks"], "question": excel_io.question_as_text(q), "mark_scheme": q["answer"],
+              "question_type": q["qtype"], "student_answer": q["given"] or "(not answered)"}
+        if q["working"]: it["rough_work"] = q["working"]
+        if q["drew"]: it["drawing"] = "The student also drew a picture (not sent): mark what you can from the words."
+        if q["confidence"]: it["confidence"] = grading.confidence_label(settings or {}, q["confidence"])
+        items.append(it)
+    user = (f"Subject: {a['subject']}. School year: {a['year'] or 'not given'}. Assessment: {a['code']}: {a['title'] or ''}.\n"
             "Mark every question below. For MCQ questions the mark_scheme is the correct letter. "
             "Then summarise the student's strengths, the areas to improve (be specific about topics and skills), and give overall feedback with next steps.\n\n"
             + json.dumps(items, ensure_ascii=False, indent=1))
@@ -104,9 +113,12 @@ def evaluate(attempt_id, db_path=None, key=None):
         check_family_limit(con, s, fam, db_path)
         con.execute("INSERT INTO api_usage(ts, attempt_id, ok, detail, family_id) VALUES (?, ?, 0, 'started', ?)", (db.now(), attempt_id, fam)); con.commit()
         con.execute("UPDATE attempts SET eval_status = 'running' WHERE id = ?", (attempt_id,)); con.commit()
-        result = parse_json(call_claude(s["claude_key"], s.get("claude_model") or "claude-sonnet-5-5", SYSTEM, build_prompt(con, attempt_id)))
+        from . import grading
+        result = parse_json(call_claude(s["claude_key"], s.get("claude_model") or "claude-sonnet-5-5", SYSTEM, build_prompt(con, attempt_id, s)))
         a = con.execute("SELECT * FROM attempts WHERE id = ?", (attempt_id,)).fetchone()
+        was = a["status"]
         qs = {q["qno"]: q for q in con.execute("SELECT * FROM questions WHERE assessment_id = ?", (a["assessment_id"],))}
+        ev = grading.begin(con, attempt_id, "claude_api")
         for item in result.get("questions", []):
             q = qs.get(str(item.get("qno", "")).strip())
             if not q: continue
@@ -114,13 +126,20 @@ def evaluate(attempt_id, db_path=None, key=None):
             except (TypeError, ValueError): marks = 0.0
             prev = con.execute("SELECT marks FROM responses WHERE attempt_id = ? AND question_id = ?", (attempt_id, q["id"])).fetchone()
             if q["qtype"] == "MCQ" and prev and prev["marks"] is not None: marks = prev["marks"]   # keep the automatic MCQ mark
-            con.execute("INSERT INTO responses(attempt_id, question_id, marks, feedback, model_answer) VALUES (?,?,?,?,?) ON CONFLICT(attempt_id, question_id) DO UPDATE SET "
-                        "marks = excluded.marks, feedback = excluded.feedback, model_answer = excluded.model_answer", (attempt_id, q["id"], marks, str(item.get("feedback", "")), str(item.get("model_answer", ""))))
+            deds = []
+            for d in item.get("deductions") or []:
+                try: lost = float(d.get("marks", 0)); reason = str(d.get("reason", "")).strip()
+                except (TypeError, ValueError, AttributeError): continue
+                if lost > 0 and reason: deds.append((lost, reason[:grading.MAX_REASON]))
+            if grading.check_deductions(deds, marks, q["marks"])[0]: deds = []        # more than the question is worth: not used
+            grading.record(con, attempt_id, q["id"], "claude_api", None, ev, marks=marks, feedback=str(item.get("feedback", ""))[:4000],
+                           model_answer=str(item.get("model_answer", ""))[:4000], deductions=deds[:grading.MAX_DEDUCTIONS])
         con.execute("UPDATE attempts SET strengths = ?, improvements = ?, overall = ? WHERE id = ?", (str(result.get("strengths", "")), str(result.get("improvements", "")), str(result.get("overall", "")), attempt_id))
-        complete, got, mx = db.recompute_attempt(con, attempt_id)
-        con.execute("UPDATE attempts SET status = ?, eval_source = 'claude_api', eval_status = 'done', evaluated_at = ? WHERE id = ?", ("evaluated" if complete else "submitted", db.now(), attempt_id))
-        sid = con.execute("SELECT student_id FROM attempts WHERE id = ?", (attempt_id,)).fetchone()[0]
-        db.notify(con, f"Claude marked attempt {attempt_id}: {got:g} / {mx:g}", f"/parent/attempt/{attempt_id}", student_id=sid, audience="parents")
+        complete, got, mx = grading.finish(con, ev, attempt_id, overall={k: str(result.get(k, "")) for k in ("strengths", "improvements", "overall")})
+        con.execute("UPDATE attempts SET eval_status = 'done' WHERE id = ?", (attempt_id,))
+        if complete and was == "submitted": grading.tell_family(con, attempt_id, got, mx, f"/attempt/{attempt_id}/summary", f"/parent/attempt/{attempt_id}")
+        elif not complete:
+            db.notify(con, f"Claude marked part of attempt {a['attempt_id'] or attempt_id}: some questions still need a mark", f"/parent/attempt/{attempt_id}", student_id=a["student_id"], audience="parents")
         con.execute("UPDATE api_usage SET ok = 1, detail = 'done' WHERE id = (SELECT MAX(id) FROM api_usage WHERE attempt_id = ?)", (attempt_id,))
         con.commit()
     except Exception as e:

@@ -1,12 +1,12 @@
 {% extends "base.html" %}{% from "macros.html" import question, bar %}
 {% block content %}
 {% if a.eval_status in ('pending', 'running') %}<meta http-equiv="refresh" content="15">{% endif %}
-<p class="crumbs"><a href="{{ url_for('student_home') }}">My desk</a> / {{ a.subject }}</p>
+<p class="crumbs"><a href="{{ url_for('student_attempts') }}">Past attempts</a> / {{ a.subject }}</p>
 <h1>{{ a.code }}{% if a.title %}: {{ a.title }}{% endif %}</h1>{% set i_ = att_ids(a.id) %}<p class="idline">Test ID <code>{{ i_.test }}</code> · Attempt ID <code>{{ i_.attempt }}</code></p>
 {% if a.ended_early %}<p class="muted">You ended this early ({{ a.end_reason }}). What you did is being marked.</p>{% endif %}
 <section class="sheet">
   <h2>{% if show %}Your result{% else %}Handed in{% endif %}</h2>
-  <p>Attempt {{ a.attempt_no }}, handed in {{ fmt_time(a.submitted_at) }}.</p>
+  <p>{% if pos[0] %}Attempt {{ pos[0] }} of {{ pos[1] }}{% else %}Attempt {{ a.attempt_no }}{% endif %}, handed in {{ fmt_time(a.submitted_at) }}.{% if show and src_label %} <span class="muted">This work was {{ src_label }}.</span>{% endif %}</p>
   <div class="timebox">
     <div><span class="lbl">Time taken</span><strong>{{ fmt_mmss(a.time_spent) }}</strong>{% if a.time_limit %} <span class="muted">of {{ a.time_limit }} min allowed</span>{% endif %}</div>
     {% if a.overtime %}<div class="over"><span class="lbl">Over the time limit</span><strong>+{{ fmt_mmss(a.overtime) }}</strong></div>{% endif %}
@@ -45,5 +45,12 @@
   {% for d in qs %}{{ question(d, 'review', ns.shared) }}{% set ns.shared = d.shared %}{% endfor %}
 </section>
 {% endif %}
-<p><a class="btn" href="{{ url_for('student_home') }}">Back to my desk</a></p>
+{% if sib|length > 1 %}
+<section class="sheet">
+  <h2>Your attempts at this work</h2>
+  <ul class="attempt-list">{% for s in sib %}<li>{% if s.id == a.id %}<span class="here" aria-current="page">Attempt {{ s.pos }} (this one)</span>{% else %}<a href="{{ url_for('summary', tid=s.id) }}">Attempt {{ s.pos }}</a>{% endif %}
+    <span class="muted small">{{ fmt_time(s.submitted_at) }}{% if s.status == 'evaluated' and S.show_results == '1' %} · {{ pct(s.score, s.max_score) }}%{% elif s.status != 'evaluated' %} · waiting for marks{% endif %}</span></li>{% endfor %}</ul>
+</section>
+{% endif %}
+<p><a class="btn" href="{{ url_for('student_attempts') }}">All my past attempts</a> <a class="btn ghost" href="{{ url_for('student_home') }}">Back to my desk</a></p>
 {% endblock %}

@@ -6,10 +6,13 @@
 <section class="sheet quickmark" data-swipe-skip>
   <div class="q-text">{{ md(d.text)|safe }}</div>
   <div class="given"><span class="lbl">Answer</span>{{ d.given or '(blank)' }}</div>
-  {% if d.answer %}<div class="model"><span class="lbl">Model answer</span>{{ md(d.answer)|safe }}</div>{% endif %}
+  {% if d.answer %}<div class="scheme"><span class="lbl">Mark scheme</span>{{ md(d.answer)|safe }}</div>{% endif %}
   <form method="post" class="form" id="qm"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="tid" value="{{ cur.a.id }}"><input type="hidden" name="qid" value="{{ d.id }}"><input type="hidden" name="skipped" value="{{ skipped }}">
     <fieldset class="markpick"><legend>Marks (out of {{ '%g'|format(d.marks) }})</legend>{% for m in range(0, (d.marks|int) + 1) %}<label><input type="radio" name="mark" value="{{ m }}" required> {{ m }}</label>{% endfor %}{% if d.marks != d.marks|int %}<label><input type="radio" name="mark" value="{{ d.marks }}"> {{ d.marks }}</label>{% endif %}</fieldset>
     <label>Feedback (optional) <textarea name="feedback" rows="2"></textarea></label>
+    <details class="marking"><summary>Where the marks went, and a model answer (optional)</summary>
+      <label>Where the marks went <span class="hint">One line for each mark lost, like <code>-1: no units given</code>.</span><textarea class="dedin" name="deductions" rows="2" placeholder="-1: no units given"></textarea></label>
+      <label>Model answer <span class="hint">What a full-mark answer looks like. Your child sees it once the work is marked.</span><textarea class="modin" name="model_answer" rows="3"></textarea></label></details>
     <p class="buttons"><button class="btn">Save and next</button> <button class="btn ghost" name="act" value="skip" formnovalidate data-skip>Skip</button></p></form></section>{% endif %}
 <p><a href="{{ url_for('parent_marking') }}">Back to marking</a></p>
 {% endblock %}

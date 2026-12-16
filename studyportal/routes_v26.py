@@ -186,14 +186,20 @@ def register(app, h):
             q = g.con.execute("SELECT marks FROM questions WHERE id = ? AND assessment_id = ?", (qid, a["assessment_id"])).fetchone()
             if not q: abort(404)
             if request.form.get("act") != "skip":
+                from . import grading
                 try: m = max(0.0, min(float(request.form.get("mark", "")), q["marks"] or 0))
                 except ValueError: flash("Choose a mark first.", "error"); return redirect(url_for("parent_quick_mark", tid=tid, qid=qid))
-                g.con.execute("INSERT INTO responses(attempt_id, question_id, marks, feedback) VALUES (?,?,?,?) ON CONFLICT(attempt_id, question_id) DO UPDATE SET marks = excluded.marks, feedback = excluded.feedback",
-                              (tid, qid, m, (request.form.get("feedback") or "").strip()[:2000]))
-                complete, got, mx = db.recompute_attempt(g.con, tid)
+                deds, bad = grading.parse_deductions(request.form.get("deductions", ""))
+                errs, warns = grading.check_deductions(deds, m, q["marks"]) if not bad else (bad, [])
+                if errs: flash("; ".join(errs).capitalize() + ". Nothing was saved: correct the deductions, or leave them empty.", "error"); return redirect(url_for("parent_quick_mark", tid=tid, qid=qid))
+                for w in warns: flash(w.capitalize() + ".", "error")
+                db.begin_write(g.con)
+                ev = grading.begin(g.con, tid, "manual", g.user["id"])
+                grading.record(g.con, tid, qid, "manual", g.user["id"], ev, marks=m, feedback=(request.form.get("feedback") or "").strip()[:2000], deductions=deds,
+                               model_answer=(request.form.get("model_answer") or "").strip()[:4000] or grading.KEEP)
+                complete, got, mx = grading.finish(g.con, ev, tid)
                 if complete and a["status"] == "submitted":
-                    g.con.execute("UPDATE attempts SET status = 'evaluated', eval_source = 'manual', evaluated_at = ? WHERE id = ?", (db.now(), tid))
-                    db.notify(g.con, f"Your marks are ready: {a['code']} ({got:g} / {mx:g})", url_for("summary", tid=tid), student_id=a["student_id"], audience="student")
+                    grading.tell_family(g.con, tid, got, mx, url_for("summary", tid=tid), url_for("parent_attempt", tid=tid))
                     flash(f"{a['code']} is fully marked: {got:g} / {mx:g}. {a['name'] if 'name' in a.keys() else 'Your child'} has been told.", "ok")
                 log("Marked one answer", f"{a['code']} {qid}: {m:g}")
             skip = set(filter(None, (request.form.get("skipped") or "").split(","))) | ({f"{tid}-{qid}"} if request.form.get("act") == "skip" else set())
