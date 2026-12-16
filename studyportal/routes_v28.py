@@ -4,6 +4,7 @@ import datetime, re
 from flask import g, request, redirect, url_for, render_template, flash, abort
 from . import db, scheduling, timekeeper
 from .fieldrules import whole_number
+from .routes_v37 import uk_date
 
 
 def register(app, h):
@@ -58,7 +59,7 @@ def register(app, h):
                 return redirect(url_for("parent_assignment_edit", asg=asg))
             mode = "exam" if f.get("mode") == "exam" else "practice"; note = (f.get("note") or "").strip()[:120]
             g.con.execute("UPDATE assignments SET due_date = ?, available_from = ?, note = ?, mode = ? WHERE id = ?", (due or None, opens or None, note, mode, asg))
-            db.notify(g.con, f"{r['subject']}: {r['code']} was changed" + (f": now due {due}" if due else "") + ".", url_for("student_home"), student_id=r["student_id"], audience="student")
+            db.notify(g.con, f"{r['subject']}: {r['code']} was changed" + (f": now due {uk_date(due)}" if due else "") + ".", url_for("student_home"), student_id=r["student_id"], audience="student")
             log("Changed scheduled work", f"{r['child']}: {r['code']} due {due or '-'} opens {opens or '-'} {mode}"); flash(f"Saved. {r['child']} sees the change on their desk.", "ok")
             return redirect(url_for("parent_assignments"))
         return render_template("parent_assignment_edit.html", r=r, st=st)

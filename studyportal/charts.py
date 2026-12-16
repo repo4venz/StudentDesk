@@ -46,5 +46,6 @@ def trend(points, title):
     for g_ in (0, 50, 100):
         y = H - 20 - (H - 40) * g_ / 100; out.append(f'<line x1="20" x2="{W - 20}" y1="{y:.1f}" y2="{y:.1f}" class="grid"/><text x="0" y="{y + 4:.1f}" class="ax">{g_}</text>')
     out.append('<polyline fill="none" stroke="#1C3F94" stroke-width="2.5" points="' + " ".join(f"{x:.1f},{y:.1f}" for x, y in zip(xs, ys)) + '"/>')
-    for (lab, p), x, y in zip(points, xs, ys): out.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="4" fill="{band(p)}"><title>{_e(lab)}: {p}%</title></circle>')
+    from .routes_v37 import uk_date                                # dates on pages the UK way (SD-015)
+    for (lab, p), x, y in zip(points, xs, ys): out.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="4" fill="{band(p)}"><title>{_e(uk_date(lab))}: {p}%</title></circle>')
     out.append("</svg>"); return "".join(out)

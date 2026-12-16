@@ -6,6 +6,7 @@ import datetime, hashlib, json, os, re, secrets, shutil
 from flask import g, request, redirect, url_for, render_template, flash, abort, Response, jsonify
 from . import db, learning, timekeeper, problems, offsite, backup, mailer
 from .fieldrules import whole_number
+from .routes_v37 import uk_date
 
 
 def register(app, h):
@@ -288,7 +289,7 @@ def register(app, h):
                 add(f"Off-site: {r['name']}", lvl, f"{res['text']} ({res.get('when', '')})", url_for("admin_offsite") + "#" + r["section"])
         rt = backup.restore_status(DATA)
         if not rt: add("Restore test", "amber", "No backup has been test-restored yet.", url_for("parent_backups") + "#restore-test")
-        else: add("Restore test", "green" if rt["ok"] and (now - datetime.datetime.fromisoformat(rt["when"])).days <= 8 else "red" if not rt["ok"] else "amber", f"{rt['text']} ({rt['when'][:16]})", url_for("parent_backups") + "#restore-test")
+        else: add("Restore test", "green" if rt["ok"] and (now - datetime.datetime.fromisoformat(rt["when"])).days <= 8 else "red" if not rt["ok"] else "amber", f"{rt['text']} ({uk_date(rt['when'], True)})", url_for("parent_backups") + "#restore-test")
         try:
             du = shutil.disk_usage(DATA); free_gb = du.free / 1024 ** 3; pct = 100.0 * du.free / du.total
             add("Disk space", "green" if free_gb >= 2 and pct >= 10 else "amber" if free_gb >= 0.5 else "red", f"{free_gb:.1f} GB free ({pct:.0f}%).", url_for("parent_backups"))
@@ -302,7 +303,7 @@ def register(app, h):
         add("Time", "info" if s.get("ntp_enabled") != "1" else "green" if st.get("ok") else "amber", "Checked against time servers." if st.get("ok") else "Not checked against time servers yet." if s.get("ntp_enabled") == "1" else "Time servers aren't used.", url_for("admin_time"))
         ms = mailer.STATUS
         if not mailer.configured(s): add("Email", "amber", "Email isn't set up, so nobody gets alerts or marks by email.", url_for("parent_settings"))
-        else: add("Email", "red" if ms.get("fail_at", "") > ms.get("ok_at", "") else "green", ("Last email failed: " + ms.get("fail", "")) if ms.get("fail_at", "") > ms.get("ok_at", "") else "Set up" + (f"; last sent {ms['ok_at']}." if ms.get("ok_at") else "."), url_for("parent_settings"))
+        else: add("Email", "red" if ms.get("fail_at", "") > ms.get("ok_at", "") else "green", ("Last email failed: " + ms.get("fail", "")) if ms.get("fail_at", "") > ms.get("ok_at", "") else "Set up" + (f"; last sent {uk_date(ms['ok_at'], True)}." if ms.get("ok_at") else "."), url_for("parent_settings"))
         ls = problems.status(DATA)
         if not ls["ok"]: add("Error log", "red", "The error log can't be written: " + ls["why"], url_for("admin_errors"))
         n = problems.open_count(DATA, (now - datetime.timedelta(days=7)).strftime("%Y-%m-%d"))

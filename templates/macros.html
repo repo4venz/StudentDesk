@@ -90,8 +90,8 @@
     <line x1="{{ L }}" y1="{{ yy }}" x2="{{ W - R }}" y2="{{ yy }}" class="grid"/><text x="{{ L - 6 }}" y="{{ yy + 4 }}" class="ax" text-anchor="end">{{ y }}%</text>
   {% endfor %}
   <polyline class="line" points="{% for p in pts %}{{ L + dx * loop.index0 }},{{ T + (H - T - Bm) * (100 - p.pct) / 100 }} {% endfor %}"/>
-  {% for p in pts %}<circle class="dot" cx="{{ L + dx * loop.index0 }}" cy="{{ T + (H - T - Bm) * (100 - p.pct) / 100 }}" r="4"><title>{{ p.name }}: {{ p.pct }}% ({{ p.label }})</title></circle>{% endfor %}
-  <text x="{{ L }}" y="{{ H - 8 }}" class="ax">{{ pts[0].label }}</text><text x="{{ W - R }}" y="{{ H - 8 }}" class="ax" text-anchor="end">{{ pts[-1].label }}</text>
+  {% for p in pts %}<circle class="dot" cx="{{ L + dx * loop.index0 }}" cy="{{ T + (H - T - Bm) * (100 - p.pct) / 100 }}" r="4"><title>{{ p.name }}: {{ p.pct }}% ({{ p.label|ukdate }})</title></circle>{% endfor %}
+  <text x="{{ L }}" y="{{ H - 8 }}" class="ax">{{ pts[0].label|ukdate }}</text><text x="{{ W - R }}" y="{{ H - 8 }}" class="ax" text-anchor="end">{{ pts[-1].label|ukdate }}</text>
 </svg>
 {% else %}<p class="muted">The chart appears after two marked attempts.</p>{% endif %}
 {% endmacro %}

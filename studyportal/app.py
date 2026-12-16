@@ -2221,7 +2221,7 @@ def create_app(db_path=None):
             for p_ in app.jinja_env.globals["progress_for"](u["id"])["pending"]:
                 soon = p_.get("due") and p_["due"][:10] <= (datetime.date.fromisoformat(today) + datetime.timedelta(days=2)).isoformat()
                 if p_["state"] == "todo" and soon: continue          # due within 2 days or overdue: shown once, in the desk's Overdue / Due soon box and as a reminder notice
-                if p_["state"] == "todo": out.append((f"Start {p_['title']}" + (f" (due {p_['due'][:10]})" if p_.get("due") else ""), url_for("find_tests", status="todo"), "urgent" if p_.get("due") and p_["due"][:10] <= today else "important"))
+                if p_["state"] == "todo": out.append((f"Start {p_['title']}" + (f" (due {_v37.uk_date(p_['due'])})" if p_.get("due") else ""), url_for("find_tests", status="todo"), "urgent" if p_.get("due") and p_["due"][:10] <= today else "important"))
                 elif p_["state"] == "inprog": out.append((f"Finish {p_['title']}", url_for("take", tid=p_["tid"]), "important"))
         if "parent" in caps(u) and "viewer" not in caps(u):
             ids = ",".join(str(int(i)) for i in kid_ids()) or "-1"
