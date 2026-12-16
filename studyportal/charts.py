@@ -4,38 +4,43 @@ import html, math
 def band(p): return "#2E7D32" if p >= 70 else ("#E0A100" if p >= 50 else "#C62828")
 def _e(s): return html.escape(str(s), quote=True)
 
+def _role(rows):
+    """A chart is one image unless it has links: an image can't contain links (screen readers skip them), so then it is a named group (SD-021)."""
+    return 'role="group"' if any(r[-1] for r in rows) else 'role="img"'
+
 def pie(segs, title):
     """segs: [(label, value, colour, link or None)] -> a donut with a legend; each slice and legend row links to its list."""
     total = sum(v for _, v, _, _ in segs)
     if not total: return '<p class="muted">Nothing to show yet.</p>'
     C = 2 * math.pi * 45; off = 0.0; rows = len([s for s in segs if s[1]])
-    out = [f'<svg class="chart pie" viewBox="0 0 330 {max(150, 26 * rows + 20)}" role="img" aria-label="{_e(title)}"><title>{_e(title)}</title>']
+    out = [f'<svg class="chart pie" viewBox="0 0 330 {max(150, 26 * rows + 20)}" {_role(segs)} aria-label="{_e(title)}"><title>{_e(title)}</title>']
     for label, v, col, href in segs:
         if v <= 0: continue
         L = C * v / total
         arc = (f'<circle r="45" cx="75" cy="75" fill="none" stroke="{col}" stroke-width="28" stroke-dasharray="{L:.2f} {C - L:.2f}" '
                f'stroke-dashoffset="{-off:.2f}" transform="rotate(-90 75 75)"><title>{_e(label)}: {v}</title></circle>')
-        out.append(f'<a href="{_e(href)}">{arc}</a>' if href else arc); off += L
+        out.append(f'<a href="{_e(href)}" tabindex="-1" aria-hidden="true">{arc}</a>' if href else arc); off += L    # the legend row is the keyboard and screen-reader link
     out.append(f'<text x="75" y="80" text-anchor="middle" class="pie-total">{total}</text>')
     y = 24
     for label, v, col, href in segs:
         if v <= 0: continue
         row = f'<rect x="165" y="{y - 12}" width="14" height="14" rx="3" fill="{col}"/><text x="186" y="{y}" class="lg">{_e(label)} ({v})</text>'
-        out.append(f'<a href="{_e(href)}">{row}</a>' if href else row); y += 26
+        out.append(f'<a href="{_e(href)}" aria-label="{_e(label)} ({v})">{row}</a>' if href else row); y += 26
     out.append("</svg>"); return "".join(out)
 
 def bars(items, title):
     """items: [(label, percent, note, link or None)] -> horizontal bars coloured by how well it's going."""
     if not items: return '<p class="muted">No marked work yet.</p>'
     h = 30 * len(items) + 12
-    out = [f'<svg class="chart bars" viewBox="0 0 420 {h}" role="img" aria-label="{_e(title)}"><title>{_e(title)}</title>']
+    out = [f'<svg class="chart bars" viewBox="0 0 420 {h}" {_role(items)} aria-label="{_e(title)}"><title>{_e(title)}</title>']
     for i, (label, p, note, href) in enumerate(items):
         y = 8 + 30 * i; w = max(2, round(2.2 * max(0, min(100, p))))
         lab = label if len(label) <= 26 else label[:25] + "…"
         row = (f'<text x="0" y="{y + 15}" class="lg">{_e(lab)}<title>{_e(label)}</title></text><rect x="170" y="{y + 3}" width="220" height="16" rx="4" fill="#EEF1F6"/>'
                f'<rect x="170" y="{y + 3}" width="{w}" height="16" rx="4" fill="{band(p)}"><title>{_e(label)}: {p}% {_e(note)}</title></rect>'
                f'<text x="{min(395, 176 + w)}" y="{y + 15}" class="val">{p}%</text>')
-        out.append(f'<a href="{_e(href)}">{row}</a>' if href else row)
+        name = f"{label} {p}%" + (f", {note}" if note else "")            # starts with the words shown (WCAG 2.5.3)
+        out.append(f'<a href="{_e(href)}" aria-label="{_e(name)}">{row}</a>' if href else row)
     out.append("</svg>"); return "".join(out)
 
 def trend(points, title):

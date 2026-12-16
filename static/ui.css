@@ -233,7 +233,8 @@ svg.chart, svg.chart:focus { outline: none; }
 svg.chart a { outline: none; cursor: pointer; }
 svg.chart a path, svg.chart a circle { transition: opacity var(--t) var(--ease); }
 svg.chart a:hover path, svg.chart a:hover circle { opacity: .8; }
-svg.chart a:focus-visible path, svg.chart a:focus-visible circle { stroke: var(--text); stroke-width: 2; }
+/* keyboard focus is on the legend rows and bars (the slices leave the Tab order: their legend row goes to the same page), shown with the usual ring (SD-021) */
+svg.chart a:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 a.stat { cursor: pointer; } a.stat:hover .lbl2 { color: var(--primary) !important; }
 /* the official logo */
 header.top .brand::before { content: none !important; display: none !important; }

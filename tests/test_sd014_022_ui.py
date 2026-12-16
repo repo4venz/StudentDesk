@@ -7,7 +7,7 @@ import datetime
 import re
 from html.parser import HTMLParser
 
-from studyportal import mailer, backup, timekeeper
+from studyportal import charts, mailer, backup, timekeeper
 
 ISO = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 UK = re.compile(r"\b\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4}\b")
@@ -95,3 +95,17 @@ def test_sd019_time_spent_rows_are_named_by_their_visible_words(clients):
     for attrs, shown in rows:                                         # named by what it shows, or by a name that starts with it
         label = re.search(r'aria-label="([^"]*)"', attrs)
         assert label is None or label.group(1).startswith(shown.strip()), (attrs, shown)
+
+
+def test_sd021_a_chart_with_links_is_a_named_group_of_named_links():
+    svg = charts.pie([("Not started", 3, "#999", "/a"), ("Done", 5, "#0a0", "/b"), ("Empty", 0, "#000", "/c")], "Work this week")
+    head = svg[:svg.index(">")]
+    assert 'role="group"' in head and 'aria-label="Work this week"' in head and 'role="img"' not in head
+    legend = re.findall(r'<a href="([^"]*)" aria-label="([^"]*)">', svg)
+    assert ("/a", "Not started (3)") in legend and ("/b", "Done (5)") in legend       # the words the legend shows
+    slices = re.findall(r'<a href="[^"]*"[^>]*tabindex="-1"[^>]*aria-hidden="true"', svg)
+    assert len(slices) == 2                                          # the slices go to the same pages as the legend rows: mouse only
+    bars = charts.bars([("Biology", 72, "3 tests", "/x")], "By subject")
+    assert 'role="group"' in bars[:bars.index(">")] and 'aria-label="Biology 72%, 3 tests"' in bars
+    plain = charts.pie([("A", 1, "#999", None)], "No links")
+    assert 'role="img"' in plain[:plain.index(">")]                  # a chart without links stays one image
