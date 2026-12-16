@@ -219,7 +219,8 @@ def register(app, h):
                   "last_backup": (backup.list_backups(DATA)[:1] or [{"when": "never"}])[0]["when"], "students": len(h["students"]()), "questions": g.con.execute("SELECT COUNT(*) FROM questions").fetchone()[0]}
         events = AUD.read(category="security", limit=15) + AUD.read(category="firewall", limit=15)
         events.sort(key=lambda e: e["seq"], reverse=True)
-        return render_template("parent_security.html", sessions=sessions, fails=fails, bans=bans, items=items, score=score, health=health, events=events[:20], my_sid=g.sess["id"] if g.sess else "")
+        return render_template("parent_security.html", sessions=sessions, fails=fails, bans=bans, items=items, score=score, health=health, events=events[:20], my_sid=g.sess["id"] if g.sess else "",
+                               read_only="admin" not in h["caps"](g.user))                      # SD-013: the auditor sees values, not forms it can't use
 
     # ------------------------------------------------------------------ portal firewall (parent only)
     @app.route("/parent/firewall", methods=["GET", "POST"])
