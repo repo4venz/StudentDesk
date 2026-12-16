@@ -147,7 +147,10 @@ def post_from_page(page, path, fields):
     """A form post made from inside the signed-in page (the person's own cookies and form token), for checks that a refused change
     is refused by the portal and not only hidden. Returns (status, text)."""
     return tuple(page.evaluate("""async ([path, fields]) => {
-        const tok = (document.querySelector('input[name=csrf]') || {}).value || '';
+        let tok = (document.querySelector('input[name=csrf]') || {}).value || '';
+        if (!tok) {                                   // a page with no form of its own: the session's token is on My account
+            const m = (await (await fetch('/account', {credentials: 'same-origin'})).text()).match(/name="csrf" value="([0-9a-f]+)"/);
+            tok = m ? m[1] : ''; }
         const fd = new URLSearchParams({csrf: tok, ...fields});
         const r = await fetch(path, {method: 'POST', body: fd, credentials: 'same-origin', redirect: 'follow'});
         return [r.status, await r.text()]; }""", [path, fields]))

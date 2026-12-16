@@ -1,15 +1,23 @@
 {% extends "base.html" %}{% from "macros.html" import tip %}
 {% block content %}
 <h1>My children {{ tip('children', 'Year, goals, test settings and passwords for each child') }}</h1>
-<p class="lead">Everything about each child's account. To give a child a test, use <a href="{{ url_for('parent_set_test') }}">Tests</a>.</p>
+{% set full = 'viewer' not in caps %}{# SD-012: a view-only relative sees the values, not forms it can't use #}
+<p class="lead">Everything about each child's account.{% if full %} To give a child a test, use <a href="{{ url_for('parent_set_test') }}">Tests</a>.{% else %} You have view-only access: a parent or guardian can change these.{% endif %}</p>
 {% for s in rows %}
 <section class="card child" id="c{{ s.id }}">
   <div class="card-head">
     <div><h2>{{ s.name }}</h2><p class="muted small">Username {{ s.username }} &middot; {{ s.year or 'Year not set' }} &middot; {{ s.attempts or 0|plural('test', 'tests') }} done{% if s.last_login_at %} &middot; last signed in {{ fmt_time(s.last_login_at) }}{% endif %}</p></div>
     <div class="chips">{% if not s.active %}<span class="tag tag-wait">Switched off</span>{% endif %}{% if s.locked %}<span class="tag tag-wait">Locked</span>{% endif %}{% if s.must_change_pw %}<span class="tag tag-open">New password due</span>{% endif %}
-      <a class="btn small ghost" href="{{ url_for('parent_home', student=s.id) }}">Overview</a> <a class="btn small ghost" href="{{ url_for('parent_progress', student=s.id) }}">Progress</a> <a class="btn small ghost" href="{{ url_for('parent_set_test', student=s.id) }}">Set a test</a></div>
+      <a class="btn small ghost" href="{{ url_for('parent_home', student=s.id) }}">Overview</a> <a class="btn small ghost" href="{{ url_for('parent_progress', student=s.id) }}">Progress</a>{% if full %} <a class="btn small ghost" href="{{ url_for('parent_set_test', student=s.id) }}">Set a test</a>{% endif %}</div>
   </div>
   <div class="panels">
+    {% if not full %}<div class="panel"><h3>Details and weekly goals</h3>
+      <p><span class="lbl">Email</span> {{ s.email or 'none' }}</p>
+      <p><span class="lbl">Tests a week</span> {{ S.get('goal_count_%d'|format(s.id)) or 'no goal' }}</p>
+      <p><span class="lbl">Minutes a week</span> {{ S.get('goal_minutes_%d'|format(s.id)) or 'no goal' }}</p></div>
+    <div class="panel"><h3>School year</h3><p>{{ s.year or 'Year not set' }}{% if s.show_earlier_years %}, with earlier years kept for revision{% endif %}</p></div>
+    <div class="panel"><h3>Tests {{ s.name }} starts</h3><p>{{ 'Exam (like school)' if s.self_mode == 'exam' else 'Practice (relaxed)' }}{% if s.repeat_mistakes %}; questions got wrong come back{% endif %}</p></div>
+    {% else %}
     <form method="post" class="panel form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="update"><input type="hidden" name="sid" value="{{ s.id }}">
       <h3>Details and weekly goals</h3>
       <label>Name <input name="name" value="{{ s.name }}" required maxlength="60"></label>
@@ -39,6 +47,7 @@
       {% if s.pw_random %}<p class="muted small">A random password is set: waiting for {{ s.name }} to choose their own.</p>{% endif %}
       {% if s.locked %}<p class="muted small">Locked after too many wrong passwords.</p>{% endif %}</form>
     {% if s.locked %}<form method="post" class="panel form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="unlock"><input type="hidden" name="sid" value="{{ s.id }}"><h3>Locked</h3><button class="btn small">Unlock {{ s.name }}</button></form>{% endif %}
+    {% endif %}
   </div>
 </section>
 {% else %}<section class="card"><p>No children are linked to your account yet. Ask the admin to link them.</p></section>{% endfor %}
