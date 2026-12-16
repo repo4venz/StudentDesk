@@ -149,7 +149,7 @@ art("getting-started-admin", "Getting started: what's where for admins", "admin"
     "On the left: Dashboard (headline numbers, what needs attention, backups), Users, Security, Backups and Audit log. On the right: the bell, Settings (every portal setting, grouped), Help (new tab), your name and Sign out. "
     "Admins don't see children's work or the Question bank. Installing and upgrading are done on the laptop with the administrator scripts (see INSTALL_GUIDE.md).")
 art("browsers", "Phones, tablets and browsers", "student parent admin", "Works in Edge, Chrome, Firefox and Safari on Windows, Mac, Android, iPhone and iPad.",
-    "Open the portal's address in any up-to-date browser. On phones the menu is behind the Menu button; tables scroll sideways inside their box when they don't fit. "
+    "Open the portal's address in any up-to-date browser. On phones the menu is behind the Menu button; tables scroll sideways inside their box when they don't fit (with a keyboard, press Tab until the table is outlined, then use the arrow keys). Every button and link you tap on a phone is at least finger-sized. "
     "On iPhone or Android you can add the portal to the home screen (Safari: Share > Add to Home Screen; Chrome: menu > Add to Home screen) so it opens like an app. "
     "If a page looks wrong, reload it; if it still does, tell the admin which phone and browser you use.")
 art("years-onoff", "Switching years, subjects and topics on or off", "parent", "When your child moves up a year, switch the old year off in one go; switch topics on or off any time.",
