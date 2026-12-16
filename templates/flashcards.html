@@ -6,7 +6,7 @@
 {% else %}<p class="lead">Made from your own marked work, starting with what you got wrong. Say the answer out loud, then turn the card. “Not yet” puts it back at the end.</p>
 <section class="sheet flashdeck" data-deck><p class="muted small"><span data-pos>1</span> of <span data-total>{{ cards|length }}</span> · <span data-done>0</span> known</p>
   {% for c in cards %}<div class="fcard{{ ' missed' if c.missed }}" data-card{% if not loop.first %} hidden{% endif %}><div class="ffront">{{ md(c.front)|safe }}</div><div class="fback" hidden><span class="lbl">Answer</span>{{ md(c.back)|safe }}</div>
-    <button type="button" class="readaloud" data-read-self aria-label="Read this card aloud">🔊 Read aloud</button></div>{% endfor %}
+    <button type="button" class="readaloud" data-read-self aria-label="Read aloud: this card">🔊 Read aloud</button></div>{% endfor %}
   <p class="buttons"><button type="button" class="btn" data-flip>Turn the card</button> <button type="button" class="btn ghost" data-known hidden>Got it</button> <button type="button" class="btn ghost" data-again hidden>Not yet</button></p>
   <p class="muted" data-finished hidden>All done: well done! Come back tomorrow, when some will be due again.</p></section>{% endif %}
 {% endblock %}

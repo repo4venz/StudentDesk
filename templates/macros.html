@@ -39,7 +39,7 @@
   {% for im in d.images %}<div class="qfig">{{ picture(im, d, 'Diagram for ' ~ d.qno, 'qimg') }}</div>{% endfor %}
   <div class="q-text">{{ md(d.text)|safe }}</div>
   {% if mode == 'take' %}{% set ct = command_tip(d.text) %}{% if ct %}<p class="cmdtip"><strong>{{ ct.word }}</strong> means: {{ ct.tip }}</p>{% endif %}{% endif %}
-  {% if mode in ('take', 'summary', 'review') %}<button type="button" class="readaloud" data-read="#q{{ d.id }} .q-text" aria-label="Read {{ d.qno }} aloud">🔊 Read aloud</button>{% endif %}
+  {% if mode in ('take', 'summary', 'review') %}<button type="button" class="readaloud" data-read="#q{{ d.id }} .q-text" aria-label="Read aloud: {{ d.qno }}">🔊 Read aloud</button>{% endif %}
   {{ blocks(d, mode) }}
   {% if mode == 'take' %}
     {% if d.qtype == 'MCQ' %}

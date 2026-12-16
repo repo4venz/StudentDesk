@@ -77,3 +77,21 @@ def test_sd015_the_changed_work_notice_gives_the_new_date_the_uk_way(clients, po
     assert r.status_code == 200 and "Saved." in c_text(p, r), r.status_code                 # the client follows the redirect
     text = portal.one("SELECT text FROM notifications ORDER BY id DESC LIMIT 1")[0]
     assert f"now due {due.day} {due:%b %Y}" in text and not ISO.search(text), text
+
+
+def test_sd019_read_aloud_buttons_are_named_by_their_visible_words(clients, portal):
+    s = clients["student"]
+    for path in (f"/attempt/{portal.ids['evaluated']}/summary", f"/attempt/{portal.ids['in_progress']}", "/student/flashcards"):
+        page = s.text(s.get(path))
+        labels = re.findall(r'class="readaloud"[^>]*aria-label="([^"]*)"', page)
+        assert labels, path
+        assert all(l.startswith("Read aloud") for l in labels), (path, labels[:3])
+
+
+def test_sd019_time_spent_rows_are_named_by_their_visible_words(clients):
+    page = clients["parent"].text(clients["parent"].get("/parent/time"))
+    rows = re.findall(r'<details class="trow"><summary([^>]*)>\s*<span class="tname"><strong>([^<]*)</strong>', page)
+    assert len(rows) >= 2
+    for attrs, shown in rows:                                         # named by what it shows, or by a name that starts with it
+        label = re.search(r'aria-label="([^"]*)"', attrs)
+        assert label is None or label.group(1).startswith(shown.strip()), (attrs, shown)
