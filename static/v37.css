@@ -102,3 +102,6 @@ main.wrap { padding-bottom: max(var(--s5), calc(var(--s4) + env(safe-area-inset-
 /* ================================================================== 37.0 testing, Phase 5: accessibility and phone fixes */
 /* SD-014: the account type in the header at full strength (75 % opacity took it below 4.5:1 contrast) */
 .whoami .role, header.top .whoami .role { opacity: 1; }
+/* SD-018: section tabs keep the width of their words and the row scrolls sideways (the phone rule min-width: 44px had replaced
+   the automatic minimum, so the tabs shrank below their words and ran into each other) */
+nav.subnav .subnav-in > a { flex: 0 0 auto; }

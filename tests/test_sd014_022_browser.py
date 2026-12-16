@@ -54,6 +54,27 @@ def test_sd014_the_account_type_in_the_header_is_readable_in_every_scheme(site, 
     assert not bad, bad
 
 
+# ------------------------------------------------------------------ SD-018
+TABS = r"""() => { const a = [...document.querySelectorAll('nav.subnav a')].filter(e => e.getBoundingClientRect().width > 0);
+  const out = []; a.forEach(e => { if (e.scrollWidth > e.clientWidth + 1) out.push('cut off: ' + e.textContent.trim()); });
+  for (let i = 0; i + 1 < a.length; i++) { const p = a[i].getBoundingClientRect(), q = a[i + 1].getBoundingClientRect(); if (q.left < p.right - 1) out.push('overlap: ' + a[i].textContent.trim() + ' / ' + a[i + 1].textContent.trim()); }
+  return {n: a.length, out: out}; }"""
+
+
+def test_sd018_the_section_tabs_are_whole_and_apart_on_a_phone(site, new_context):
+    page = as_("parent", site, new_context, PHONE); bad = {}
+    for u in ("/parent/set-test", "/parent/content", "/tests", "/parent/surprise"):
+        visit(page, site, u)
+        r = page.evaluate(TABS)
+        assert r["n"] >= 3, u
+        if r["out"]: bad[u] = r["out"]
+    assert not bad, bad
+    visit(page, site, "/parent/set-test")                                            # the row scrolls to the last tab, which is whole and can be tapped
+    last = page.locator("nav.subnav a").last
+    last.scroll_into_view_if_needed(); box = last.bounding_box()
+    assert box and box["x"] >= 0 and box["x"] + box["width"] <= PHONE["width"] + 1 and box["height"] >= 44
+
+
 # ------------------------------------------------------------------ SD-021
 def test_sd021_chart_links_are_reachable_named_and_show_focus(site, new_context):
     page = as_("parent", site, new_context, LAPTOP)
