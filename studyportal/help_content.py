@@ -94,7 +94,11 @@ art("progress", "Progress, calendar and reports", "parent", "Overview and Progre
     "Overview shows the latest work, weak areas and a study calendar. Its two charts sit side by side on a wide screen and one above the other on a phone: "
     "Marks over time (overall) has one point per evaluated piece of work, and Marks over time (subject wise) has a bar for each subject in each of the last six months, "
     "showing the percentage of marks scored that month. A question in a mixed test counts for its own subject. On a computer, point to a bar for its marks; "
-    "Show as a table lists them all. Progress shows marks by topic and section. A weekly report is emailed on Sunday evenings if the admin has set up email.")
+    "Show as a table lists them all. Progress shows marks by topic and section. A weekly report is emailed on Sunday evenings if the admin has set up email. "
+    "Under Questions where most marks were lost, a question your child has since answered fully is tagged 'now right'. If your question bank has a topic called "
+    "'Targeted practice' (for example '9. Targeted practice: your weak areas'), a test on it takes your child's own weak questions in that subject first: every question "
+    "whose latest answer lost marks, or was right but not marked 'Sure', the biggest losses first. The topic's own questions fill the rest. The list keeps itself up to date: "
+    "a question drops out once it's answered fully and surely, and new losses come in. Set targeted practice sets one; nothing is added to the shared question bank.")
 art("time-parent", "Portal time", "parent admin", "Choose the portal's time zone, extra clocks and the time servers it checks against.",
     "Open Time. Choose the portal's time zone and any extra clocks (for example India) from the lists, or choose Other and type one. "
     "Choose which official time servers to check against; the UK National Physical Laboratory servers are already chosen. Press Check the time now to test.")
@@ -324,6 +328,7 @@ art("display-reading", "Text size, colours, easier reading and read aloud", "stu
     "and Read aloud buttons on questions (on for students unless switched off). Your choices are kept for your account on every device.")
 art("week-summary", "This week in 2 minutes", "parent", "A short weekly summary on your home page: what went well, one thing to practise, and something to talk about.",
     "Your home page shows, for the child you're looking at: what went well this week, one thing to practise (with Set a practice on it), and a conversation starter, such as a question they answered well to explain to you. "
+    "Once a practice is set, the button reads 'Practice set' with its due date until that practice has been evaluated, so it isn't set twice; the topic's Set practice button on Progress does the same. "
     "Worth a gentle look lists anything unusual: answers given very fast, many blanks, or work late at night. Your child sees the same notes on their own progress page, so it supports rather than spies.")
 art("quick-marking", "Marking one answer at a time", "parent", "Mark answers one by one with big buttons: easy on a phone.",
     "Evaluate work > Evaluate one answer at a time shows one answer, the mark scheme and a button for each mark. Choose the mark, add feedback if you like (and, under Where the marks went, "

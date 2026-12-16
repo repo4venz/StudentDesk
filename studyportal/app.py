@@ -1596,8 +1596,19 @@ def create_app(db_path=None):
         if kind == "quiz": sql += " AND q.qtype = 'MCQ'"
         if kind in ("activity", "homework"): sql += " AND x.kind = ?"; args.append(label)
         pool = g.con.execute(sql, args).fetchall()
-        chosen = []
-        if kind in ("quiz", "homework") and (student["repeat_mistakes"] if "repeat_mistakes" in student.keys() else 1):
+        chosen = []; weak = []
+        from . import learning as _learning
+        if topic_id and _learning.is_targeted(trow["name"]):
+            # V38 R7 (D38-60/61): a 'Targeted practice' topic takes this child's own weak questions in the subject first (refreshed from their
+            # newest marked answers), then the topic's imported questions fill the rest, as before. Nothing is copied into the shared bank.
+            weak = [w for w in _learning.weak_questions(g.con, student["id"], trow["subject_id"]) if kind != "quiz" or w["qtype"] == "MCQ"]
+            used = 0
+            for w in weak:
+                cost = 1 if kind == "quiz" else (w["marks"] or 1)
+                if used + cost > target: continue
+                chosen.append(w["id"]); used += cost
+            target -= used
+        elif kind in ("quiz", "homework") and (student["repeat_mistakes"] if "repeat_mistakes" in student.keys() else 1):
             failed = failed_sources(student["id"]); again = [p for p in pool if p["id"] in failed]; random.shuffle(again)
             budget = target // 2; used = 0
             for p in again:
@@ -1605,11 +1616,11 @@ def create_app(db_path=None):
                 if used + cost > budget: continue
                 chosen.append(p["id"]); used += cost
             target -= used
-        qids = chosen + pick_questions([p for p in pool if p["id"] not in chosen], max(target, 0), by_count=(kind == "quiz"))
+        qids = chosen + (pick_questions([p for p in pool if p["id"] not in chosen], max(target, 0), by_count=(kind == "quiz")) if target > 0 or not weak else [])   # weak questions filled it
         if len(qids) < 3: return None, "There aren't enough questions of that kind here yet. Try another kind of test."
         tname = g.con.execute("SELECT name FROM topics WHERE id = ?", (topic_id,)).fetchone()["name"] if topic_id else ("mixed topics" if len(subs) == 1 else "mixed subjects")
         title = f"{'Mixed practice test' if kind == 'mixed' else label + (' test' if kind in ('activity', 'homework') else '')}: {name}, {tname}"
-        marks = {p["id"]: p["marks"] for p in pool}; total = sum(marks[q] for q in qids)
+        marks = {p["id"]: p["marks"] for p in pool}; marks.update({w["id"]: w["marks"] for w in weak}); total = sum(marks[q] for q in qids)
         _lab = label if kind != "quiz" else "Quiz"
         aid = make_generated(home_subject, title, _lab, qids, minutes=default_minutes(_lab, total, len(qids)) if _lab in TIMER_KINDS else system_minutes(total, len(qids)))
         g.con.execute("UPDATE assessments SET made_by = ? WHERE id = ?", (g.user["id"], aid))
@@ -2156,16 +2167,18 @@ def create_app(db_path=None):
                                "MAX(CASE WHEN t.status = 'evaluated' AND t.max_score > 0 THEN 100.0 * t.score / t.max_score END) AS best, SUM(COALESCE(t.time_spent, 0)) AS secs "
                                "FROM attempts t JOIN assessments x ON x.id = t.assessment_id JOIN subjects s ON s.id = x.subject_id LEFT JOIN topics tp ON tp.id = x.topic_id "
                                "WHERE t.student_id = ? AND t.status != 'in_progress'" + (" AND s.id = ?" if subj else "") + " GROUP BY s.name, tp.name ORDER BY s.name, tp.pos", (stu["id"], subj) if subj else (stu["id"],)).fetchall()
-        missed = g.con.execute("SELECT s.name AS subject, x.code, q.qno, q.section, q.text, q.marks, r.marks AS got FROM responses r JOIN questions q ON q.id = r.question_id "
+        missed = g.con.execute("SELECT s.name AS subject, x.code, q.qno, q.section, q.text, q.marks, r.marks AS got, COALESCE(q.source_qid, q.id) AS src FROM responses r JOIN questions q ON q.id = r.question_id "
                                "JOIN attempts t ON t.id = r.attempt_id JOIN assessments x ON x.id = t.assessment_id JOIN subjects s ON s.id = x.subject_id "
                                "WHERE t.student_id = ? AND t.status = 'evaluated' AND r.marks < q.marks" + (" AND s.id = ?" if subj else "") + " ORDER BY (q.marks - r.marks) DESC, t.submitted_at DESC LIMIT 25",
                                (stu["id"], subj) if subj else (stu["id"],)).fetchall()
-        from . import progress_view as _pv
+        from . import progress_view as _pv, learning as _learning
+        latest = _learning.latest_results(g.con, stu["id"])                 # V38 R7 (D38-62): which lost questions are now right, and what feeds targeted practice
+        targeted = [dict(t, n=len(_learning.weak_questions(g.con, stu["id"], t["subject_id"], latest))) for t in _learning.targeted_topics(g.con, student_years(stu), subj)]
         an = _pv.analytics(g.con, stu["id"], subj, request.args.get("topic", type=int), request.args.get("from", ""), request.args.get("to", ""))
         ptopics = g.con.execute("SELECT tp.id, tp.name, s.name AS subject FROM topics tp JOIN subjects s ON s.id = tp.subject_id WHERE s.year IN (SELECT DISTINCT s2.year FROM attempts t "
                                 "JOIN assessments x ON x.id = t.assessment_id JOIN subjects s2 ON s2.id = x.subject_id WHERE t.student_id = ?)" + (" AND s.id = ?" if subj else "") + " ORDER BY s.name, tp.pos",
                                 (stu["id"], subj) if subj else (stu["id"],)).fetchall()
-        return render_template("parent_progress.html", an=an, pv=_pv, ptopics=ptopics, stu=stu, st=st, secs=section_stats(stu["id"], subj), topics=topics, missed=missed, pts=chart_points(st["evaluated"]), cal=tracking.calendar(g.con, stu["id"]),
+        return render_template("parent_progress.html", latest=latest, targeted=targeted, an=an, pv=_pv, ptopics=ptopics, stu=stu, st=st, secs=section_stats(stu["id"], subj), topics=topics, missed=missed, pts=chart_points(st["evaluated"]), cal=tracking.calendar(g.con, stu["id"]),
                                subjects=g.con.execute("SELECT * FROM subjects ORDER BY name").fetchall(), subj=subj)
 
     @app.route("/parent/settings", methods=["GET", "POST"])
@@ -2905,8 +2918,8 @@ def register_v12(app, h):
         marked = c.execute("SELECT COUNT(*) FROM attempts WHERE student_id = ? AND status = 'evaluated'", (sid,)).fetchone()[0]
         got, mx = sum(r["score"] or 0 for r in ev), sum(r["max_score"] or 0 for r in ev)
         W = lambda st: url_for("work_list", status=st, student=None if g.user["role"] == "student" else sid)
-        segs = [("Marked", marked, "#0D9488", W("marked")), ("Waiting for evaluation", waiting, "#D99B26", W("waiting")), ("In progress", n("inprog"), "#0B2536", W("inprog")), ("To do", n("todo"), "#94A3B8", W("todo")),
-                ("Scheduled", n("scheduled"), "#CBD5E1", W("scheduled"))]                                    # the Student Desk palette
+        segs = [("Marked", marked, "chart-3", W("marked")), ("Waiting for evaluation", waiting, "chart-4", W("waiting")), ("In progress", n("inprog"), "chart-1", W("inprog")), ("To do", n("todo"), "chart-neutral", W("todo")),
+                ("Scheduled", n("scheduled"), "chart-7", W("scheduled"))]          # theme tokens, right in light and dark (38.0 R7, D38-63)
         return {"segs": segs, "todo": n("todo"), "inprog": n("inprog"), "scheduled": n("scheduled"), "waiting": waiting, "marked": marked,
                 "overall": round(100 * got / mx) if mx else None, "pending": pending, "subjects": subj, "topics": tops, "kinds": kinds,
                 "subject_bars": [(x["label"], x["pct"], f"{x['n']} marked", f"/student/subject/{x['sid']}") for x in subj],

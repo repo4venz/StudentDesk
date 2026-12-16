@@ -95,3 +95,21 @@ svg.chart.mbars .s4 { fill: var(--chart-4); } svg.chart.mbars .s5 { fill: var(--
 @media (forced-colors: active) {
   svg.chart.mbars path, .chart-legend .sw { forced-color-adjust: none; }
 }
+
+/* 38.0 R7 (D38-59): a practice that is already set shows its state beside a disabled button */
+.practice-set { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); }
+
+/* 38.0 R7 (D38-63): chart colours from the theme, so slices, bars and dots are clear in light and dark looks */
+svg.chart rect.b-hi, svg.chart circle.b-hi { fill: var(--band-hi); } svg.chart rect.b-mid, svg.chart circle.b-mid { fill: var(--band-mid); } svg.chart rect.b-lo, svg.chart circle.b-lo { fill: var(--band-lo); }
+svg.chart text.val.in { fill: var(--on-band); }
+svg.chart.pie circle.k-chart-1 { stroke: var(--chart-1); } svg.chart.pie rect.k-chart-1 { fill: var(--chart-1); }
+svg.chart.pie circle.k-chart-2 { stroke: var(--chart-2); } svg.chart.pie rect.k-chart-2 { fill: var(--chart-2); }
+svg.chart.pie circle.k-chart-3 { stroke: var(--chart-3); } svg.chart.pie rect.k-chart-3 { fill: var(--chart-3); }
+svg.chart.pie circle.k-chart-4 { stroke: var(--chart-4); } svg.chart.pie rect.k-chart-4 { fill: var(--chart-4); }
+svg.chart.pie circle.k-chart-5 { stroke: var(--chart-5); } svg.chart.pie rect.k-chart-5 { fill: var(--chart-5); }
+svg.chart.pie circle.k-chart-6 { stroke: var(--chart-6); } svg.chart.pie rect.k-chart-6 { fill: var(--chart-6); }
+svg.chart.pie circle.k-chart-7 { stroke: var(--chart-7); } svg.chart.pie rect.k-chart-7 { fill: var(--chart-7); }
+svg.chart.pie circle.k-chart-neutral { stroke: var(--chart-neutral); } svg.chart.pie rect.k-chart-neutral { fill: var(--chart-neutral); }
+@media (forced-colors: active) {
+  svg.chart.pie circle, svg.chart.pie rect, svg.chart.bars rect, svg.chart.trend circle { forced-color-adjust: none; }
+}

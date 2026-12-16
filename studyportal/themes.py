@@ -84,6 +84,16 @@ _SERIES_DARK = {"chart-1": "#338CED", "chart-2": "#E76624", "chart-3": "#00A888"
 for _k, _t in TOKENS.items():
     _t.update(_SERIES_DARK if _t["scheme"] == "dark" else _SERIES_LIGHT)
 
+# how well it's going (bars, trend dots, mastery colours and keys) and the pie's neutral 'To do' slice (38.0 R7, D38-63): fixed colours
+# before, some of them invisible on dark cards. Each has 3:1 against every surface in every scheme (PAIRS_AA below); 'on-band' is the value
+# written inside a full bar. The pie (Marked, Waiting, In progress, To do, Scheduled = chart-3, chart-4, chart-1, chart-neutral, chart-7)
+# passes the palette validator's colour-blind and normal-vision separation for every pair of touching slices (the ring included) in both
+# sets; the neutral is deliberately grey and set apart by lightness.
+_BANDS_LIGHT = {"band-hi": "#2E7D32", "band-mid": "#A97400", "band-lo": "#C62828", "band-none": "#7D8798", "on-band": "#FFFFFF", "chart-neutral": "#475467", "chart-7": "#6B4FD8"}
+_BANDS_DARK = {"band-hi": "#3FB46A", "band-mid": "#E0A100", "band-lo": "#F0605D", "band-none": "#8A96A8", "on-band": "#0D1720", "chart-neutral": "#B4BECC", "chart-7": "#8B74F0"}
+for _k, _t in TOKENS.items():
+    _t.update(_BANDS_DARK if _t["scheme"] == "dark" else _BANDS_LIGHT)
+
 
 def valid(key):
     """A scheme a person or admin may choose (the six in NAMES); anything else is refused."""
@@ -146,6 +156,8 @@ PAIRS_AA = [("text-primary", "bg-canvas", 4.5), ("text-primary", "bg-surface", 4
             ("text-primary", "highlight-bg", 4.5), ("text-primary", "success-bg", 4.5), ("text-primary", "error-bg", 4.5), ("text-primary", "info-bg", 4.5), ("text-primary", "warning-bg", 4.5),
             ("border-strong", "bg-surface", 1.4), ("bg-surface", "success-fg", 3.0), ("bg-surface", "error-fg", 3.0), ("bg-surface", "accent-indicator", 3.0)]
 PAIRS_AA += [(f"chart-{n}", bg, 3.0) for n in range(1, 7) for bg in ("bg-surface", "bg-subtle", "bg-canvas")]     # chart bars are graphics: 3:1
+PAIRS_AA += [(k, bg, 3.0) for k in ("band-hi", "band-mid", "band-lo", "band-none", "chart-neutral", "chart-7") for bg in ("bg-surface", "bg-subtle", "bg-canvas")]
+PAIRS_AA += [("on-band", "band-hi", 4.5), ("warning-fg", "warning-bg", 4.5), ("text-primary", "warning-bg", 4.5)]      # a value inside a full bar; the undo bar
 
 
 def check():

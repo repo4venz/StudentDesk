@@ -171,6 +171,28 @@ def register(app, h):
                 return redirect(request.form.get("back") if (request.form.get("back") or "").startswith("/") and not request.form.get("back", "").startswith("//") else url_for("parent_home"))
         flash(why or "There aren't enough questions on that topic yet.", "error"); return redirect(url_for("parent_home"))
 
+    def practice_open(sid, topic_id):
+        """V38 R7 (D38-59): a practice the portal generated on this topic for this child that is still open (scheduled, to do, in progress
+        or waiting for evaluation, as scheduling.blocking says), as {title, due, why}; None when another one can be set."""
+        cache = g.setdefault("_open_practice", {})
+        if sid not in cache:
+            from . import scheduling
+            rows = g.con.execute("SELECT a.assessment_id, a.due_date, x.code, x.subject_id, x.topic_id FROM assignments a JOIN assessments x ON x.id = a.assessment_id "
+                                 "WHERE a.student_id = ? AND x.generated = 1 AND NOT EXISTS (SELECT 1 FROM attempts t WHERE t.assessment_id = a.assessment_id "
+                                 "AND t.student_id = a.student_id AND t.status = 'evaluated') ORDER BY a.id DESC LIMIT 200", (sid,)).fetchall()
+            out, seen = [], set()
+            for r in rows:
+                if r["assessment_id"] in seen: continue
+                seen.add(r["assessment_id"]); why = scheduling.blocking(g.con, sid, r["assessment_id"])
+                if why: out.append({"title": r["code"] or "", "due": r["due_date"], "why": why, "subject_id": r["subject_id"], "topic_id": r["topic_id"]})
+            cache[sid] = out
+        t = g.con.execute("SELECT subject_id, name FROM topics WHERE id = ?", (topic_id,)).fetchone()
+        if not t: return None
+        for o in cache[sid]:
+            if o["subject_id"] == t["subject_id"] and (o["topic_id"] == topic_id or o["title"].endswith(", " + t["name"])): return o
+        return None
+    app.jinja_env.globals["practice_open"] = practice_open
+
     def marking_queue():
         kids = kid_ids() or {0}
         return g.con.execute(f"SELECT r.attempt_id, r.question_id, t.student_id, u.name, x.code, s.name AS subject FROM responses r JOIN attempts t ON t.id = r.attempt_id "

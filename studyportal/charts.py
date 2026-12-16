@@ -1,7 +1,9 @@
 """Charts drawn on the server as plain SVG: no scripts, work offline on the home network, print well, and can link to pages."""
 import html, math
 
-def band(p): return "#2E7D32" if p >= 70 else ("#E0A100" if p >= 50 else "#C62828")
+def band(p): return "#2E7D32" if p >= 70 else ("#A97400" if p >= 50 else "#C62828")     # the light set: the fallback when the stylesheet isn't there
+def band_class(p): return "b-hi" if p >= 70 else ("b-mid" if p >= 50 else "b-lo")        # the theme's colour (--band-hi/mid/lo), right in light and dark (38.0 R7)
+TOKEN_HEX = {"chart-1": "#257DE0", "chart-2": "#D9560F", "chart-3": "#00896E", "chart-4": "#A97400", "chart-5": "#C9407F", "chart-6": "#2F7D1F", "chart-7": "#6B4FD8", "chart-neutral": "#475467"}
 def _e(s): return html.escape(str(s), quote=True)
 
 def _role(rows):
@@ -12,19 +14,21 @@ def pie(segs, title):
     """segs: [(label, value, colour, link or None)] -> a donut with a legend; each slice and legend row links to its list."""
     total = sum(v for _, v, _, _ in segs)
     if not total: return '<p class="muted">Nothing to show yet.</p>'
-    C = 2 * math.pi * 45; off = 0.0; rows = len([s for s in segs if s[1]])
+    C = 2 * math.pi * 45; off = 0.0; rows = len([s for s in segs if s[1]]); gap = 2.0 if rows > 1 else 0.0      # a 2 px gap between slices
     out = [f'<svg class="chart pie" viewBox="0 0 330 {max(150, 26 * rows + 20)}" {_role(segs)} aria-label="{_e(title)}"><title>{_e(title)}</title>']
     for label, v, col, href in segs:
         if v <= 0: continue
-        L = C * v / total
-        arc = (f'<circle r="45" cx="75" cy="75" fill="none" stroke="{col}" stroke-width="28" stroke-dasharray="{L:.2f} {C - L:.2f}" '
+        L = C * v / total; cls, hexc = (f' class="k-{col}"', TOKEN_HEX[col]) if col in TOKEN_HEX else ("", col)   # a theme token (38.0 R7) or a fixed colour
+        d = max(1.0, L - gap)
+        arc = (f'<circle r="45" cx="75" cy="75" fill="none" stroke="{hexc}"{cls} stroke-width="28" stroke-dasharray="{d:.2f} {C - d:.2f}" '
                f'stroke-dashoffset="{-off:.2f}" transform="rotate(-90 75 75)"><title>{_e(label)}: {v}</title></circle>')
         out.append(f'<a href="{_e(href)}" tabindex="-1" aria-hidden="true">{arc}</a>' if href else arc); off += L    # the legend row is the keyboard and screen-reader link
     out.append(f'<text x="75" y="80" text-anchor="middle" class="pie-total">{total}</text>')
     y = 24
     for label, v, col, href in segs:
         if v <= 0: continue
-        row = f'<rect x="165" y="{y - 12}" width="14" height="14" rx="3" fill="{col}"/><text x="186" y="{y}" class="lg">{_e(label)} ({v})</text>'
+        cls, hexc = (f' class="k-{col}"', TOKEN_HEX[col]) if col in TOKEN_HEX else ("", col)
+        row = f'<rect x="165" y="{y - 12}" width="14" height="14" rx="3" fill="{hexc}"{cls}/><text x="186" y="{y}" class="lg">{_e(label)} ({v})</text>'
         out.append(f'<a href="{_e(href)}" aria-label="{_e(label)} ({v})">{row}</a>' if href else row); y += 26
     out.append("</svg>"); return "".join(out)
 
@@ -41,12 +45,12 @@ def bars(items, title):
         if stack:
             w = max(2, round(3.6 * pc)); fit = ' textLength="408" lengthAdjust="spacingAndGlyphs"' if len(label) > 62 else ""     # names start 2 in, so an A or W isn't cut at the edge (SD-024)
             row = (f'<text x="2" y="{y + 12}" class="lg"{fit}>{_e(label)} </text><rect x="0" y="{y + 19}" width="360" height="16" rx="4" class="track" fill="#EEF1F6"/>'
-                   f'<rect x="0" y="{y + 19}" width="{w}" height="16" rx="4" fill="{band(p)}"/>'
+                   f'<rect x="0" y="{y + 19}" width="{w}" height="16" rx="4" fill="{band(p)}" class="{band_class(p)}"/>'
                    f'<text x="{min(366, 6 + w)}" y="{y + 31}" class="val">{p}%</text>')
         else:
             w = max(2, round(2.2 * pc))
             row = (f'<text x="2" y="{y + 15}" class="lg">{_e(label)} </text><rect x="170" y="{y + 3}" width="220" height="16" rx="4" class="track" fill="#EEF1F6"/>'
-                   f'<rect x="170" y="{y + 3}" width="{w}" height="16" rx="4" fill="{band(p)}"/>'
+                   f'<rect x="170" y="{y + 3}" width="{w}" height="16" rx="4" fill="{band(p)}" class="{band_class(p)}"/>'
                    + (f'<text x="{176 + w}" y="{y + 15}" class="val">{p}%</text>' if 176 + w + 7.5 * len(f"{p}%") + 2 <= 420
                       else f'<text x="{164 + w}" y="{y + 15}" class="val in" text-anchor="end">{p}%</text>'))   # no room after the bar: inside its end (SD-024)
         tip = f'<title>{_e(label)}: {p}% {_e(note)}</title>'
@@ -64,9 +68,9 @@ def trend(points, title):
     out = [f'<svg class="chart trend" viewBox="0 0 {W} {H}" role="img" aria-label="{_e(title)}"><title>{_e(title)}</title>']
     for g_ in (0, 50, 100):
         y = H - 20 - (H - 40) * g_ / 100; out.append(f'<line x1="20" x2="{W - 20}" y1="{y:.1f}" y2="{y:.1f}" class="grid"/><text x="0" y="{y + 4:.1f}" class="ax">{g_}</text>')
-    out.append('<polyline fill="none" stroke="#1C3F94" stroke-width="2.5" points="' + " ".join(f"{x:.1f},{y:.1f}" for x, y in zip(xs, ys)) + '"/>')
+    out.append('<polyline fill="none" stroke="#257DE0" class="line" stroke-width="2.5" points="' + " ".join(f"{x:.1f},{y:.1f}" for x, y in zip(xs, ys)) + '"/>')
     from .routes_v37 import uk_date                                # dates on pages the UK way (SD-015)
-    for (lab, p), x, y in zip(points, xs, ys): out.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="4" fill="{band(p)}"><title>{_e(uk_date(lab))}: {p}%</title></circle>')
+    for (lab, p), x, y in zip(points, xs, ys): out.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="4" fill="{band(p)}" class="{band_class(p)}"><title>{_e(uk_date(lab))}: {p}%</title></circle>')
     out.append("</svg>"); return "".join(out)
 
 def _bar_path(x, w, y, base):

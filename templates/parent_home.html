@@ -42,7 +42,8 @@
   <ul class="rows plain">
     <li><span><strong>Went well:</strong> {{ w.well }}</span></li>
     <li><span><strong>One thing to practise:</strong> {% if w.practise %}{{ w.practise.subject }}: {{ w.practise.name }} ({{ w.practise.pct }}%){% else %}nothing stands out yet.{% endif %}</span>
-      {% if w.practise and 'viewer' not in caps %}<form method="post" action="{{ url_for('parent_practise_weak') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="sid" value="{{ stu.id }}"><input type="hidden" name="topic_id" value="{{ w.practise.id }}"><button class="btn small">Set a practice on it</button></form>{% endif %}</li>
+      {% if w.practise and 'viewer' not in caps %}{% set po = practice_open(stu.id, w.practise.id) %}{% if po %}<span class="practice-set"><button class="btn small" type="button" disabled aria-describedby="po-week">Practice set</button> <span class="muted small" id="po-week">{{ po.why|capitalize }}{{ (', due ' ~ (po.due|ukdate)) if po.due }}</span></span>
+      {% else %}<form method="post" action="{{ url_for('parent_practise_weak') }}" class="inline" data-once><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="sid" value="{{ stu.id }}"><input type="hidden" name="topic_id" value="{{ w.practise.id }}"><button class="btn small">Set a practice on it</button></form>{% endif %}{% endif %}</li>
     {% if w.starter %}<li><span><strong>To talk about:</strong> {{ w.starter }}</span></li>{% endif %}
   </ul>
   {% if w.signals %}<div class="signals"><p class="lbl">Worth a gentle look</p><ul>{% for s_ in w.signals %}<li>{{ s_.text }}</li>{% endfor %}</ul><p class="muted small">{{ w.name }} sees the same notes on their own progress page.</p></div>{% endif %}

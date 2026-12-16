@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from studyportal import audit, v36 as V
+from studyportal import audit, db, v36 as V
 from tests.conftest import PW, text
 
 NEW_PW = "Lantern-Field-2026x"
@@ -94,6 +94,172 @@ def test_b26_activation_still_works_for_an_account_in_good_standing(portal):
     r = c.post(f"/activate/{link}", {"csrf": c.csrf("/login"), "act": "password", "new": NEW_PW, "confirm": NEW_PW})
     assert "You're all set" in text(r)
     assert p.client().login("student", NEW_PW).request.path.startswith("/student")
+
+
+# ------------------------------------------------------------------------------------------------ R7 bug 2: targeted practice takes the child's weak questions
+from studyportal import learning, timekeeper                                                          # noqa: E402
+
+TARGET_NAME = "9. Targeted practice: your weak areas"                                                 # in the sample question bank (Biology)
+
+
+def targeted(p): return p.one("SELECT id, subject_id FROM topics WHERE name = ?", (TARGET_NAME,))
+
+
+def bank_size(p): return p.one("SELECT COUNT(*) FROM questions q JOIN assessments x ON x.id = q.assessment_id WHERE x.generated = 0")[0]
+
+
+def newest_generated(p, sid):
+    return p.one("SELECT x.id, x.code FROM assignments a JOIN assessments x ON x.id = a.assessment_id WHERE a.student_id = ? AND x.generated = 1 ORDER BY a.id DESC LIMIT 1", (sid,))
+
+
+def sources(p, aid): return [r[0] for r in p.q("SELECT source_qid FROM questions WHERE assessment_id = ? ORDER BY pos", (aid,))]
+
+
+def answer_later(p, sid, src, got, confidence=None):
+    """The child answers a copy of bank question 'src' in a later, evaluated generated test."""
+    q = p.one("SELECT x.subject_id, q.marks, q.text FROM questions q JOIN assessments x ON x.id = q.assessment_id WHERE q.id = ?", (src,))
+    aid = p.con.execute("INSERT INTO assessments(subject_id, code, title, kind, total_marks, active, generated, created_at) VALUES (?, 'Later practice', '', 'Practice', ?, 1, 1, ?)",
+                        (q["subject_id"], q["marks"], db.now())).lastrowid
+    qid = p.con.execute("INSERT INTO questions(assessment_id, pos, section, qno, qtype, text, marks, source_qid) VALUES (?, 0, '', 'Q1', 'Text', ?, ?, ?)", (aid, q["text"], q["marks"], src)).lastrowid
+    w = timekeeper.now().isoformat(sep=" ", timespec="seconds")
+    t = p.con.execute("INSERT INTO attempts(assessment_id, student_id, attempt_no, started_at, submitted_at, evaluated_at, status, max_score, score) VALUES (?,?,1,?,?,?, 'evaluated', ?, ?)",
+                      (aid, sid, w, w, w, q["marks"], got)).lastrowid
+    p.con.execute("INSERT INTO responses(attempt_id, question_id, answer, marks, confidence) VALUES (?,?,?,?,?)", (t, qid, "later answer", got, confidence)); p.con.commit()
+    return t
+
+
+def greedy(weak, budget, by_count=False):
+    out, used = [], 0
+    for w in weak:
+        cost = 1 if by_count else (w["marks"] or 1)
+        if used + cost <= budget: out.append(w["id"]); used += cost
+    return out
+
+
+def test_r7_targeted_practice_takes_the_childs_lost_questions_first(portal):
+    p = portal; sid = p.ids["student"]; tp = targeted(p); before = bank_size(p)
+    weak = learning.weak_questions(p.con, sid, tp["subject_id"])
+    lost = {r[0] for r in p.q("SELECT COALESCE(q.source_qid, q.id) FROM responses r JOIN questions q ON q.id = r.question_id JOIN attempts t ON t.id = r.attempt_id "
+                              "JOIN assessments x ON x.id = t.assessment_id WHERE t.student_id = ? AND t.status = 'evaluated' AND r.marks < q.marks AND x.subject_id = ?", (sid, tp["subject_id"]))}
+    assert lost and {w["id"] for w in weak} == lost                    # every question listed under 'most marks were lost' (none answered right since)
+    c = p.client("parent")
+    r = c.post("/parent/practise-weak", {"csrf": c.csrf("/parent"), "sid": sid, "topic_id": tp["id"]})
+    assert "Set for" in text(r), " ".join(text(r).split())[:400]
+    x = newest_generated(p, sid); src = sources(p, x["id"])
+    want = greedy(weak, 20)                                            # a homework test: 20 marks, weak questions first, biggest loss first
+    assert src[:len(want)] == want and "Targeted practice" in x["code"]
+    own = {r[0] for r in p.q("SELECT q.id FROM questions q JOIN assessments x ON x.id = q.assessment_id WHERE x.topic_id = ? OR lower(q.section) = lower(?)",
+                             (tp["id"], "Targeted practice: your weak areas"))}
+    assert all(s in own for s in src[len(want):])                       # the rest from the topic's own questions
+    assert bank_size(p) == before                                       # nothing added to the shared question bank
+
+
+def test_r7_weak_questions_refresh_with_later_answers_and_confidence(portal):
+    p = portal; sid = p.ids["student"]; tp = targeted(p)
+    weak = learning.weak_questions(p.con, sid, tp["subject_id"]); first = weak[0]["id"]
+    answer_later(p, sid, first, weak[0]["marks"], "sure")               # now answered fully and surely: drops out
+    assert first not in {w["id"] for w in learning.weak_questions(p.con, sid, tp["subject_id"])}
+    answer_later(p, sid, first, weak[0]["marks"], "guess")              # right again, but a guess: back in, after the real losses
+    again = learning.weak_questions(p.con, sid, tp["subject_id"])
+    assert again[-1]["id"] == first and not again[-1]["lost"]
+    right = p.one("SELECT COALESCE(q.source_qid, q.id), q.marks FROM responses r JOIN questions q ON q.id = r.question_id WHERE r.attempt_id = ? AND r.marks >= q.marks AND q.marks > 0 "
+                  "ORDER BY q.pos LIMIT 1", (p.ids["evaluated"],))
+    answer_later(p, sid, right[0], 0, "sure")                           # a question once right is now lost, confidently: it comes in first
+    now = learning.weak_questions(p.con, sid, tp["subject_id"])
+    assert now[0]["id"] == right[0] and now[0]["confidence"] == "sure"
+
+
+def test_r7_targeted_practice_without_weak_questions_is_built_as_before(portal):
+    p = portal; tp = targeted(p); s2 = p.ids["student2"]                # Other Child: nothing marked yet
+    assert learning.weak_questions(p.con, s2, tp["subject_id"]) == []
+    c = p.client(); c.login("parent2", "Other-Parent-2026")
+    r = c.post("/parent/practise-weak", {"csrf": c.csrf("/parent"), "sid": s2, "topic_id": tp["id"]})
+    mine = {r_[0] for r_ in p.q("SELECT COALESCE(q.source_qid, q.id) FROM responses r JOIN questions q ON q.id = r.question_id JOIN attempts t ON t.id = r.attempt_id WHERE t.student_id = ?", (p.ids["student"],))}
+    x = newest_generated(p, s2)
+    if x:                                                              # set from the topic's own questions only (none of the first child's)
+        assert "Set for" in text(r) and not (set(sources(p, x["id"])) & mine)
+    else:
+        assert "enough questions" in text(r)
+
+
+def test_r7_a_targeted_quiz_takes_multiple_choice_questions_only(portal):
+    p = portal; tp = targeted(p); c = p.client("student")
+    r = c.post("/student/make-test", {"csrf": c.csrf("/student"), "kind": "quiz", "subject_id": tp["subject_id"], "topic_id": tp["id"]})
+    t = p.one("SELECT assessment_id FROM attempts WHERE student_id = ? ORDER BY id DESC LIMIT 1", (p.ids["student"],))
+    src = sources(p, t[0])
+    weak_mcq = [w for w in learning.weak_questions(p.con, p.ids["student"], tp["subject_id"]) if w["qtype"] == "MCQ"]
+    assert src[:len(greedy(weak_mcq, 10, True))] == greedy(weak_mcq, 10, True)
+    assert {r_[0] for r_ in p.q(f"SELECT qtype FROM questions WHERE assessment_id = ?", (t[0],))} == {"MCQ"}
+
+
+def test_r7_progress_shows_what_feeds_targeted_practice_and_what_is_now_right(portal):
+    p = portal; sid = p.ids["student"]; tp = targeted(p)
+    weak = learning.weak_questions(p.con, sid, tp["subject_id"])
+    answer_later(p, sid, weak[0]["id"], weak[0]["marks"], "sure")
+    c = p.client("parent"); page = text(c.get(f"/parent/progress?student={sid}"))
+    sec = page.split("Questions where most marks were lost", 1)[1].split("All sections", 1)[0]
+    assert TARGET_NAME in sec and f"Takes {len(weak) - 1} of" in sec and "Set targeted practice" in sec
+    assert sec.count("now right") >= 1
+    v = p.client(); v.login("viewer", "Gran-Views-2026x")
+    vsec = text(v.get(f"/parent/progress?student={sid}")).split("Questions where most marks were lost", 1)[1].split("All sections", 1)[0]
+    assert TARGET_NAME in vsec and "Set targeted practice" not in vsec      # a view-only relative sees it, can't set it
+
+
+def test_r7_mastery_still_leaves_targeted_practice_out(portal):
+    names = [t["name"] for s in learning.mastery(portal.con, portal.ids["student"]) for t in s["topics"]]
+    assert TARGET_NAME not in names and "3. Calculating magnification" in names
+
+
+# ------------------------------------------------------------------------------------------------ R7 bug 1: a practice that is already set can't be set again by mistake
+def week_section(page): return page.split("This week in 2 minutes", 1)[1].split("</section>", 1)[0]
+
+
+def test_r7_set_a_practice_on_it_turns_into_practice_set_until_evaluated(portal):
+    p = portal; sid = p.ids["student"]; c = p.client("parent")
+    week = week_section(text(c.get("/parent")))
+    m = re.search(r'name="topic_id" value="(\d+)"', week)
+    assert m and "Set a practice on it" in week and "data-once" in week
+    r = c.post("/parent/practise-weak", {"csrf": c.csrf("/parent"), "sid": sid, "topic_id": m.group(1)})
+    assert "Set for" in text(r)
+    week = week_section(text(c.get("/parent")))
+    assert "Practice set" in week and "disabled" in week and "Set a practice on it" not in week and "action=\"/parent/practise-weak\"" not in week
+    assert "Set and still to do, due " in week                          # what state it's in, with a UK date
+    r = c.post("/parent/practise-weak", {"csrf": c.csrf("/parent"), "sid": sid, "topic_id": m.group(1)})
+    assert "so another wasn't set" in text(r)                           # the server still refuses a second one
+    x = newest_generated(p, sid); w = timekeeper.now().isoformat(sep=" ", timespec="seconds")
+    p.con.execute("INSERT INTO attempts(assessment_id, student_id, attempt_no, started_at, submitted_at, evaluated_at, status, max_score, score) VALUES (?,?,1,?,?,?, 'evaluated', 10, 4)",
+                  (x["id"], sid, w, w, w)); p.con.commit()
+    week = week_section(text(c.get("/parent")))
+    assert "Practice set" not in week and "action=\"/parent/practise-weak\"" in week   # evaluated: it can be set again
+
+
+def test_r7_mastery_map_set_practice_turns_into_practice_set(portal):
+    p = portal; sid = p.ids["student"]; c = p.client("parent")
+    page = text(c.get(f"/parent/progress?student={sid}")); mastery = page.split('id="mastery"', 1)[1]
+    tid = re.search(r'name="topic_id" value="(\d+)"', mastery).group(1)
+    c.post("/parent/practise-weak", {"csrf": c.csrf("/parent"), "sid": sid, "topic_id": tid, "back": "/parent/progress"})
+    mastery = text(c.get(f"/parent/progress?student={sid}")).split('id="mastery"', 1)[1].split("</section>", 1)[0]
+    assert f'name="topic_id" value="{tid}"' not in mastery and "Practice set" in mastery
+
+
+# ------------------------------------------------------------------------------------------------ R7 bugs 3 and 4: charts and banners follow the colour scheme
+# (tests/test_browser_v38_r7.py measures the drawn colours in all 11 schemes; these check the parts that make them)
+def test_r7_the_work_pie_takes_its_colours_from_the_theme(portal, clients):
+    body = text(clients["parent"].get("/parent"))
+    pie = body.split('<svg class="chart pie"', 1)[1].split("</svg>", 1)[0]
+    assert 'class="k-chart-3"' in pie and 'class="pie-total"' in pie
+    assert "#CBD5E1" not in pie and "#0B2536" not in pie                # the old fixed colours: 1.04:1 on a dark card, 2.4:1 on a light one
+
+
+def test_r7_banner_and_chart_words_use_theme_colours_that_pass_in_every_scheme():
+    from studyportal import themes
+    css = open(os.path.join(os.path.dirname(__file__), "..", "static", "style.css"), encoding="utf-8").read()
+    undobar = re.search(r"\.undobar \{[^}]*\}", css).group(0)
+    assert "var(--warning-soft)" in undobar and "color: var(--warning)" in undobar
+    assert re.search(r"svg\.chart \.pie-total \{[^}]*fill: var\(--text\)", css) and re.search(r"svg\.chart text \{[^}]*fill: var\(--text\)", css)
+    pairs = {(a, b) for a, b, _ in themes.PAIRS_AA}
+    assert {("warning-fg", "warning-bg"), ("text-primary", "warning-bg"), ("on-band", "band-hi"), ("chart-7", "bg-surface")} <= pairs
+    assert themes.check() == []
 
 
 # ------------------------------------------------------------------------------------------------ B27 (SD-033): removing the newest audit lines is found

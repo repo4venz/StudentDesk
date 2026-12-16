@@ -108,6 +108,56 @@ def confident_wrong(con, sid, limit=8):
         "WHERE t.student_id = ? AND t.status = 'evaluated' AND r.confidence = 'sure' AND r.marks IS NOT NULL AND r.marks < q.marks ORDER BY t.evaluated_at DESC LIMIT ?", (sid, limit)).fetchall()
 
 
+# ------------------------------------------------------------------ targeted practice on the child's own weak questions (38.0, V38 R7, D38-60/61)
+TARGETED = re.compile(r"^(\d+\.\s*)?targeted practice\b", re.I)       # a question-bank topic such as "9. Targeted practice: your weak areas"
+
+
+def is_targeted(name):
+    return bool(TARGETED.match((name or "").strip()))
+
+
+def latest_results(con, sid):
+    """{original question id: (marks got, marks max, confidence, attempt id)} from the child's newest marked answer to each question
+    (a copy in a generated test counts for its original in the bank)."""
+    last = {}
+    for r in con.execute("SELECT COALESCE(q.source_qid, q.id) AS src, r.marks AS got, q.marks AS mx, r.confidence, t.id AS tid FROM responses r "
+                         "JOIN questions q ON q.id = r.question_id JOIN attempts t ON t.id = r.attempt_id "
+                         "WHERE t.student_id = ? AND t.status = 'evaluated' AND r.marks IS NOT NULL AND q.marks > 0 "
+                         "ORDER BY COALESCE(t.evaluated_at, t.submitted_at, t.started_at), t.id", (sid,)):
+        last[r["src"]] = (r["got"] or 0, r["mx"] or 0, r["confidence"], r["tid"])
+    return last
+
+
+def weak_questions(con, sid, subject_id, latest=None):
+    """The child's weak questions in one subject, most worth practising first: every question (its original in the bank, still in use)
+    whose newest marked answer lost marks, or was right but not marked 'Sure'. Order: share of the marks lost, then a confident wrong
+    answer first, then the most recent. As the child answers them fully and surely they drop out; new losses come in."""
+    latest = latest_results(con, sid) if latest is None else latest
+    keep = {k: v for k, v in latest.items() if v[1] and (v[0] < v[1] or (v[2] and v[2] != "sure"))}
+    if not keep: return []
+    rows, ids = [], list(keep)
+    for i in range(0, len(ids), 500):
+        part = ids[i:i + 500]
+        rows += con.execute(f"SELECT q.id, q.marks, q.qtype FROM questions q JOIN assessments x ON x.id = q.assessment_id WHERE q.id IN ({','.join('?' * len(part))}) "
+                            "AND x.subject_id = ? AND x.generated = 0 AND x.active = 1 AND q.marks > 0", (*part, subject_id)).fetchall()
+    out = []
+    for q in rows:
+        got, mx, conf, tid = keep[q["id"]]
+        out.append({"id": q["id"], "marks": q["marks"], "qtype": q["qtype"], "got": got, "max": mx, "confidence": conf, "lost": got < mx,
+                    "_key": (-(mx - got) / mx, 0 if (got < mx and conf == "sure") else 1, -tid)})
+    out.sort(key=lambda w: w["_key"])
+    for w in out: w.pop("_key")
+    return out
+
+
+def targeted_topics(con, years=None, subject_id=None):
+    """The question bank's 'Targeted practice ...' topics (one per subject at most is expected), for the child's years."""
+    rows = con.execute("SELECT tp.id, tp.name, tp.subject_id, s.name AS subject, s.year FROM topics tp JOIN subjects s ON s.id = tp.subject_id WHERE tp.active = 1 AND s.active = 1"
+                       + (f" AND s.year IN ({','.join('?' * len(years))})" if years else "") + (" AND s.id = ?" if subject_id else "") + " ORDER BY s.year, s.name, tp.pos",
+                       (*(years or ()), *((subject_id,) if subject_id else ()))).fetchall()
+    return [r for r in rows if is_targeted(r["name"])]
+
+
 CONFIDENCE_SOURCE = None          # set by routes_v38: the portal's own confidence choices (CONFIDENCE stays the default list)
 
 

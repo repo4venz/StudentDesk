@@ -67,9 +67,13 @@
 
 <section class="sheet">
   <h2>Questions where most marks were lost</h2>
+  {% if targeted %}<ul class="rows targeted">{% for t in targeted %}<li><span><strong>{{ t.name }}</strong> <span class="muted small">{{ t.subject }}</span><br>
+    {% if t.n %}Takes {{ t.n }} of {{ stu.name }}'s questions first: each one lost marks the last time, or was right but not 'Sure'. They drop out once answered fully and surely.{% else %}No weak questions in {{ t.subject }} right now, so it uses its own questions.{% endif %}</span>
+    {% if 'viewer' not in caps %}{% set po = practice_open(stu.id, t.id) %}{% if po %}<span class="practice-set"><button class="btn small" type="button" disabled aria-describedby="po-t{{ t.id }}">Practice set</button> <span class="muted small" id="po-t{{ t.id }}">{{ po.why|capitalize }}{{ (', due ' ~ (po.due|ukdate)) if po.due }}</span></span>
+    {% else %}<form method="post" action="{{ url_for('parent_practise_weak') }}" class="inline" data-once><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="sid" value="{{ stu.id }}"><input type="hidden" name="topic_id" value="{{ t.id }}"><input type="hidden" name="back" value="{{ request.full_path if request.query_string else request.path }}"><button class="btn small">Set targeted practice</button></form>{% endif %}{% endif %}</li>{% endfor %}</ul>{% endif %}
   {% if missed %}<div class="tscroll"><table class="data">
     <thead><tr><th>Subject</th><th>Work</th><th>Q</th><th>Section</th><th>Question</th><th class="num">Mark</th></tr></thead>
-    <tbody>{% for m in missed %}<tr><td>{{ m.subject }}</td><td>{{ m.code }}</td><td>{{ m.qno }}</td><td>{{ m.section }}</td><td>{{ md(m.text[:140])|safe }}{{ '…' if m.text|length > 140 }}</td><td class="num">{{ '%g'|format(m.got) }} / {{ '%g'|format(m.marks) }}</td></tr>{% endfor %}</tbody>
+    <tbody>{% for m in missed %}{% set lr = latest.get(m.src) %}<tr><td>{{ m.subject }}</td><td>{{ m.code }}</td><td>{{ m.qno }}</td><td>{{ m.section }}</td><td>{{ md(m.text[:140])|safe }}{{ '…' if m.text|length > 140 }}</td><td class="num">{{ '%g'|format(m.got) }} / {{ '%g'|format(m.marks) }}{% if lr and lr[1] and lr[0] >= lr[1] %} <span class="tag tag-done">now right</span>{% endif %}</td></tr>{% endfor %}</tbody>
   </table></div>{% else %}<p class="muted">Needs marked work.</p>{% endif %}
 </section>
 <section class="sheet">

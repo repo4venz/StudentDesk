@@ -555,6 +555,8 @@
       b.classList.add("is-loading"); b.setAttribute("aria-busy", "true");
       setTimeout(function () { b.classList.remove("is-loading"); b.removeAttribute("aria-busy"); }, 12000);
     }
+    // a form marked data-once (setting a practice) is sent once: its button stays disabled until the page is drawn again (V38 R7, D38-59)
+    if (b && f.hasAttribute("data-once")) setTimeout(function () { b.disabled = true; b.setAttribute("aria-disabled", "true"); }, 0);
   });
   window.addEventListener("pageshow", function () { document.querySelectorAll(".btn.is-loading").forEach(function (b) { b.classList.remove("is-loading"); b.removeAttribute("aria-busy"); }); });
 
