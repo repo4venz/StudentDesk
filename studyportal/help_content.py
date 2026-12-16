@@ -122,7 +122,7 @@ art("admin-blocks", "Security blocks and alerts", "admin", "Suspicious activity 
 art("admin-audit", "Audit log", "admin", "Every request and action, with IP, MAC address, device name, laptop name, local time, zone and UTC.",
     "Each entry records time (portal time zone and UTC), account and role, IP address, MAC address and device name for devices on the home network "
     "(MAC addresses can't be seen for internet visitors), browser and system, the laptop's name, port, session, any proxy forwarding chain, the page and the result. "
-    "Lines are chained with SHA-256 so edits or deletions are detected (Check the log). Download CSV or ZIP, or copy the daily files from the logs folder shown on the page. "
+    "Lines are chained with SHA-256 so edits or deletions are detected (Check the log), including removing the newest lines: the portal keeps the number and fingerprint of the last line it wrote. Download CSV or ZIP, or copy the daily files from the logs folder shown on the page. "
     "Days older than the retention period (182 days by default, set on Security) are deleted automatically, whole days at a time, so the check still passes.")
 art("admin-otp", "Sign-in code services", "admin", "Configure free code delivery: email (SMTP), Telegram bot, ntfy, Textbelt; or paid SMS.",
     "Admin > Sign-in codes. (Email isn't offered as a second step: everyone with an email address can sign in with an email code instead.) Telegram: create a bot with @BotFather, paste its token; each person enters their chat ID and must message the bot once. "

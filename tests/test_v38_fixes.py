@@ -94,3 +94,67 @@ def test_b26_activation_still_works_for_an_account_in_good_standing(portal):
     r = c.post(f"/activate/{link}", {"csrf": c.csrf("/login"), "act": "password", "new": NEW_PW, "confirm": NEW_PW})
     assert "You're all set" in text(r)
     assert p.client().login("student", NEW_PW).request.path.startswith("/student")
+
+
+# ------------------------------------------------------------------------------------------------ B27 (SD-033): removing the newest audit lines is found
+def chain(tmp_path, n=4):
+    log = audit.AuditLog(str(tmp_path / "logs"))
+    for i in range(n): log.write(category="auth", action=f"Event {i}", user="dad", detail=f"detail {i}")
+    fp = log.files()[-1]
+    return log, fp, open(fp, encoding="utf-8").read().splitlines()
+
+
+def test_b27_removing_one_or_more_newest_lines_says_how_many(tmp_path):
+    log, fp, lines = chain(tmp_path)
+    open(fp, "w", encoding="utf-8").write("\n".join(lines[:3]) + "\n")
+    ok, n, why = log.verify()
+    assert not ok and n == 3 and "the newest line was removed" in why
+    open(fp, "w", encoding="utf-8").write("\n".join(lines[:1]) + "\n")
+    ok, n, why = log.verify()
+    assert not ok and "the newest 3 lines were removed" in why
+
+
+def test_b27_replacing_the_newest_line_with_a_valid_one_is_found(tmp_path):
+    log, fp, lines = chain(tmp_path)
+    import json
+    e = json.loads(lines[-1]); e["detail"] = "nothing to see"; e["hash"] = audit.AuditLog.digest(e["prev"], e)   # a re-hashed forgery of the last line
+    open(fp, "w", encoding="utf-8").write("\n".join(lines[:-1] + [json.dumps(e)]) + "\n")
+    ok, _n, why = log.verify()
+    assert not ok and "was replaced" in why
+
+
+def test_b27_an_intact_log_and_one_still_being_written_pass(tmp_path):
+    log, fp, lines = chain(tmp_path)
+    assert log.verify() == (True, 4, "")
+    import json
+    head = json.load(open(log.head_file))
+    log.write(category="auth", action="Written while checking", user="dad")
+    json.dump(head, open(log.head_file, "w"))             # as if verify() had read the head just before this line was written
+    assert log.verify()[0]
+
+
+def test_b27_pruning_old_days_and_a_log_without_a_saved_head_still_pass(tmp_path):
+    import datetime
+    log, fp, lines = chain(tmp_path, 3)
+    os.rename(fp, os.path.join(log.folder, "audit-2000-01-01.jsonl"))                  # those three lines become an old day...
+    for i in range(2): log.write(category="auth", action=f"Today {i}", user="dad")      # ...and the chain carries on in today's file
+    assert len(log.files()) == 2 and log.verify() == (True, 5, "")
+    log.prune(30)                                                                       # removes only the old day
+    assert len(log.files()) == 1 and log.verify() == (True, 2, "")
+    log2, fp2, _ = chain(tmp_path / "second")
+    os.remove(log2.head_file)                                                           # a log from before the head was kept
+    assert log2.verify()[0]
+
+
+def test_b27_the_audit_page_and_audit_zip_report_removed_lines(portal):
+    p = portal; c = p.client("admin")
+    lg = audit.AuditLog(os.path.join(p.dir, "logs"))
+    assert "no edits or deletions found" in text(c.get("/parent/audit?verify=1"))
+    lg.write(category="auth", action="Something to remove", user="dad")
+    fp = lg.files()[-1]; lines = open(fp, encoding="utf-8").read().splitlines()
+    open(fp, "w", encoding="utf-8").write("\n".join(lines[:-1]) + "\n")
+    import io, zipfile
+    z = zipfile.ZipFile(io.BytesIO(lg.zip_bytes()))
+    assert "PROBLEM: the newest line was removed" in z.read("INTEGRITY.txt").decode()
+    page = text(c.get("/parent/audit?verify=1"))                                         # every page view writes a new line, and the check still finds the gap
+    assert "lines were removed" in page or "line was removed" in page or "is missing" in page, page[page.find("Checked"):][:300]

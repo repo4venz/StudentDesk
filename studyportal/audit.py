@@ -84,8 +84,16 @@ class AuditLog:
         return rows
 
     def verify(self):
-        """Re-computes the whole chain. Returns (ok, lines_checked, problem)."""
-        prev, n = None, 0
+        """Re-computes the whole chain, and checks that the line the log last wrote (its number and hash are kept in logs/.chain) is still
+        there, so removing the newest lines is found too (V38-B27, SD-033). Returns (ok, lines_checked, problem).
+        The saved head is read first: a line written while this runs is newer than it, so it can't look like a removal. Pruning removes
+        only the oldest days, so the head is still found."""
+        try:
+            head_seq, head_hash = json.load(open(self.head_file))
+            head_seq = int(head_seq); head_hash = str(head_hash)
+        except Exception:
+            head_seq = head_hash = None                       # no head saved (an older or brand-new log): nothing to compare
+        prev, n, at_head, last_seq = None, 0, None, None
         for fp in self.files():
             with open(fp, encoding="utf-8") as f:
                 for i, line in enumerate(f, 1):
@@ -94,7 +102,15 @@ class AuditLog:
                     except ValueError: return False, n, f"{os.path.basename(fp)} line {i} is not valid"
                     if prev is not None and e.get("prev") != prev: return False, n, f"{os.path.basename(fp)} line {i}: a line before it was removed or changed"
                     if self.digest(e.get("prev", ""), e) != e.get("hash"): return False, n, f"{os.path.basename(fp)} line {i} was edited"
-                    prev = e["hash"]
+                    prev = e["hash"]; last_seq = e.get("seq")
+                    if head_seq is not None and e.get("seq") == head_seq: at_head = e["hash"]
+        if n and head_hash:
+            if at_head is None:
+                if isinstance(last_seq, int) and last_seq < head_seq:
+                    k = head_seq - last_seq
+                    return False, n, (f"the newest {k} lines were removed" if k > 1 else "the newest line was removed") + f" (the log last wrote line {head_seq}; the newest left is line {last_seq})"
+                return False, n, f"line {head_seq}, the last one the log wrote, is missing: lines were removed or replaced"
+            if at_head != head_hash: return False, n, f"line {head_seq}, the last one the log wrote, was replaced"
         return True, n, ""
 
     def csv_bytes(self, rows):

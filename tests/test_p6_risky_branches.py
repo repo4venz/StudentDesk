@@ -173,8 +173,7 @@ def test_audit_log_a_line_that_isnt_json_is_found(tmp_path):
     assert not ok and "line 2 is not valid" in why
 
 
-@pytest.mark.xfail(strict=True, reason="SD-033 (open for 38.0): verify() doesn't compare the newest line with the saved chain head")
-def test_audit_log_removing_the_newest_lines_is_found(tmp_path):
+def test_audit_log_removing_the_newest_lines_is_found(tmp_path):         # SD-033, fixed in 38.0 (V38-B27)
     """audit.py promises that 'any edited or deleted line breaks the chain and is detected by verify()'. Removing the newest line(s) leaves an
     unbroken chain, and verify() never compares its end with the head it saved (logs/.chain), so it reports the log as intact."""
     log, fp, lines = three_entries(tmp_path)
