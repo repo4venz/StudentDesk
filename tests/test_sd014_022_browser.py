@@ -7,6 +7,8 @@ SD-020: wide tables that scroll sideways on a phone couldn't be scrolled with th
 SD-021: chart links were hidden from screen readers and the legend showed no keyboard focus.
 SD-021a: on My progress, a subject bar's link name didn't contain the words read inside it (axe label-content-name-mismatch).
 SD-022: Admin > Settings squeezed the 'not set' badge on a phone so its words spilled out.
+SD-023: in the dark colour schemes the file pickers, the marks bar, the pace line and the chart bar values were too faint
+(fixed light colours under the scheme's light text, or fixed dark text on the scheme's dark background).
 Run: pytest tests/test_sd014_022_browser.py --browser chromium --browser firefox"""
 import pytest
 from axe_playwright_python.sync_playwright import Axe
@@ -177,3 +179,39 @@ def test_sd022_the_not_set_badge_keeps_its_words_on_a_phone(site, new_context):
     assert page.evaluate("() => { const e = document.querySelector('label.check .tag'); return e.scrollWidth <= e.clientWidth + 1; }")
     r = page.evaluate(PROBE, True)
     assert not r["clipped"], r["clipped"]
+
+
+# ------------------------------------------------------------------ SD-023
+CHART_CONTRAST = r"""() => { const rgb = s => (s.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
+  const lum = c => { const [r, g, b] = c.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const ratio = (a, b) => { const x = lum(rgb(a)), y = lum(rgb(b)); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const out = [];
+  for (const t of document.querySelectorAll('svg.chart text.val')) {
+    const b = t.getBBox(), cx = b.x + b.width / 2, cy = b.y + b.height / 2; let under = null;
+    for (const r of t.ownerSVGElement.querySelectorAll('rect')) { const q = r.getBBox(); if (cx >= q.x && cx <= q.x + q.width && cy >= q.y && cy <= q.y + q.height) under = r; }
+    if (under) { const k = ratio(getComputedStyle(t).fill, getComputedStyle(under).fill);
+      if (k < 4.5) out.push([t.textContent, getComputedStyle(t).fill, getComputedStyle(under).fill, Math.round(k * 100) / 100]); } }
+  return out; }"""
+DARK = [("dark-study", "dark"), ("classic-navy-teal", "dark"), ("charcoal-espresso", "light")]
+
+
+@pytest.mark.parametrize("scheme,mode", DARK, ids=[f"{s}-{m}" for s, m in DARK])
+def test_sd023_text_is_readable_in_the_dark_schemes(site, new_context, scheme, mode):
+    site.setting("ui_theme", scheme); site.con.execute("UPDATE users SET prefs = NULL"); site.con.commit()
+    i = ids(site); bad = {}
+    for persona, paths in (("parent", ["/parent/marking", "/parent/content", f"/parent/content/{i['aid']}"]), ("admin", ["/parent/network"]),
+                           ("student", [f"/attempt/{i['live']}", "/student/progress"])):
+        ctx = new_context(viewport=LAPTOP, color_scheme=mode); page = ctx.new_page(); page.set_default_timeout(20000)
+        open_as(persona, site, page)
+        for path in paths:
+            visit(page, site, path)
+            found = axe(page, ["color-contrast"])
+            if page.locator("#pace").count():
+                for state in ("behind", "ahead", "ontrack"):                 # the pace line in each state it can show
+                    page.evaluate("s => { const p = document.querySelector('#pace'); p.classList.remove('behind', 'ahead', 'ontrack'); p.classList.add(s); if (!p.textContent.trim()) p.textContent = 'Pace: 3 of 20 marks'; }", state)
+                    found += [f"pace {state}: {x}" for x in axe(page, ["color-contrast"], "#pace")]
+            found += [f"chart value {x}" for x in page.evaluate(CHART_CONTRAST)]
+            if found: bad[f"{persona} {path}"] = found
+        ctx.close()
+    assert not bad, "\n".join(f"{k}: {v}" for k, v in bad.items())
+

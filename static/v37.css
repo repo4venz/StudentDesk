@@ -130,3 +130,9 @@ label.tick > input { margin: 0 !important; }
   main button, main input[type=submit], main .btn, main .chip, main .chips a, main .filters a { min-width: 44px !important; min-height: 44px !important; box-sizing: border-box; }
   main input:not([type=checkbox]):not([type=radio]):not([type=hidden]), main select { min-height: 44px !important; box-sizing: border-box; }
 }
+
+/* SD-023: these took fixed light-theme colours, so in the dark schemes their text was too faint: they now take the scheme's own */
+input[type=file] { color: var(--text); }
+.marksbar { background: var(--surface-2); border-color: var(--border); color: var(--text); }
+.pace.behind { color: var(--warning); } .pace.ahead, .pace.ontrack { color: var(--success); }
+svg.chart rect.track { fill: var(--border); }

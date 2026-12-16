@@ -40,12 +40,12 @@ def bars(items, title):
         y = 8 + step * i; pc = max(0, min(100, p))
         if stack:
             w = max(2, round(3.6 * pc)); fit = ' textLength="410" lengthAdjust="spacingAndGlyphs"' if len(label) > 62 else ""
-            row = (f'<text x="0" y="{y + 12}" class="lg"{fit}>{_e(label)} </text><rect x="0" y="{y + 19}" width="360" height="16" rx="4" fill="#EEF1F6"/>'
+            row = (f'<text x="0" y="{y + 12}" class="lg"{fit}>{_e(label)} </text><rect x="0" y="{y + 19}" width="360" height="16" rx="4" class="track" fill="#EEF1F6"/>'
                    f'<rect x="0" y="{y + 19}" width="{w}" height="16" rx="4" fill="{band(p)}"/>'
                    f'<text x="{min(366, 6 + w)}" y="{y + 31}" class="val">{p}%</text>')
         else:
             w = max(2, round(2.2 * pc))
-            row = (f'<text x="0" y="{y + 15}" class="lg">{_e(label)} </text><rect x="170" y="{y + 3}" width="220" height="16" rx="4" fill="#EEF1F6"/>'
+            row = (f'<text x="0" y="{y + 15}" class="lg">{_e(label)} </text><rect x="170" y="{y + 3}" width="220" height="16" rx="4" class="track" fill="#EEF1F6"/>'
                    f'<rect x="170" y="{y + 3}" width="{w}" height="16" rx="4" fill="{band(p)}"/>'
                    f'<text x="{min(395, 176 + w)}" y="{y + 15}" class="val">{p}%</text>')
         tip = f'<title>{_e(label)}: {p}% {_e(note)}</title>'
