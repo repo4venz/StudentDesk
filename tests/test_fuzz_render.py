@@ -2,6 +2,7 @@
 real pages (the child's test page and the parent's view of an attempt). Nothing written into a question can add a script, an event handler
 or a javascript: link to a page. Fixed seed and modest example counts here; FUZZ_LONG=1 for the long exploratory run."""
 import json
+import re
 from html.parser import HTMLParser
 
 from hypothesis import given, strategies as st
@@ -15,6 +16,13 @@ PIECES = [f"<script>{MARK}()</script>", f"<img src=x onerror={MARK}()>", f'" onm
 PAYLOAD = st.lists(st.sampled_from(PIECES), min_size=1, max_size=12).map("".join)
 
 
+def is_script_url(v):
+    """A browser runs a link only when its scheme is javascript:. It removes tabs and line breaks anywhere and spaces or control characters
+    at the start first, so "  java\tscript:" counts; "/media/javascript:x" is a path on this portal and doesn't."""
+    v = re.sub(r"[\t\n\r]", "", v or "").lstrip("".join(map(chr, range(0x21))))
+    return v.lower().startswith("javascript:")
+
+
 class Scan(HTMLParser):
     """Finds the mark anywhere a browser would run it: in a script element, an on* attribute, a javascript: URL, or as a tag of its own."""
     def __init__(self):
@@ -26,7 +34,7 @@ class Scan(HTMLParser):
         for k, v in attrs:
             if MARK in (k or ""): self.found.append(f"attribute name {k}")
             if (k or "").startswith("on") and MARK in (v or ""): self.found.append(f"{tag} {k}={v}")
-            if k in ("href", "src", "action", "formaction", "xlink:href") and "javascript:" in (v or "").lower().replace(" ", "") and MARK in v:
+            if k in ("href", "src", "action", "formaction", "xlink:href") and is_script_url(v) and MARK in v:
                 self.found.append(f"{tag} {k}={v}")
 
     def handle_endtag(self, tag): self.in_script = False
@@ -63,3 +71,4 @@ def test_the_scan_finds_a_script_wherever_a_browser_would_run_it():
                 f"<svg onload={MARK}()>"):
         assert scripts_in(f"<div>{raw}</div>"), raw
         assert not scripts_in(f"<div>{_html.escape(raw)}</div>"), raw
+    assert scripts_in(f'<a href=" java\tscript:{MARK}()">x</a>') and not scripts_in(f'<img src="/media/javascript:{MARK}()">')     # the scheme, not the text, decides
