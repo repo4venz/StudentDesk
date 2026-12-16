@@ -18,7 +18,7 @@
   <h2>2. Length</h2>
   <p>{% for k, v in sizes.items() %}<label class="check inline-check"><input type="radio" name="size" value="{{ k }}" {{ 'checked' if k == 'standard' }}> {{ k|title }} (about {{ v|plural('mark', 'marks') }})</label>{% endfor %}</p>
   {% if questions %}<h2>Or pick individual questions</h2><p class="muted small">Tick questions to use exactly those. Marks are fixed by the portal.</p>
-    <div class="tscroll"><table class="data small">{% for q in questions %}<tr><td><input type="checkbox" name="qid" value="{{ q.id }}" aria-label="Use {{ q.code }} {{ q.qno }}"></td><td class="nowrap">{{ q.topic }}</td><td class="nowrap">{{ q.code }} {{ q.qno }}</td><td>{{ (q.text or q.shared or '')[:110] }}</td><td class="num">{{ '%g'|format(q.marks) }}</td></tr>{% endfor %}</table></div>{% endif %}
+    <div class="tscroll"><table class="data small">{% for q in questions %}<tr><td><label class="tick"><input type="checkbox" name="qid" value="{{ q.id }}" aria-label="Use {{ q.code }} {{ q.qno }}"></label></td><td class="nowrap">{{ q.topic }}</td><td class="nowrap">{{ q.code }} {{ q.qno }}</td><td>{{ (q.text or q.shared or '')[:110] }}</td><td class="num">{{ '%g'|format(q.marks) }}</td></tr>{% endfor %}</table></div>{% endif %}
   <h2>3. Details (optional)</h2>
   <div class="grid2"><label>Title <input name="title" placeholder="Surprise test" maxlength="60"></label><label>Note for {{ kid.name }} <input name="note" maxlength="120"></label></div>
   <label class="check"><input type="checkbox" name="email" value="1" {{ 'checked' if kid.email }}> Email {{ kid.name }} about it{% if not kid.email %} (add their email on My children first){% endif %}</label>

@@ -114,3 +114,19 @@ main :where(p, li, td, dd, dt, figcaption, label, blockquote, .lead, .small, .mu
   text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
 /* SD-020: a table that scrolls sideways is a focusable region (app.js); its keyboard focus shows */
 .tscroll[data-region]:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+/* SD-017: on a phone every control is at least 44 px (WCAG 2.5.5); a link inside a sentence is exempt. A tick box in a table sits in
+   a label that is the 44 px target; a link standing on its own is marked data-solo by app.js */
+label.tick { display: inline-flex; align-items: center; justify-content: center; margin: 0; cursor: pointer; vertical-align: middle; }
+label.tick > input { margin: 0 !important; }
+@media (max-width: 720px) {
+  header.top .brand, header.top .menu-btn { min-height: 44px; display: inline-flex !important; align-items: center; box-sizing: border-box; }
+  .crumbs a, .breadcrumbs a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px !important; }
+  a.tip { width: 44px !important; height: 44px !important; line-height: 44px !important; display: inline-flex !important; align-items: center; justify-content: center; }
+  main summary { min-height: 44px; box-sizing: border-box; }
+  main a[data-solo] { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px !important; max-width: 100%; }
+  label.tick { min-width: 44px; min-height: 44px; }
+  main label:has(> input[type=checkbox], > input[type=radio]) { min-height: 44px; min-width: 44px; box-sizing: border-box; }
+  main label:is(.qpick, .flagq) { display: inline-flex; align-items: center; gap: 6px; }
+  main button, main input[type=submit], main .btn, main .chip, main .chips a, main .filters a { min-width: 44px !important; min-height: 44px !important; box-sizing: border-box; }
+  main input:not([type=checkbox]):not([type=radio]):not([type=hidden]), main select { min-height: 44px !important; box-sizing: border-box; }
+}

@@ -31,7 +31,8 @@ def as_(persona, site, new_context, viewport):
 
 def ids(site):
     s = samples(site.portal)
-    return {"ev": site.ids["evaluated"], "sid": s["sid"], "tt": s["tid"]["parent_timetable_edit"]}
+    return {"ev": site.ids["evaluated"], "live": site.ids["in_progress"], "sid": s["sid"], "tt": s["tid"]["parent_timetable_edit"],
+            "qid": s["qid"]["fix_it"], "aid": s["aid"]}
 
 
 def visit(page, site, path):
@@ -67,6 +68,28 @@ def test_sd016_links_in_sentences_are_not_told_apart_by_colour_only(site, new_co
         visit(page, site, u.format(**n))
         v = axe(page, ["link-in-text-block"])
         if v: bad[u] = v
+    assert not bad, bad
+
+
+# ------------------------------------------------------------------ SD-017
+TAP_PAGES = {"anon": ["/login", "/forgot", "/login/code"],
+             "student": ["/student", "/notifications", "/work", "/attempt/{ev}/summary", "/student/flashcards", "/student/progress", "/tests",
+                         "/attempt/{live}", "/attempt/{ev}/fix/{qid}"],
+             "parent": ["/parent", "/parent/marking", "/parent/timetables", "/parent/content", "/tests", "/parent/attempt/{ev}", "/parent/content/{aid}",
+                        "/parent/results"],
+             "admin": ["/admin", "/admin/offsite", "/help", "/settings/email", "/account", "/parent/network", "/admin/otp", "/admin/users", "/parent/firewall"],
+             "auditor": ["/settings"]}
+
+
+@pytest.mark.parametrize("persona", list(TAP_PAGES))
+def test_sd017_every_control_is_at_least_44px_on_a_phone(site, new_context, persona):
+    page = as_(persona, site, new_context, PHONE); n = ids(site); bad = {}
+    for u in TAP_PAGES[persona]:
+        visit(page, site, u.format(**n))
+        r = page.evaluate(PROBE, True)
+        if r["small"]: bad[u] = r["small"]
+        if r["overlap"]: bad[u + " overlap"] = r["overlap"]                          # bigger targets mustn't run into each other
+        if r["over"] > 0: bad[u + " sideways"] = r["over"]
     assert not bad, bad
 
 

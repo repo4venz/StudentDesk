@@ -17,9 +17,9 @@
 <section class="sheet">
   {% if full %}<div class="sheet-tools"><button class="btn small">Download ticked for Claude</button> <a class="btn small ghost" href="{{ url_for('parent_upload_eval') }}">Upload an evaluation</a></div>{% endif %}
   {% if rows %}<div class="tscroll"><table class="data">
-    <thead><tr>{% if full %}<th><input type="checkbox" data-check-all="ids" aria-label="Tick all"></th>{% endif %}<th>Started</th><th>Student</th><th>Subject</th><th>Work</th><th>Test and attempt ID</th><th>Type</th><th>Attempt</th><th>Answered</th><th>Time</th><th class="num">Mark</th><th>Status</th></tr></thead>
+    <thead><tr>{% if full %}<th><label class="tick"><input type="checkbox" data-check-all="ids" aria-label="Tick all"></label></th>{% endif %}<th>Started</th><th>Student</th><th>Subject</th><th>Work</th><th>Test and attempt ID</th><th>Type</th><th>Attempt</th><th>Answered</th><th>Time</th><th class="num">Mark</th><th>Status</th></tr></thead>
     <tbody>{% for r in rows %}<tr>
-      {% if full %}<td>{% if r.status != 'in_progress' %}<input type="checkbox" name="ids" value="{{ r.id }}" aria-label="Tick {{ r.code }}">{% endif %}</td>{% endif %}
+      {% if full %}<td>{% if r.status != 'in_progress' %}<label class="tick"><input type="checkbox" name="ids" value="{{ r.id }}" aria-label="Tick {{ r.code }}"></label>{% endif %}</td>{% endif %}
       <td class="nowrap">{{ fmt_time(r.started_at) }}</td><td>{{ r.student }}</td><td>{{ r.subject }}</td>
       <td><a href="{{ url_for('parent_attempt', tid=r.id) }}">{{ r.code }}</a> <span class="muted small">{{ r.title }}</span></td><td class="ids">{% set i_ = att_ids(r.id) %}<code>{{ i_.test }}</code><br><code>{{ i_.attempt }}</code></td><td>{{ r.kind|kindname }}</td>
       <td>{{ r.attempt_no }} of {{ r.tries }}</td><td>{{ r.na }} / {{ r.nq }}</td><td class="nowrap">{{ fmt_secs(r.time_spent) if r.time_spent else '' }}</td>

@@ -11,8 +11,8 @@
 <section class="sheet">
   <h2>Saved backups</h2>
   {% if items %}<form method="post" id="delete-backups"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="part" value="delete"></form>
-  <div class="tscroll"><table class="data"><thead><tr><th><input type="checkbox" data-check-all="pick" form="delete-backups" aria-label="Tick every backup"></th><th>Made</th><th>Why</th><th class="num">Size</th><th></th></tr></thead>
-    <tbody>{% for b in items %}<tr><td><input type="checkbox" name="pick" value="{{ b.name }}" form="delete-backups" aria-label="Tick {{ b.name }}"></td><td class="nowrap" data-sort="{{ b.name[17:32] }}">{{ b.when|ukdatetime }}</td><td>{{ b.reason|replace('-', ' ') }}</td><td class="num">{{ (b.size / 1024 / 1024)|round(1) }} MB</td>
+  <div class="tscroll"><table class="data"><thead><tr><th><label class="tick"><input type="checkbox" data-check-all="pick" form="delete-backups" aria-label="Tick every backup"></label></th><th>Made</th><th>Why</th><th class="num">Size</th><th></th></tr></thead>
+    <tbody>{% for b in items %}<tr><td><label class="tick"><input type="checkbox" name="pick" value="{{ b.name }}" form="delete-backups" aria-label="Tick {{ b.name }}"></label></td><td class="nowrap" data-sort="{{ b.name[17:32] }}">{{ b.when|ukdatetime }}</td><td>{{ b.reason|replace('-', ' ') }}</td><td class="num">{{ (b.size / 1024 / 1024)|round(1) }} MB</td>
       <td class="nowrap"><a href="{{ url_for('parent_backup_download', name=b.name) }}">Download (encrypted)</a>
         <form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="part" value="restore"><input type="hidden" name="name" value="{{ b.name }}"><button class="linkbtn" data-confirm="Go back to this backup? Anything done since it was made will be replaced (a backup of now is saved first).">Restore</button></form></td></tr>{% endfor %}</tbody></table></div>
   <div class="actions-row"><label class="check inline-check"><input type="checkbox" name="confirm" value="1" form="delete-backups"> Yes, delete the ticked backups</label>

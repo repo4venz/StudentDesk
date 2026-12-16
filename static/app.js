@@ -679,9 +679,18 @@
       }
     });
   }
+  // SD-017: a link that stands on its own (its parent holds little else) is marked data-solo: on a phone the stylesheet gives it a 44 px
+  // tap target. A link inside a sentence keeps the line's height (WCAG 2.5.5 exception).
+  function solo() {
+    document.querySelectorAll("main a[href]:not([class])").forEach(function (a) {
+      var p = a.parentElement; if (!p || a.closest("svg")) return;
+      if ((p.innerText || "").trim().length <= (a.innerText || "").trim().length + 15) a.setAttribute("data-solo", ""); else a.removeAttribute("data-solo");
+    });
+  }
+  function run() { regions(); solo(); }
   var timer = null;
-  function later() { if (!timer) timer = setTimeout(function () { timer = null; regions(); }, 150); }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", regions); else regions();
+  function later() { if (!timer) timer = setTimeout(function () { timer = null; run(); }, 150); }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run); else run();
   window.addEventListener("resize", later);
   window.addEventListener("load", later);
   if (window.MutationObserver && document.querySelector("main")) new MutationObserver(later).observe(document.querySelector("main"), {childList: true, subtree: true});
