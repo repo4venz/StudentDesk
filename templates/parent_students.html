@@ -37,6 +37,11 @@
       <label class="check"><input type="checkbox" name="repeat_mistakes" value="1" {{ 'checked' if s.repeat_mistakes }}> Bring back questions {{ s.name }} got wrong</label>
       <p class="muted small">Tests you set have their own mode and timer, chosen on <a href="{{ url_for('parent_set_test', student=s.id) }}">Tests</a>.</p>
       <button class="btn small">Save</button></form>
+    <form method="post" class="panel form" id="access{{ s.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="access"><input type="hidden" name="sid" value="{{ s.id }}">
+      <h3>Where {{ s.name }} can use the portal</h3>
+      {% for v, l in [('home', 'On the home network only'), ('internet', 'At home and from the internet')] %}<label class="check"><input type="radio" name="access_mode" value="{{ v }}" {{ 'checked' if (s.access_mode or 'home') == v }}> {{ l }}</label>{% endfor %}
+      <p class="muted small">From the internet, {{ s.name }} also needs 2-step sign-in with an authenticator app{% if not s.totp_enabled %}, which isn't set up yet (do it at home: My account &gt; 2-step sign-in){% endif %}.</p>
+      <button class="btn small">Save</button></form>
     <form method="post" class="panel form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="reset"><input type="hidden" name="sid" value="{{ s.id }}">
       <h3>Password</h3>
       <label>New password <input type="password" name="password" minlength="{{ min_len }}" autocomplete="new-password" required></label>

@@ -77,6 +77,7 @@ God mode is switched on only from the laptop, by a Windows administrator running
 |---|---|---|---|---|---|---|---|---|
 | My desk | What to do now, scheduled work, surprise tests, subjects, making tests, practising mistakes. |  | ✔ |  |  |  |  |  |
 | My tests / Find tests | To do, scheduled and completed tests; parents search their children's tests and questions. |  | ✔ | ✔ | ✔ |  |  | ✔ |
+| Past attempts | Every piece of work this student has handed in, with search and filters; only their own. Feedback is searched only while results are shown to students. |  | ✔ |  |  |  |  |  |
 | Timetable | What to do right now and the whole week. |  | ✔ | ✔ | ✔ |  |  | ✔ |
 | My progress | Simple charts, what's waiting (with filters), and what needs more work, with one-tap quizzes. |  | ✔ |  |  |  |  |  |
 | Flashcards | Cards made from the child's own marked mistakes. |  | ✔ |  |  |  |  |  |
@@ -124,15 +125,18 @@ God mode is switched on only from the laptop, by a Windows administrator running
 |---|---|---|---|---|---|---|---|---|
 | Admin dashboard | Status, notices, links to every admin page. |  |  |  |  | ✔ | ✔ | ✔ |
 | Users | Accounts, user types, links, passwords (typed, or random and never shown), renames (read-only for auditors). |  |  |  |  | ✔ | ✔ | ✔ |
-| General settings | The portal's name, the colour scheme for everyone, notes about students, and the admin's own display and calendar settings. |  |  |  |  | ✔ |  | ✔ |
+| General settings | The portal's name, the colour scheme for everyone, the 'How sure are you?' choices students see, notes about students, and the admin's own display and calendar settings. |  |  |  |  | ✔ |  | ✔ |
 | Shared email and Claude | Mail server (Gmail App Password) and the Claude key. The portal name is in General settings. |  |  |  |  | ✔ |  | ✔ |
-| Network | Port, address, HTTPS, internet access. |  |  |  |  | ✔ |  | ✔ |
+| Network | Port, address, the home network range, HTTPS, internet access and the Cloudflare Tunnel port. |  |  |  |  | ✔ |  | ✔ |
 | HTTPS certificates | Free certificates and renewal. |  |  |  |  | ✔ |  | ✔ |
 | Time | Time zone and time servers (parents may change these too). |  |  | ✔ |  | ✔ |  | ✔ |
 | Sign-in codes | Which free code services are offered. |  |  |  |  | ✔ |  | ✔ |
 | Paid SMS | Optional paid text messages. |  |  |  |  | ✔ |  | ✔ |
 | Security | Sessions, lockouts, blocked accounts, how long logs are kept (read-only for auditors). |  |  |  |  | ✔ | ✔ | ✔ |
-| Firewall | Allow and block lists, traps, rate limits, study hours. |  |  |  |  | ✔ |  | ✔ |
+| Security feed | Every automatic and manual security action; mark rows reviewed or as a false positive (read-only for auditors). |  |  |  |  | ✔ | ✔ | ✔ |
+| Under attack | Live numbers, strict and maintenance mode, the browser check, rate limits, detectors, signing everyone out and blocks (read-only for auditors). |  |  |  |  | ✔ | ✔ | ✔ |
+| Recovery | The recovery checklist after an attack, rotating the session key and the incident timeline (read-only for auditors). |  |  |  |  | ✔ | ✔ | ✔ |
+| Firewall | Allow and block lists, traps, study hours, and where new accounts can be used. |  |  |  |  | ✔ |  | ✔ |
 | Firewall script | Windows Firewall rules as a script. |  |  |  |  | ✔ |  | ✔ |
 | Windows firewall help | Rules for Windows Firewall. |  |  |  |  | ✔ |  | ✔ |
 | Audit log | Every action, tamper-evident; kept 182 days by default. |  |  |  |  | ✔ | ✔ | ✔ |

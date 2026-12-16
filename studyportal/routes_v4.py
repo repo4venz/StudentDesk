@@ -182,6 +182,13 @@ def register(app, h):
                 else:
                     g.con.execute("UPDATE users SET active = 1 - active WHERE id = ?", (u["id"],)); g.con.execute("UPDATE sessions SET revoked = 1 WHERE user_id = ?", (u["id"],))
                     log("Switched account " + ("off" if u["active"] else "on"), u["username"]); flash(f"{u['username']} is now {'switched off' if u['active'] else 'switched on'}.", "ok")
+            elif act == "access":                       # 38.0: who may use the portal from the internet (D38-10)
+                m = f.get("access_mode")
+                if m not in ("home", "internet"): flash("Choose home network only, or home and internet.", "error")
+                else:
+                    g.con.execute("UPDATE users SET access_mode = ? WHERE id = ?", (m, u["id"]))
+                    log("Changed an access mode", f"{u['username']}: {m}"); audit_event("security", "Access mode changed", f"{u['username']}: {m}")
+                    flash(f"{u['name']} can now use the portal " + ("on the home network only." if m == "home" else "at home and from the internet (with 2-step sign-in).") , "ok")
             elif act == "unlock":
                 g.con.execute("UPDATE users SET locked_until = NULL, failed_logins = 0 WHERE id = ?", (u["id"],)); log("Unlocked account", u["username"]); flash("Unlocked.", "ok")
             elif act == "username":
@@ -336,9 +343,18 @@ def register(app, h):
                 if tz and not timekeeper.valid_zone(tz): flash("Unknown time zone.", "error")
                 elif not re.fullmatch(EMAIL_RE, f.get("email", "").strip()): flash("Please enter a valid email address.", "error")
                 elif not f.get("description", "").strip(): flash("Please add a short description of yourself, e.g. 'Year 7 student' or 'Mother'.", "error")
+                elif (u["email"] or "") and f.get("email", "").strip().lower() != (u["email"] or "").strip().lower() and not check_password_hash(u["pw_hash"] or "", f.get("current_password", "")):
+                    # 38.0: changing an email address that's already set needs the password again (sign-in codes and resets go there)
+                    audit_event("security", "Email change refused: the password was wrong or missing"); flash("To change your email address, enter your current password too. Nothing was changed.", "error")
                 else:
-                    g.con.execute("UPDATE users SET email = ?, tz = ?, description = ? WHERE id = ?", (f.get("email", "").strip(), tz or None, f.get("description", "").strip()[:120], u["id"]))
-                    log("Updated my account"); flash("Saved.", "ok")
+                    new_em = f.get("email", "").strip(); changed = (u["email"] or "") and new_em.lower() != (u["email"] or "").strip().lower()
+                    g.con.execute("UPDATE users SET email = ?, tz = ?, description = ? WHERE id = ?", (new_em, tz or None, f.get("description", "").strip()[:120], u["id"]))
+                    log("Updated my account")
+                    if changed:                                                    # 38.0: other devices signed in to this account must sign in again
+                        g.con.execute("UPDATE sessions SET revoked = 1 WHERE user_id = ? AND id != ?", (u["id"], g.sess["id"] if g.get("sess") else ""))
+                        audit_event("security", "Email address changed; other devices signed out")
+                        flash("Saved. Your other devices have been signed out.", "ok")
+                    else: flash("Saved.", "ok")
             elif act == "phone_start" and u["role"] in ("parent", "admin"):
                 phone = re.sub(r"[^\d+]", "", f.get("phone", ""))
                 if not re.fullmatch(r"\+\d{8,15}", phone): flash("Enter the number in international form, e.g. +447700900123.", "error")

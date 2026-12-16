@@ -22,7 +22,7 @@
   {% if last %}<div class="flash {{ 'flash-ok' if last.ok else 'flash-error' }} small closable"><span>Last off-site run, {{ fmt_time(last.when) }}: {{ last.text }}{% if not last.ok %} <a href="{{ url_for('admin_errors', code='OP-OFFSITE') }}">See it in the Error log</a>{% endif %}</span>
     <form method="post" action="{{ url_for('admin_offsite_dismiss') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="what" value="status"><button class="flash-x" aria-label="Close this message" title="Close (it stays in the Error log)">×</button></form></div>{% endif %}
   <form method="post" action="{{ url_for('admin_offsite_plan') }}" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">
-    <div class="tscroll"><table class="data"><thead><tr><th>Destination</th><th>Set up?</th><th>On</th><th>Passphrase (optional, at least 12 characters, encrypts this copy)</th></tr></thead><tbody>
+    <div class="tscroll"><table class="data"><thead><tr><th>Destination</th><th>Set up?</th><th>On</th><th>Passphrase ({{ 'required' if S.offsite_require_encryption != '0' else 'optional' }}, at least 12 characters, encrypts this copy)</th></tr></thead><tbody>
       <tr><td><strong>This laptop</strong></td><td class="small">Always ready</td><td><label class="tick"><input type="checkbox" checked disabled aria-label="This laptop: always on"></label></td><td class="muted small">Copies here aren't encrypted; the laptop's data folder is protected by Windows.</td></tr>
       {% for d in rows %}
       <tr><td><strong>{{ d.name }}</strong></td>
@@ -30,8 +30,10 @@
         <td><label class="tick"><input type="checkbox" name="on_{{ d.key }}" value="1" {{ 'checked' if d.on }} {{ 'disabled' if not d.complete }} aria-describedby="need-{{ d.key }}" aria-label="{{ d.name }} on"></label></td>
         <td><div class="passpair"><input type="password" name="pass_{{ d.key }}" autocomplete="new-password" minlength="12" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="{{ 'set: type a new one to change it' if d.encrypted else 'none' }}" aria-label="{{ d.name }}: new passphrase">
           <input type="password" name="pass2_{{ d.key }}" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="type it again" aria-label="{{ d.name }}: type the new passphrase again"></div>
-          {% if d.encrypted %}<label class="check inline-check"><input type="checkbox" name="clear_pass_{{ d.key }}" value="1"> stop encrypting</label>{% endif %}</td></tr>{% endfor %}
+          {% if d.encrypted and not d.must_encrypt %}<label class="check inline-check"><input type="checkbox" name="clear_pass_{{ d.key }}" value="1"> stop encrypting</label>{% endif %}</td></tr>{% endfor %}
     </tbody></table></div>
+    <input type="hidden" name="require_encryption_shown" value="1">
+    <label class="check"><input type="checkbox" name="require_encryption" value="1" {{ 'checked' if S.offsite_require_encryption != '0' }}> Every copy that leaves this laptop must be encrypted (strongly recommended: a backup holds the portal's keys, so anyone with an unencrypted copy could sign in as anyone)</label>
     <label>Folder for backups on this laptop <input name="backup_dir" value="{{ S.backup_dir or '' }}" placeholder="Default: the backups folder inside the data folder ({{ data_dir }}\backups)"></label>
     <div class="pair"><label>Back up on this laptop every (days) <input name="backup_every_days" inputmode="numeric" value="{{ S.backup_every_days or 1 }}" required></label><label>Delete laptop backups after (days) <input name="backup_keep_days" inputmode="numeric" value="{{ S.backup_keep_days or 90 }}" required></label></div>
     <div class="pair"><label>Back up off-site every (days) <input name="offsite_every_days" inputmode="numeric" value="{{ S.offsite_every_days or 1 }}" required></label><label>Delete off-site backups after (days) <input name="offsite_keep_days" inputmode="numeric" value="{{ S.offsite_keep_days or 182 }}" required></label></div>
@@ -60,6 +62,9 @@
     <div class="pair"><label>Username <input name="user" value="{{ S.offsite_remote_user or '' }}" required autocomplete="off"></label><label>Password <input type="password" name="password" autocomplete="new-password" {{ 'required' if not S.offsite_remote_password }} placeholder="{{ 'saved: leave empty to keep it' if S.offsite_remote_password else '' }}"></label></div>
     <label>Folder on the server <input name="folder" value="{{ S.offsite_remote_dir or '/StudyDesk' }}"></label>
     <label class="check"><input type="checkbox" name="tls" value="1" {{ 'checked' if S.offsite_ftp_tls == '1' }}> FTP only: use FTP over TLS (encrypted), if the server supports it</label>
+    {% if S.offsite_sftp_hostkey %}<p class="muted small">Server identity remembered on the first copy: <code>{{ S.offsite_sftp_hostkey }}</code>. A copy stops if it changes.
+      <label class="check inline-check"><input type="checkbox" name="forget_hostkey" value="1"> Forget the server's identity (only after replacing or reinstalling the server)</label></p>
+    {% else %}<p class="muted small">The SFTP server's identity is remembered on the first copy or test, and checked before the password is sent every time after that.</p>{% endif %}
     <button class="btn small">Save settings</button></form></section>
 
 <section class="card" id="smb"><h2>Home NAS (SMB username and password) {{ tip('admin-offsite', 'Off-site backups: which destination to choose') }}</h2>

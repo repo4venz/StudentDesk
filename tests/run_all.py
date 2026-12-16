@@ -14,8 +14,10 @@ TMP = tempfile.mkdtemp(prefix="studydesk-test-"); os.environ["STUDYDESK_NO_THREA
 from openpyxl import Workbook, load_workbook
 from studyportal.app import create_app
 from studyportal import db, security, recovery, audit, backup, excel_io, evaluator, mailer, netsetup, timekeeper, sms, acme, tracking, otp, clientinfo, help_content
+security.HIBP_FETCH = lambda prefix: ""             # 38.0: the breached-password service is faked (no real calls from the checks)
 from tests.mocks import MockAcme, MockNtp, MockGoogle
 from studyportal import offsite
+offsite.RESOLVE = lambda *a, **k: (_ for _ in ()).throw(OSError("no NAS name lookups in the checks"))   # 38.0: NAS names aren't looked up for real
 import builtins
 
 
@@ -152,12 +154,17 @@ def settle_new_account(app, data):
 
 class Client:
     def __init__(self, app, ip="127.0.0.1"):
-        self.c = app.test_client(); self.ip = ip; self.app = app
+        self.c = app.test_client(); self.ip = ip; self.app = app; self.pow = {}
         self.c.environ_base["REMOTE_ADDR"] = ip          # also used when following redirects
     def env(self, ip=None): return {"REMOTE_ADDR": ip or self.ip}
     def get(self, u, ip=None, follow=True, **kw): return self.c.get(u, environ_base=self.env(ip), follow_redirects=follow, **kw)
     def post(self, u, data=None, ip=None, follow=True, **kw):
         manual = isinstance(data, dict) and data.pop("_manual", None)
+        tok = self.pow.pop(u.split("?")[0], None)       # 38.0: like a browser running static/pow.js, answer the browser check the form asked for
+        if tok and isinstance(data, dict) and "pow_token" not in data and not data.pop("_no_pow", None):
+            from studyportal import pow as _pow
+            data = dict(data, pow_token=tok, pow_nonce=_pow.solve(tok))
+        elif isinstance(data, dict): data.pop("_no_pow", None)
         r = self.c.post(u, data=data or {}, environ_base=self.env(ip), follow_redirects=follow, **kw)
         if not manual and isinstance(data, dict) and u.split("?")[0] == "/admin/users" and data.get("act") == "create" and r.status_code in (200, 302):
             settle_new_account(self.c.application, data)
@@ -169,6 +176,9 @@ class Client:
         return r
     def csrf(self, page="/login", ip=None):
         h = self.get(page, ip=ip).get_data(as_text=True); m = re.search(r'name="csrf" value="([0-9a-f]+)"', h)
+        p_ = re.search(r'name="pow_token" value="([^"]+)"', h)
+        if p_: self.pow[page.split("?")[0]] = html.unescape(p_.group(1))
+        else: self.pow.pop(page.split("?")[0], None)
         return m.group(1) if m else ""
     def login(self, u, p, ip=None):
         return self.post("/login", {"csrf": self.csrf("/login", ip), "username": u, "password": p}, ip=ip)

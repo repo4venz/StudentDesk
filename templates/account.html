@@ -6,6 +6,7 @@
     <p>{{ me.name }} <span class="muted">({{ me.username }}, {{ me.role }})</span></p>
     <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="details">
       <label>Email (notifications and sign-in codes) <input type="email" name="email" value="{{ me.email or '' }}" required></label>
+      {% if me.email %}<label>Current password <span class="muted small">(only needed to change the email address)</span> <input type="password" name="current_password" autocomplete="current-password"></label>{% endif %}
       <label>About me (a short description) <input name="description" value="{{ me.description or '' }}" placeholder="{{ 'e.g. Year 7 student' if me.role == 'student' else 'e.g. Mother' }}" required maxlength="120"></label>
       <label>My time zone {{ tip('timezone', 'Times are shown in your time zone') }} <select name="tz"><option value="">Same as the portal ({{ S.time_tz }})</option>{% for z in zones %}<option {{ 'selected' if z == me.tz }}>{{ z }}</option>{% endfor %}<option value="__custom">Other…</option></select></label>
       <label>Other time zone <input name="tz_custom" placeholder="e.g. Asia/Kolkata"></label>

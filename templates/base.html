@@ -85,6 +85,7 @@
   'admin_health': ('Admin', 'admin_home', 'Health'), 'parent_corrections': ('Evaluate work', 'parent_marking', 'Corrections to check'), 'parent_quick_mark': ('Evaluate work', 'parent_marking', 'One at a time'), 'take': ('My tests', 'find_tests', 'Test'), 'summary': ('Past attempts', 'student_attempts', 'Results'), 'student_attempts': (None, None, 'Past attempts'), 'exam_intro': ('My tests', 'find_tests', 'Exam'),
   'admin_users': ('Admin', 'admin_home', 'Users'), 'parent_settings': ('Admin', 'admin_home', 'Shared email and Claude'), 'parent_network': ('Admin', 'admin_home', 'Network'), 'admin_certs': ('Admin', 'admin_home', 'HTTPS certificates'),
   'admin_otp': ('Admin', 'admin_home', 'Sign-in codes'), 'admin_sms': ('Admin', 'admin_home', 'Paid SMS'), 'parent_security': ('Admin', 'admin_home', 'Security'), 'parent_firewall': ('Admin', 'admin_home', 'Firewall'),
+  'admin_security_feed': ('Admin', 'admin_home', 'Security feed'), 'admin_under_attack': ('Admin', 'admin_home', 'Under attack'), 'admin_security_recovery': ('Admin', 'admin_home', 'Recovery'),
   'parent_audit': ('Admin', 'admin_home', 'Audit log'), 'parent_backups': ('Admin', 'admin_home', 'Backups'), 'admin_offsite': ('Admin', 'admin_home', 'Off-site backups'), 'admin_database': ('Admin', 'admin_home', 'Database check'),
   'admin_versions': ('Admin', 'admin_home', 'Versions'), 'admin_errors': ('Admin', 'admin_home', 'Error log'),
   'question_search': ('Question bank', 'parent_content', 'Search question bank'), 'question_edit': ('Question bank', 'parent_content', 'Edit question')} %}
@@ -105,6 +106,7 @@
   {% block content %}{% endblock %}
 </main>
 <script src="{{ url_for('static', filename='app.js') }}"></script>
+{% if not me %}<script src="{{ url_for('static', filename='pow.js') }}"></script>{% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>

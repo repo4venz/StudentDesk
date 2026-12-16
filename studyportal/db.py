@@ -128,7 +128,34 @@ MIGRATIONS = {
          "question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE, evaluation_id INTEGER REFERENCES evaluations(id) ON DELETE SET NULL, "
          "pos INTEGER DEFAULT 0, marks_lost REAL NOT NULL, reason TEXT NOT NULL, created_at TEXT, superseded_at TEXT)",
          "CREATE INDEX IF NOT EXISTS ix_deductions_resp ON deductions(attempt_id, question_id, superseded_at)",
-         "CREATE INDEX IF NOT EXISTS ix_evaluations_attempt ON evaluations(attempt_id, id)"],
+         "CREATE INDEX IF NOT EXISTS ix_evaluations_attempt ON evaluations(attempt_id, id)",
+         # R2: each person's access mode (home network only, or home and internet) and the security feed
+         ("users", "access_mode", "TEXT"),
+         "CREATE TABLE IF NOT EXISTS security_events (id INTEGER PRIMARY KEY, ts TEXT, kind TEXT, severity TEXT, ip TEXT, user_id INTEGER, detail TEXT, action TEXT, "
+         "auto INTEGER DEFAULT 1, dedup_key TEXT, repeats INTEGER DEFAULT 1, last_ts TEXT, reviewed_by INTEGER, reviewed_at TEXT, review_note TEXT)",
+         "CREATE INDEX IF NOT EXISTS ix_security_events_ts ON security_events(ts)",
+         "CREATE INDEX IF NOT EXISTS ix_security_events_dedup ON security_events(dedup_key, ts)",
+         # access modes after the upgrade keep today's behaviour (D38-10): students follow student_internet, parents fw_parent_home_only,
+         # admins and auditors keep the internet (still with the authenticator); default and temporary admins are home only anyway
+         "UPDATE users SET access_mode = CASE "
+         "WHEN role = 'student' THEN (CASE WHEN COALESCE((SELECT value FROM settings WHERE key = 'student_internet'), '1') = '1' THEN 'internet' ELSE 'home' END) "
+         "WHEN role = 'parent' THEN (CASE WHEN COALESCE((SELECT value FROM settings WHERE key = 'fw_parent_home_only'), '0') = '1' THEN 'home' ELSE 'internet' END) "
+         "WHEN default_account = 1 OR auto_created = 1 THEN 'home' ELSE 'internet' END WHERE access_mode IS NULL",
+         # on an upgraded portal the old switches become the defaults for new accounts; a new install starts with home only (DEFAULTS)
+         "INSERT OR IGNORE INTO settings(key, value) SELECT 'new_access_student', CASE WHEN COALESCE((SELECT value FROM settings WHERE key = 'student_internet'), '1') = '1' "
+         "THEN 'internet' ELSE 'home' END WHERE EXISTS (SELECT 1 FROM users)",
+         "INSERT OR IGNORE INTO settings(key, value) SELECT 'new_access_parent', CASE WHEN COALESCE((SELECT value FROM settings WHERE key = 'fw_parent_home_only'), '0') = '1' "
+         "THEN 'home' ELSE 'internet' END WHERE EXISTS (SELECT 1 FROM users)",
+         # every new account gets the default for its role, whichever page made it
+         "CREATE TRIGGER IF NOT EXISTS users_access_default AFTER INSERT ON users WHEN NEW.access_mode IS NULL BEGIN "
+         "UPDATE users SET access_mode = CASE WHEN NEW.role = 'student' THEN COALESCE((SELECT value FROM settings WHERE key = 'new_access_student'), 'home') "
+         "WHEN NEW.role = 'parent' THEN COALESCE((SELECT value FROM settings WHERE key = 'new_access_parent'), 'home') "
+         "ELSE COALESCE((SELECT value FROM settings WHERE key = 'new_access_admin'), 'home') END WHERE id = NEW.id; END",
+         # B10: migration 19 renamed the subject prefix under a key the portal never reads; the portal reads email_prefix
+         "UPDATE settings SET value = '[Student Desk]' WHERE key = 'email_prefix' AND value = '[Study Desk]'",
+         # D38-12: automatic bans escalate (15 minutes, 1 hour, 24 hours) instead of lasting until an admin removes them; the old default
+         # ('1', stored at install) moves to the new one, and an admin can still make any single ban permanent on Under attack
+         "UPDATE settings SET value = '0' WHERE key = 'fw_block_until_admin' AND value = '1'"],
 }
 DEFAULTS = {"portal_name": "Student Desk", "claude_model": "claude-sonnet-5-5", "claude_auto": "0", "claude_key": "", "claude_key_source": "stored", "claude_daily_cap": "20",
             "show_results": "1", "smtp_host": "smtp.gmail.com", "smtp_port": "587", "smtp_security": "starttls", "smtp_verify": "1", "smtp_user": "", "smtp_password": "",
@@ -144,9 +171,14 @@ DEFAULTS = {"portal_name": "Student Desk", "claude_model": "claude-sonnet-5-5", 
             "time_tz": "Europe/London", "time_extra_zones": "Asia/Kolkata", "ntp_enabled": "1", "ntp_apply": "1", "ntp_offset": "0", "ntp_last": "", "ntp_report": "",
             "ntp_servers": "ntp1.npl.co.uk, ntp4.npl.co.uk, ntp5.npl.co.uk, time.nist.gov, ptbtime1.ptb.de",
             "sms_enabled": "0", "sms_provider": "twilio", "sms_twilio_sid": "", "sms_twilio_token": "", "sms_twilio_from": "", "sms_webhook_url": "", "sms_webhook_secret": "",
-            "default_year": "Year 7", "fw_block_until_admin": "1", "susp_forbidden_max": "5", "susp_2fa_max": "5",
+            "default_year": "Year 7", "fw_block_until_admin": "0", "susp_forbidden_max": "5", "susp_2fa_max": "5",
             "otp_channels": "email,telegram,ntfy,textbelt", "telegram_bot_token": "", "ntfy_server": "https://ntfy.sh", "textbelt_key": "textbelt",
             "help_claude": "0", "help_claude_daily": "20", "confidence_states": "sure:Sure,unsure:Not sure,guess:Guess",
+            # 38.0 R2: the home network range, the tunnel listener, the browser check, rate limits, detectors, strict and maintenance modes
+            "home_cidrs": "192.168.0.0/16", "tunnel_port": "5081", "pow_internet": "1", "pow_home": "0", "rl_enabled": "1", "sec_strict": "0", "sec_maintenance": "0",
+            "det_guess_ip": "1", "det_stuffing": "1", "det_account": "1", "det_probe": "1", "det_violations": "1",
+            "new_access_student": "home", "new_access_parent": "home", "new_access_admin": "home",
+            "alert_min_minutes": "10", "offsite_require_encryption": "1", "offsite_sftp_hostkey": "", "breach_check": "1",
             "email_login": "1",
             "offsite_mode": "multi", "offsite_folder": "", "offsite_time": "02:00", "offsite_keep": "14", "offsite_encrypt": "1", "offsite_passphrase": "",
             "offsite_last": "", "offsite_status": "", "gdrive_client_id": "", "gdrive_client_secret": "", "gdrive_refresh": "", "gdrive_folder": "StudyDesk backups", "gdrive_folder_id": "",
@@ -181,7 +213,7 @@ def _columns(con, table): return {r[1] for r in con.execute(f"PRAGMA table_info(
 
 KEEP_TABLES = ("users", "settings", "subjects", "topics", "assessments", "questions", "attempts", "responses", "activity", "notifications",
                "sessions", "ip_rules", "login_attempts", "known_ips", "assignments", "parent_links", "api_usage", "timetables", "timetable_blocks", "timetable_links", "journal", "user_mail", "claude_keys", "one_time_tokens", "error_reviews",
-              "corrections", "exams", "evaluations", "deductions")
+              "corrections", "exams", "evaluations", "deductions", "security_events")
 
 def table_counts(con):
     have = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}

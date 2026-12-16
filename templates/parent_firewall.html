@@ -18,14 +18,17 @@
   </div>
   <label class="check"><input type="checkbox" name="fw_traps" value="1" {{ 'checked' if S.fw_traps == '1' }}> Block devices that probe for weaknesses (requests for /wp-admin, /.env, .php files and similar)</label>
   <label class="check"><input type="checkbox" name="fw_host_check" value="1" {{ 'checked' if S.fw_host_check == '1' }}> Only answer to this portal's own names and addresses (stops DNS-rebinding tricks)</label>
-  <label class="check"><input type="checkbox" name="fw_block_until_admin" value="1" {{ 'checked' if S.fw_block_until_admin == '1' }}> Fail-safe: blocks stay until an admin removes them (parents and admins are emailed)</label>
+  <label class="check"><input type="checkbox" name="fw_block_until_admin" value="1" {{ 'checked' if S.fw_block_until_admin == '1' }}> Automatic blocks stay until an admin removes them, instead of 15 minutes, then 1 hour, then 24 hours (not recommended: phones on mobile data share addresses, so a family member could be locked out; admins are emailed)</label>
   <div class="grid2"><label>Block an account after this many attempts to open pages it isn't allowed to (10 minutes) <input name="susp_forbidden_max" value="{{ S.susp_forbidden_max }}" inputmode="numeric"></label>
     <label>Block an account after this many wrong 2-step codes (15 minutes) <input name="susp_2fa_max" value="{{ S.susp_2fa_max }}" inputmode="numeric"></label></div>
 </section>
 <section class="sheet">
   <h2>Who may use what, and when</h2>
-  <label class="check"><input type="checkbox" name="fw_parent_home_only" value="1" {{ 'checked' if S.fw_parent_home_only == '1' }}> Parent pages only from the home network</label>
-  <label class="check"><input type="checkbox" name="student_internet" value="1" {{ 'checked' if S.student_internet == '1' }}> Students may use the portal from outside the home</label>
+  <fieldset class="group"><legend>New accounts can be used</legend>
+    <p class="muted small">Each person has their own setting (Admin &gt; Users, and parents on My children). These choose it for accounts made from now on.</p>
+    {% for key, who in [('new_access_student', 'New students'), ('new_access_parent', 'New parents'), ('new_access_admin', 'New admins')] %}
+    <label>{{ who }} <select name="{{ key }}">{% for v, l in [('home', 'On the home network only'), ('internet', 'At home and from the internet')] %}<option value="{{ v }}" {{ 'selected' if S[key] == v }}>{{ l }}</option>{% endfor %}</select></label>{% endfor %}
+  </fieldset>
   <div class="grid2"><label>Students may use the portal from <input type="time" name="student_from" value="{{ S.student_from }}"></label><label>until <input type="time" name="student_to" value="{{ S.student_to }}"></label></div>
   <p class="lbl">On these days</p>
   <p class="days">{% for d, n in [('0', 'Mon'), ('1', 'Tue'), ('2', 'Wed'), ('3', 'Thu'), ('4', 'Fri'), ('5', 'Sat'), ('6', 'Sun')] %}<label class="check inline-check"><input type="checkbox" name="day{{ d }}" value="1" {{ 'checked' if d in S.student_days }}> {{ n }}</label>{% endfor %}</p>

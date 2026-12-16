@@ -1,7 +1,7 @@
 """Version 6 pages: parents set tests for any topic, searching tests and questions, off-site backups, and restoring encrypted backups."""
 import datetime, json, os, re, tempfile, threading, time
 from flask import g, request, session, redirect, url_for, render_template, flash, abort
-from . import db, mailer, offsite, backup, tracking, timekeeper
+from . import db, mailer, offsite, backup, tracking, timekeeper, security
 from .fieldrules import whole_number
 
 KIND_LABELS = [("quiz", "Quiz (multiple choice, marked at once)"), ("activity", "Activity test"), ("homework", "Homework test"), ("practice", "Practice test (timed)"), ("mixed", "Mixed practice test")]
@@ -271,7 +271,7 @@ def register(app, h):
             return redirect(url_for("admin_offsite") + anchor)
         st = g.settings; cx = request.args.get("copies", ""); listing, list_error = None, ""
         if cx in offsite.DESTS and _v36.is_provider_ready(st, cx):
-            try: listing = offsite.copies(st, cx, "list", save=lambda v: setv("offsite_onedrive_refresh", v))
+            try: listing = offsite.copies(st, cx, "list", save=lambda v: setv("offsite_onedrive_refresh", v), pin=lambda v: setv("offsite_sftp_hostkey", v))
             except Exception as e: list_error = failed(f"Listing the copies at {offsite.DEST_NAMES[cx]} failed", e, service=offsite.DEST_NAMES[cx])[0]
         elif cx: list_error = (f"{offsite.DEST_NAMES[cx]} isn't switched on and set up, so its copies can't be listed. Choose one of the destinations in the list." if cx in offsite.DEST_NAMES
                                else "Choose one of the destinations in the list."); cx = ""
@@ -298,7 +298,7 @@ def register(app, h):
         elif f.get("confirm") != "1": flash("Nothing was deleted: tick 'Yes, delete the ticked copies' to confirm.", "error")
         else:
             try:
-                done, bad = offsite.copies(g.settings, x, "delete", picked, save=lambda v: setv("offsite_onedrive_refresh", v))
+                done, bad = offsite.copies(g.settings, x, "delete", picked, save=lambda v: setv("offsite_onedrive_refresh", v), pin=lambda v: setv("offsite_sftp_hostkey", v))
                 if done: log(f"Deleted off-site copies at {name}", ", ".join(done)[:400]); flash(f"Deleted {len(done)} cop{'y' if len(done) == 1 else 'ies'} from {name}.", "ok")
                 if bad or odd: flash(f"{len(bad) + len(odd)} of the ticked copies couldn't be deleted: they may have been removed already, or aren't portal backups.", "error")
             except Exception as e: flash(failed(f"Deleting copies at {name} failed", e, service=name)[0], "error")
@@ -313,6 +313,7 @@ def register(app, h):
 
     @app.route("/setup/restore", methods=["POST"])
     def setup_restore():
+        if not security.at_home(): abort(404)            # 38.0 (V38-B5): like /setup, only from the home network or the laptop
         if g.con.execute("SELECT 1 FROM users WHERE NOT (COALESCE(auto_created, '') = 'default' AND default_account = 1) LIMIT 1").fetchone(): abort(403)   # only on a new portal
         up = request.files.get("file")
         if not up or not up.filename: flash("Choose a backup file.", "error"); return redirect(url_for("setup"))

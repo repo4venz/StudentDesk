@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Admin</h1>{% set tab = 'recovery' %}{% include "admin_nav.html" %}
+<p>After an attack, work down this checklist to put the portal back to normal. Every step is recorded in the audit log and the security feed.</p>
+<section class="sheet">
+  <h2>Recovery checklist</h2>
+  <ol class="checklist">
+    <li class="{{ 'ok' if st.open == 0 else 'todo' }}"><span class="pen">{{ '✓' if st.open == 0 else '!' }}</span> <strong>Look at what happened.</strong> {{ st.open }} security event{{ 's' if st.open != 1 }} not reviewed yet. <a href="{{ url_for('admin_security_feed', open=1) }}">Review them</a>; mark anything that blocked a family member as a false positive.</li>
+    <li class="{{ 'ok' if st.auto_bans == 0 else 'todo' }}"><span class="pen">{{ '✓' if st.auto_bans == 0 else '!' }}</span> <strong>Lift automatic blocks gradually.</strong> {{ st.auto_bans }} automatic block{{ 's' if st.auto_bans != 1 }} in place.
+      {% if not read_only and st.auto_bans %}<form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="lift_auto"><input type="hidden" name="older" value="1h"><button class="linkbtn">Lift those more than an hour old</button></form> ·
+      <form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="lift_auto"><button class="linkbtn" data-confirm="Lift every automatic block?">Lift them all</button></form>{% endif %}</li>
+    <li class="{{ 'ok' if not st.strict and not st.maintenance else 'todo' }}"><span class="pen">{{ '✓' if not st.strict and not st.maintenance else '!' }}</span> <strong>End strict mode and maintenance mode.</strong> Strict mode is {{ 'on' if st.strict else 'off' }}; maintenance mode is {{ 'on' if st.maintenance else 'off' }}.
+      {% if not read_only and (st.strict or st.maintenance) %}<form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="end_modes"><button class="linkbtn">End both</button></form>{% endif %}</li>
+    <li class="{{ 'ok' if st.locked == 0 else 'todo' }}"><span class="pen">{{ '✓' if st.locked == 0 else '!' }}</span> <strong>Unlock accounts.</strong> {{ st.locked }} account{{ 's are' if st.locked != 1 else ' is' }} locked after wrong passwords from the internet.
+      {% if not read_only and st.locked %}<form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="unlock"><button class="linkbtn">Unlock them</button></form>{% endif %}</li>
+    <li class="todo"><span class="pen">?</span> <strong>If an account may have been used by someone else:</strong> change its password (Users), check its 2-step sign-in, and sign everyone out. {{ st.sessions }} device{{ 's are' if st.sessions != 1 else ' is' }} signed in now.
+      {% if not read_only %}<form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="signout_all"><button class="linkbtn" data-confirm="Sign out every device except this one?">Sign out every other device</button></form>{% endif %}</li>
+    <li class="todo"><span class="pen">?</span> <strong>If a backup copy or the laptop's data folder may have been seen by someone else:</strong> rotate the session key. Every device except this one is signed out, and old sign-in cookies stop working.
+      {% if not read_only %}<form method="post" class="inline-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="rotate_key">
+        <label>Type ROTATE to confirm <input name="confirm" maxlength="10" autocomplete="off" style="max-width: 8em"></label><button class="btn small ghost">Rotate the session key</button></form>{% endif %}</li>
+    <li class="todo"><span class="pen">?</span> <strong>Check the audit log hasn't been changed</strong> on the <a href="{{ url_for('parent_audit', verify=1) }}">Audit log</a> page, and make a fresh backup on <a href="{{ url_for('parent_backups') }}">Backups</a>.</li>
+  </ol>
+</section>
+<section class="sheet">
+  <h2>Incident timeline</h2>
+  <form class="filterbar" method="get"><label>Last <select name="days">{% for d in [1, 3, 7, 14, 30, 90] %}<option value="{{ d }}" {{ 'selected' if d == days }}>{{ d }} day{{ 's' if d != 1 }}</option>{% endfor %}</select></label><button class="btn small">Show</button></form>
+  <div class="tscroll"><table class="data small"><thead><tr><th>Time</th><th>Automatic or manual</th><th>Kind</th><th>What happened</th><th>Address</th><th>Who</th></tr></thead>
+    <tbody>{% for t in timeline %}<tr class="{{ 'warnrow' if t.severity == 'critical' }}"><td class="nowrap">{{ fmt_time(t.ts) }}</td><td>{% if t.auto %}<span class="tag tag-wait">Automatic</span>{% else %}<span class="tag tag-done">Manual</span>{% endif %}</td>
+      <td>{{ t.kind }}</td><td>{{ t.what }}{% if t.repeats > 1 %} <span class="muted">×{{ t.repeats }}</span>{% endif %}</td><td>{{ t.ip }}</td><td>{{ t.who|replace('by ', '') }}</td></tr>
+    {% else %}<tr><td colspan="6" class="empty">Nothing happened in this time.</td></tr>{% endfor %}</tbody></table></div>
+</section>
+{% endblock %}

@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Admin</h1>{% set tab = 'attack' %}{% include "admin_nav.html" %}
+<p>Use this page when the portal is being attacked from the internet. The portal already slows attackers down, asks for a browser check and blocks addresses on its own; here you can tighten things further, then relax them again on the <a href="{{ url_for('admin_security_recovery') }}">Recovery</a> page afterwards. This laptop is never blocked or limited, so you can always get in from here.</p>
+<section class="sheet">
+  <h2>Right now</h2>
+  <p class="stats-line"><span><strong>{{ c.failed_10min }}</strong> failed sign-ins in 10 minutes</span><span><strong>{{ c.addresses_10min }}</strong> addresses trying</span><span><strong>{{ c.blocked_10min }}</strong> new blocks in 10 minutes</span><span><strong>{{ c.limited_10min }}</strong> rate-limited in 10 minutes</span><span><strong>{{ c.events_1h }}</strong> security events in the last hour</span><span><strong>{{ c.critical_24h }}</strong> critical in 24 hours</span></p>
+  <p>Strict mode: {% if S.sec_strict == '1' %}<span class="tag tag-wait">on until switched off</span>{% elif c.strict %}<span class="tag tag-wait">on for {{ c.strict_left_min }} more minute{{ 's' if c.strict_left_min != 1 }}</span> <span class="muted small">{{ c.strict_why }}</span>{% else %}<span class="tag tag-done">off</span>{% endif %}
+    · Maintenance mode: {% if S.sec_maintenance == '1' %}<span class="tag tag-wait">on</span>{% else %}<span class="tag tag-done">off</span>{% endif %}</p>
+  {% if top %}<h3>Addresses with the most failed sign-ins in the last hour</h3>
+  <table class="data small"><thead><tr><th>Address</th><th>Failed</th><th>Last</th></tr></thead><tbody>{% for t in top %}<tr><td><code>{{ t.ip }}</code></td><td>{{ t.n }}</td><td class="nowrap">{{ fmt_time(t.last) }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+</section>
+{% if not read_only %}
+<section class="sheet two">
+  <div><h2>Strict mode</h2>
+    <p>Strict mode halves every rate limit, makes the browser check harder and asks for it on every sign-in from the internet. The portal switches it on by itself for {{ strict_minutes }} minutes when it sees credential stuffing.</p>
+    <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="strict_on">
+      <label>For how many minutes <input name="minutes" value="{{ strict_minutes }}" inputmode="numeric" maxlength="4" style="max-width: 6em"></label><button class="btn small">Switch on strict mode</button></form>
+    <form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="strict_keep"><button class="btn small ghost">Keep it on until I switch it off</button></form>
+    <form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="strict_off"><button class="btn small ghost">Switch strict mode off</button></form>
+  </div>
+  <div><h2>Maintenance mode</h2>
+    <p>Only admins (and this laptop) can use the portal; everyone else sees a short "back soon" page. Use it while you investigate.</p>
+    <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="maintenance">
+      {% if S.sec_maintenance == '1' %}<input type="hidden" name="on" value="0"><button class="btn small">Switch maintenance mode off</button>
+      {% else %}<input type="hidden" name="on" value="1"><button class="btn small" data-confirm="Only admins will be able to use the portal until you switch this off. Carry on?">Switch maintenance mode on</button>{% endif %}</form>
+    <h2>Sign everyone out</h2>
+    <p>Every device except this one must sign in again.</p>
+    <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="signout_all"><button class="btn small ghost" data-confirm="Sign out every device except this one?">Sign out every other device</button></form>
+  </div>
+</section>
+<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="switches">
+<section class="sheet">
+  <h2>Protection</h2>
+  <fieldset><legend>Browser check and rate limits</legend>
+    {% for k, label in switches %}<label class="check"><input type="checkbox" name="{{ k }}" value="1" {{ 'checked' if S.get(k, '0' if k == 'pow_home' else '1') == '1' }}> {{ label }}</label>{% endfor %}</fieldset>
+  <fieldset><legend>Automatic detectors (each one blocks the address for 15 minutes, then 1 hour, then 24 hours if it comes back within a week)</legend>
+    {% for k, label in detectors %}<label class="check"><input type="checkbox" name="{{ k }}" value="1" {{ 'checked' if S.get(k, '1') == '1' }}> {{ label }}</label>{% endfor %}</fieldset>
+  <label>Minutes between repeat alerts about the same thing <input name="alert_min_minutes" value="{{ S.alert_min_minutes }}" inputmode="numeric" maxlength="4" style="max-width: 6em"></label>
+  <button class="btn">Save protection settings</button>
+  <details><summary>The rate limits</summary>
+    <table class="data small"><thead><tr><th>Kind of page</th><th>Per address</th><th>Per account</th></tr></thead><tbody>
+    {% for name, (eps, methods, per_ip, per_acct) in groups.items() %}<tr><td>{{ {'signin': 'Sign-in and password forms', 'codes': 'Sending codes and links', 'search': 'Search and long lists', 'upload': 'Uploads', 'export': 'Downloads and exports', 'claude': 'Claude'}[name] }}</td>
+      <td>{{ per_ip[0] }} a minute (bursts of {{ per_ip[1] }})</td><td>{% if per_acct %}{{ per_acct[0] }} a minute (bursts of {{ per_acct[1] }}){% else %}—{% endif %}</td></tr>{% endfor %}</tbody></table>
+    <p class="muted small">In strict mode every limit is halved.</p></details>
+</section>
+</form>
+<section class="sheet">
+  <h2>Block an address or range</h2>
+  <form method="post" class="inline-form full"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="block">
+    <label>Address or range <input name="cidr" placeholder="203.0.113.7 or 203.0.113.0/24" required></label>
+    <label>For how many minutes <input name="minutes" inputmode="numeric" maxlength="6" placeholder="empty: until removed" style="max-width: 10em"></label>
+    <label>Note <input name="note" maxlength="120"></label><button class="btn small">Block</button></form>
+  <h2>Blocked now</h2>
+  {% if bans %}<div class="tscroll"><table class="data small"><thead><tr><th>Address</th><th>Why</th><th>Since</th><th>Until</th><th></th></tr></thead><tbody>
+    {% for r in bans %}<tr><td><code>{{ r.cidr }}</code></td><td>{{ r.note }} <span class="muted">({{ 'automatic' if r.source == 'auto' else 'by an admin' }})</span></td><td class="nowrap">{{ fmt_time(r.created_at) }}</td>
+      <td class="nowrap">{% if r.expires_at %}{{ fmt_time(r.expires_at) }}{% else %}until an admin removes it{% endif %}</td>
+      <td class="nowrap">{% if r.expires_at %}<form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="permanent"><input type="hidden" name="rid" value="{{ r.id }}"><button class="linkbtn">Make permanent</button></form> · {% endif %}<form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="lift"><input type="hidden" name="rid" value="{{ r.id }}"><button class="linkbtn">Lift</button></form></td></tr>{% endfor %}</tbody></table></div>
+  {% else %}<p class="empty">Nothing is blocked.</p>{% endif %}
+  <p class="muted small">To stop one account being used from the internet, set it to "Home network only" on <a href="{{ url_for('admin_users') }}">Users</a>.</p>
+</section>
+{% endif %}
+<section class="sheet">
+  <h2>Latest security events</h2>
+  {% if recent %}<table class="data small"><tbody>{% for e in recent %}<tr class="{{ 'warnrow' if e.severity == 'critical' }}"><td class="nowrap">{{ fmt_time(e.ts) }}</td><td>{{ kinds.get(e.kind, e.kind) }}</td><td>{{ e.detail }}{% if e.repeats and e.repeats > 1 %} <span class="muted">×{{ e.repeats }}</span>{% endif %}</td><td>{{ e.ip }}</td></tr>{% endfor %}</tbody></table>
+  <p><a href="{{ url_for('admin_security_feed') }}">Open the security feed</a></p>{% else %}<p class="empty">No security events yet.</p>{% endif %}
+</section>
+{% endblock %}

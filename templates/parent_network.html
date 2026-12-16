@@ -50,20 +50,33 @@
   <p class="muted small">With a Cloudflare Tunnel you don't need a certificate here: Cloudflare provides HTTPS for you.</p>
 </section>
 
+<section class="sheet" id="home-range">
+  <h2>Home network</h2>
+  <p>Addresses inside this range count as home: no authenticator code is needed there, and home-only accounts work. Everything else, and everything that arrives through the Cloudflare Tunnel, counts as the internet.</p>
+  <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="part" value="home">
+    <label>Home network range <textarea name="home_cidrs" rows="2" spellcheck="false">{{ S.home_cidrs }}</textarea>
+      <span class="hint">One or more private ranges, for example 192.168.4.0/24. You're connected from <code>{{ my_ip }}</code>{% if my_origin == 'laptop' %} (this laptop){% elif my_origin == 'home' %} (inside the range){% else %} (outside the range){% endif %}.</span></label>
+    {% if suggested %}<p class="muted small">This laptop's own network{{ 's' if suggested|length > 1 }}: {% for s_ in suggested %}<code>{{ s_ }}</code>{{ ', ' if not loop.last }}{% endfor %}. A narrower range such as this keeps other devices on bigger networks out.</p>{% endif %}
+    <button class="btn">Save home network range</button></form>
+  <p class="muted small">The portal refuses a change that would put your own address or this laptop outside the range, so you can't lock yourself out.</p>
+</section>
+
 <section class="sheet">
   <h2>Use the portal over the internet (optional)</h2>
+  {% if fwd_warning %}<p class="flash flash-error" role="alert">Requests with forwarding headers are reaching the home-network port{% if fwd_warning != True %} ({{ fwd_warning }}){% endif %}: cloudflared (or another proxy) still points at port {{ S.port }}. They're treated as internet traffic, but point cloudflared's service at <code>http://127.0.0.1:{{ S.tunnel_port }}</code> as shown below.</p>{% endif %}
   <form method="post" class="form">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="part" value="internet">
     <label class="check"><input type="radio" name="internet_mode" value="off" {{ 'checked' if S.internet_mode == 'off' }}> Off: home network only (safest)</label>
     <label class="check"><input type="radio" name="internet_mode" value="tunnel" {{ 'checked' if S.internet_mode == 'tunnel' }}> Cloudflare Tunnel (recommended for internet use): no router changes, no open ports, HTTPS included</label>
-    <label class="check"><input type="radio" name="internet_mode" value="forward" {{ 'checked' if S.internet_mode == 'forward' }}> Router port forwarding with a DuckDNS address (needs HTTPS above)</label>
+    <label class="check"><input type="radio" name="internet_mode" value="forward" {{ 'checked' if S.internet_mode == 'forward' }}> Router port forwarding with a DuckDNS address (not recommended: it opens a port on your router; needs HTTPS above)</label>
     <div class="grid2">
       <label>Public address (domain name) <input name="public_host" value="{{ S.public_host }}" placeholder="study.yourdomain.co.uk or name.duckdns.org"></label>
       <label>Public port (port forwarding only) <input name="public_port" value="{{ S.public_port }}" inputmode="numeric" placeholder="e.g. 8443"></label>
       <label>DuckDNS domain (port forwarding only) <input name="duckdns_domain" value="{{ S.duckdns_domain }}" placeholder="yourname.duckdns.org"></label>
       <label>DuckDNS token {% if S.duckdns_token %}(saved; type a new one to change it){% endif %} <input type="password" name="duckdns_token" autocomplete="off"></label>
     </div>
-    <label class="check"><input type="checkbox" name="trust_proxy" value="1" {{ 'checked' if S.trust_proxy == '1' or S.internet_mode == 'tunnel' }}> The portal sits behind a tunnel or proxy (always on for Cloudflare Tunnel)</label>
+    <label>Tunnel port (Cloudflare Tunnel only) <input name="tunnel_port" value="{{ S.tunnel_port }}" inputmode="numeric" maxlength="5" style="max-width: 8em">
+      <span class="hint">The portal listens for cloudflared on <code>http://127.0.0.1:{{ S.tunnel_port }}</code>, on this laptop only. Everything arriving there counts as the internet.</span></label>
     <button class="btn">Save internet settings</button>
   </form>
   {% if S.internet_mode == 'forward' and S.duckdns_domain %}<p class="muted small">DuckDNS: {{ S.duckdns_status or 'not updated yet' }}. The portal updates it every 5 minutes.
@@ -74,16 +87,17 @@
     <ol class="steps">
       <li>You need a free Cloudflare account and a domain name that uses Cloudflare for its DNS.</li>
       <li>Simplest way: in the Cloudflare dashboard, open Zero Trust > Networks > Tunnels, create a tunnel, choose Windows, and run the install command it shows (as administrator) on this laptop.</li>
-      <li>Add a public hostname, e.g. <code>{{ S.public_host or 'study.yourdomain.co.uk' }}</code>, with service <code>http://localhost:{{ S.port }}</code>.</li>
+      <li>Add a public hostname, e.g. <code>{{ S.public_host or 'study.yourdomain.co.uk' }}</code>, with service <code>http://127.0.0.1:{{ S.tunnel_port }}</code> (the tunnel port above, not the home-network port {{ S.port }}).</li>
       <li>Or with the command line: <code>cloudflared tunnel login</code>, then <code>cloudflared tunnel create studydesk</code>, then <code>cloudflared tunnel route dns studydesk {{ S.public_host or 'study.yourdomain.co.uk' }}</code>, and a <code>config.yml</code> in your .cloudflared folder:
 <pre>tunnel: &lt;tunnel ID&gt;
 credentials-file: C:\Users\&lt;you&gt;\.cloudflared\&lt;tunnel ID&gt;.json
 ingress:
   - hostname: {{ S.public_host or 'study.yourdomain.co.uk' }}
-    service: http://localhost:{{ S.port }}
+    service: http://127.0.0.1:{{ S.tunnel_port }}
   - service: http_status:404</pre>
         Then run <code>cloudflared tunnel run studydesk</code>. Cloudflare's guide explains running it as a Windows service: developers.cloudflare.com, section Tunnel.</li>
       <li>Keep this portal on HTTP (HTTPS off above); "Listen on: This laptop only" is the most private choice with a tunnel.</li>
+      <li>In Cloudflare, also switch on Bot Fight Mode and add a rate-limiting rule for <code>/login</code>; the full checklist is in Help: Cloudflare Tunnel set-up.</li>
     </ol>
   </details>
   <details {{ 'open' if S.internet_mode == 'forward' }}><summary>How to set up port forwarding with DuckDNS</summary>

@@ -8,6 +8,7 @@ from . import db, content, excel_io, evaluator, mailer, config, backup, netsetup
 from . import v36 as _v36
 from . import routes_v37 as _v37
 from . import grading as _grading
+from . import origin as _origin, guard as _guard, limits as _limits, pow as _pow
 
 BASE = config.APP_DIR
 SEED_DIR = os.path.join(BASE, "seed")
@@ -27,6 +28,7 @@ def create_app(db_path=None):
     if not os.path.exists(P["secret"]):
         with open(P["secret"], "w") as f: f.write(secrets.token_hex(32))
     app.secret_key = open(P["secret"]).read().strip()
+    _guard.reset()                                                          # 38.0: a new portal starts with empty detector windows
     notes = db.init(db_path) + ([legacy] if legacy else [])
     boot = db.connect(db_path); bs = db.get_settings(boot, db_path)
     timekeeper.configure(bs.get("time_tz"), bs.get("ntp_offset") or 0, bs.get("ntp_apply") == "1")
@@ -51,12 +53,10 @@ def create_app(db_path=None):
     from . import offsite as _off
     _off.tidy_settings(boot, db_path)                              # old single-destination setting converted; destinations that aren't set up are switched off
     boot.commit(); bs = db.get_settings(boot, db_path); boot.close()
-    secure_cookie = bs.get("https") == "1" or bs.get("internet_mode") == "tunnel"
+    secure_cookie = bs.get("https") == "1"                       # 38.0: through the tunnel the cookie is marked Secure per request (after_request)
     app.config.update(MAX_CONTENT_LENGTH=40 * 1024 * 1024, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=secure_cookie,
                       PERMANENT_SESSION_LIFETIME=datetime.timedelta(days=14), DB_PATH=db_path, PATHS=P, MEDIA_DIR=MEDIA_DIR)
-    if bs.get("trust_proxy") == "1" or bs.get("internet_mode") == "tunnel":
-        from werkzeug.middleware.proxy_fix import ProxyFix
-        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+    # 38.0 (V38-B1): no ProxyFix. Forwarding headers are trusted only on the tunnel listener, and only CF-Connecting-IP (studyportal/origin.py).
     AUD = audit.AuditLog(os.path.join(P["data"], "logs")); app.config["AUDIT"] = AUD
     from . import problems
     try: problems.tidy(P["data"], bs, AUD)                        # audit log and error log older than the admin's choice (default 182 days)
@@ -113,6 +113,8 @@ def create_app(db_path=None):
         problems.record(P["data"], "operation", "An email couldn't be sent", shown=info, technical=f"To: {to}\nSubject: {subject}\n{info}", user="(background)", area="EMAIL")
     mailer.ON_FAIL = mail_failed
     LIMIT = security.RateLimiter(); HOSTS = {"t": 0, "ips": []}
+    BUCKETS = _limits.Buckets(); LIMITED = {}; app.config["BUCKETS"] = BUCKETS; app.config["LIMITED_REF"] = LIMITED
+    POW_ENDPOINTS = {"login_code": "code", "forgot_password": "reset", "activate_resend": "activate", "reset_password": "reset", "reset_assigned_password": "reset", "activate": "activate"}
     if not app.config.get("TESTING_NO_THREADS") and os.environ.get("STUDYDESK_NO_THREADS") != "1":
         backup.start_daily_backups(P["data"]); netsetup.start_duckdns_updater(db_path)
         from . import reports
@@ -154,7 +156,8 @@ def create_app(db_path=None):
                  "parent_content": "content", "parent_time": "time-idle", "jump": "test-ids", "parent_upload_preview": "upload-checks", "question_search": "question-search", "question_edit": "question-edit", "parent_upload_eval": "excel-round-trip", "notifications": "notices", "account": "display-reading", "account_2fa": "twostep", "settings_claude": "claude-limit", "forgot_password": "forgot-password", "reset_password": "forgot-password", "reset_assigned_password": "password-set-link","activate": "account-activation", "activate_resend": "account-activation", "settings_email": "email-permissions",
                  "admin_home": "admin-navigation", "admin_health": "health", "admin_errors": "error-review", "parent_audit": "admin-audit", "parent_backups": "delete-backups", "admin_offsite": "backup-plan",
                  "parent_security": "log-retention", "admin_users": "admin-navigation",
-                 "student_attempts": "past-attempts", "parent_attempt": "review-page", "admin_general": "portal-general"}
+                 "student_attempts": "past-attempts", "parent_attempt": "review-page", "admin_general": "portal-general",
+                 "admin_security_feed": "security-feed", "admin_under_attack": "under-attack", "admin_security_recovery": "security-recovery", "parent_network": "home-range", "parent_firewall": "access-modes"}
     def page_help(endpoint):
         from . import help_content as _hc
         ids = {x_["id"] for x_ in _hc.A}; aid = PAGE_HELP.get(endpoint or "")
@@ -188,24 +191,57 @@ def create_app(db_path=None):
         return ", ".join(sorted({r["email"] for r in rows})) or g.settings.get("parent_email", "")
 
     def security_emails():
-        rows = g.con.execute("SELECT email FROM users WHERE active = 1 AND COALESCE(email, '') != '' AND role IN ('admin', 'parent')").fetchall()
-        return ", ".join(sorted({r["email"] for r in rows} | ({g.settings["parent_email"]} if g.settings.get("parent_email") else set())))
+        """Security alerts go to admins only (38.0, V38-B11): never to every parent of every family."""
+        rows = g.con.execute("SELECT email FROM users WHERE active = 1 AND COALESCE(email, '') != '' AND role = 'admin' AND COALESCE(user_type, '') != 'auditor'").fetchall()
+        return ", ".join(sorted({r["email"] for r in rows}))
 
-    def alert(kind, subject, body):
-        st = g.settings; to = security_emails()
+    def owner_emails(uid):
+        """The account's own address, and for a student their own parents' (alerts about their own account only)."""
+        u = g.con.execute("SELECT id, role, email FROM users WHERE id = ?", (uid,)).fetchone()
+        if not u: return set()
+        out = {u["email"]} if (u["email"] or "").strip() else set()
+        if u["role"] == "student": out |= {e.strip() for e in parent_emails(u["id"]).split(",") if e.strip()}
+        return out
+
+    ALERTED = {}
+    def alert(kind, subject, body, owner_id=None, severity="warning"):
+        """Tells the admins (and, for an alert about one account, its owner) once: the same alert within alert_min_minutes is counted in the
+        security feed instead of sent again, so a distributed attack can't flood the mailbox."""
+        st = g.settings; key = (kind, subject); now = time.time(); quiet = int(st.get("alert_min_minutes") or 10) * 60
+        _guard.event(g.con, kind, severity, g.get("ip", ""), owner_id, subject + ". " + body[:300], dedup=f"alert:{kind}:{subject}"[:200])
+        if now - ALERTED.get(key, 0) < quiet: return
+        ALERTED[key] = now
+        if len(ALERTED) > 5000: ALERTED.clear()
+        to = {e.strip() for e in security_emails().split(",") if e.strip()} | (owner_emails(owner_id) if owner_id else set())
         if st.get(f"alert_{kind}", "1") == "1" and to:
-            mailer.send_in_background(st, to, f"{st.get('portal_name', 'Student Desk')} security: {subject}", body + f"\n\nTime: {db.now()}\nIP address: {g.get('ip', '')}")
-        db.notify(g.con, f"Security: {subject}", "/parent/security", audience="all")
+            mailer.send_in_background(st, ", ".join(sorted(to)), f"{st.get('portal_name', 'Student Desk')} security: {subject}", body + f"\n\nTime: {db.now()}\nIP address: {g.get('ip', '')}")
+        db.notify(g.con, f"Security: {subject}", "/parent/security", audience="admin")
 
     SUSP = {}
 
     def block_ip(reason, minutes=None):
-        until_admin = g.settings.get("fw_block_until_admin", "1") == "1"
-        if security.ban(g.con, g.ip, minutes or int(g.settings.get("fw_ban_minutes") or 60), reason, until_admin=until_admin):
+        """Blocks the request's address. 38.0: bans escalate (15 minutes, 1 hour, 24 hours for repeat offenders within a week); only an
+        admin makes one permanent, unless the old 'until an admin unblocks it' setting is still switched on. The laptop is never blocked."""
+        if g.get("origin") == "laptop": return False
+        until_admin = g.settings.get("fw_block_until_admin", "0") == "1"
+        mins = max(int(minutes or 0), _guard.ban_minutes(g.con, g.ip))
+        if security.ban(g.con, g.ip, mins, reason, until_admin=until_admin):
             audit_event("firewall", "Blocked address: " + reason, g.ip, 403)
-            alert("ban", f"blocked {g.ip}: {reason}", f"The address {g.ip} was blocked ({reason})." + (" It stays blocked until an admin unblocks it (Admin > Firewall)." if until_admin else ""))
+            alert("ban", f"blocked {g.ip}: {reason}", f"The address {g.ip} was blocked ({reason})." + (" It stays blocked until an admin unblocks it (Admin > Firewall)." if until_admin else f" The block lasts {_fmt_minutes(mins)}; an admin can lift it or make it permanent (Admin > Firewall)."))
             return True
         return False
+
+    def _fmt_minutes(m):
+        return f"{m // 1440} day{'s' if m // 1440 != 1 else ''}" if m >= 1440 and m % 1440 == 0 else (f"{m // 60} hour{'s' if m // 60 != 1 else ''}" if m >= 60 and m % 60 == 0 else f"{m} minutes")
+
+    def user_access(u):
+        """'internet' or 'home' for an account (38.0 access modes). Default and temporary admins are home only, whatever is set."""
+        if u is None: return "home"
+        if u["role"] == "god": return "laptop"
+        if (u["default_account"] if "default_account" in u.keys() else 0) or (u["auto_created"] if "auto_created" in u.keys() else None): return "home"
+        m = u["access_mode"] if "access_mode" in u.keys() else None
+        return m if m in ("home", "internet") else "home"
+    app.config["USER_ACCESS"] = user_access
 
     def block_account(uid, reason):
         u = g.con.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
@@ -258,9 +294,20 @@ def create_app(db_path=None):
         g.con = db.connect(app.config["DB_PATH"])
         g.settings = st = db.get_settings(g.con, app.config["DB_PATH"])
         g.user = None; g.sess = None
-        loop = security.parse_ip(g.ip) is not None and security.parse_ip(g.ip).is_loopback
+        # 0. where the request comes from: the laptop, the home network or the internet (38.0, V38-B1; studyportal/origin.py)
+        security.CURRENT = st
+        o = _origin.classify(request.environ, request.headers, request.remote_addr, st)
+        g.ip, g.origin, g.via = o["ip"], o["origin"], o["via"]
+        if o["problem"] == "no-visitor-address":
+            audit_event("firewall", "Refused: tunnel request without a visitor address", "", 400); g.con.commit(); g.skip_audit = True
+            return blocked("Not available", "This request didn't come through the portal's Cloudflare Tunnel properly.", 400)
+        if o["problem"] == "forwarded-to-lan" and time.time() - app.config.get("FWD_WARNED", 0) > 600:
+            app.config["FWD_WARNED"] = time.time()
+            _guard.event(g.con, "config", "warning", g.ip, None, "Requests from this laptop carry forwarding headers (" + ", ".join(o["forwarded"]) + "): cloudflared or another proxy "
+                         "still points at the home-network port. They're treated as internet traffic. Point cloudflared at the tunnel port shown on Admin > Network.", dedup="config:forwarded-to-lan")
+        loop = g.origin == "laptop"
         # 1. portal firewall
-        ok, why = security.firewall_decision(g.con, st, g.ip, request.path)
+        ok, why = security.firewall_decision(g.con, st, g.ip, request.path, g.origin)
         if not ok:
             audit_event("firewall", "Blocked request", why, 403); g.con.commit(); g.skip_audit = True
             return blocked("Access blocked", "This device isn't allowed to use the portal.", 403)
@@ -268,6 +315,7 @@ def create_app(db_path=None):
         # 2. traps for hacking tools that probe for common weaknesses
         if st.get("fw_traps", "1") == "1" and security.is_trap(request.path) and not allow_listed:
             mins = int(st.get("fw_ban_minutes") or 60)
+            _guard.probe_hit(st, g.ip)
             block_ip(f"probed {request.path[:60]} (hacking-tool trap)", mins)
             g.con.commit(); g.skip_audit = True
             return blocked("Not found", "That page doesn't exist.", 404)
@@ -315,31 +363,52 @@ def create_app(db_path=None):
         # 6. forms must come from the portal itself (CSRF)
         if request.method == "POST":
             token = request.form.get("csrf") or request.headers.get("X-CSRF")
-            if not token or token != session.get("csrf"):
+            if not token or not secrets.compare_digest(str(token).encode(), str(session.get("csrf") or "").encode()):    # 38.0: constant-time
                 audit_event("security", "Rejected form without a valid token", "", 400)
                 key = ("csrf", g.ip); now = time.time(); q = [t for t in SUSP.get(key, []) if now - t < 600] + [now]; SUSP[key] = q
                 if len(q) >= 10 and not (security.parse_ip(g.ip) and security.parse_ip(g.ip).is_loopback): block_ip("10 forged or expired forms in 10 minutes")
                 g.con.commit()
                 abort(400, "This form was open too long (or was opened in another tab or before you signed in again), so it couldn't be sent and nothing was changed. Go back, refresh the page and try again.")
+        # 6a. the browser check on code, reset and activation forms (the sign-in form does its own, so failures count as wrong passwords)
+        if request.method == "POST" and request.endpoint in POW_ENDPOINTS and not allow_listed and not pow_passed(POW_ENDPOINTS[request.endpoint], request.form.get("username")):
+            g.con.commit()
+            flash("The quick browser check didn't finish, so nothing was sent or changed. Wait a moment and try again (JavaScript must be switched on).", "error")
+            return redirect(request.full_path.rstrip("?"))
+        # 6b. rate limits by address, account and kind of page (38.0): sign-in, codes, search, uploads, downloads and Claude
+        if st.get("rl_enabled", "1") == "1" and not allow_listed:
+            acct = (request.form.get("username") if request.method == "POST" else None) or (g.user["username"] if g.user is not None and g.user["role"] != "god" else None)
+            ok, wait, grp = _limits.check(BUCKETS, request.endpoint, request.method, g.ip, acct, scale=0.5 if _guard.strict(st) else 1.0)
+            if not ok:
+                if time.time() - LIMITED.get((g.ip, grp), 0) > 60:
+                    LIMITED[(g.ip, grp)] = time.time(); audit_event("firewall", f"Rate limit: {grp}", f"retry after {wait} s", 429)
+                    if len(LIMITED) > 5000: LIMITED.clear()
+                g.con.commit(); g.skip_audit = True
+                html_, code_ = blocked("Slow down", f"Too many tries on this kind of page. Wait {wait} second{'s' if wait != 1 else ''} and try again.", 429)
+                r_ = app.make_response((html_, code_)); r_.headers["Retry-After"] = str(wait); return r_
         if request.endpoint in ("home", None) and setup_open(): return redirect(url_for("setup"))
         if g.user is None: return None
         ep = request.endpoint or ""
+        # 6c. maintenance mode (Admin > Security > Under attack): only admins and the laptop
+        if st.get("sec_maintenance") == "1" and not loop and g.user["role"] != "god" and "admin" not in caps(g.user) and ep not in ("logout", "static", "ping"):
+            return blocked("Down for maintenance", "The portal is closed for a short while for maintenance. Please try again later.", 503)
         if g.user["role"] != "god" and g.user["blocked"]:
             if g.sess: g.con.execute("UPDATE sessions SET revoked = 1 WHERE id = ?", (g.sess["id"],))
             session.pop("sid", None); g.con.commit()
             return blocked("Account blocked", "This account has been blocked for safety. Please ask the admin to unblock it.", 403)
         # 7. who may use the portal from where and when
-        if g.user["role"] == "parent" and st.get("fw_parent_home_only") == "1" and not security.is_private(g.ip):
-            audit_event("firewall", "Parent access from the internet refused", g.ip, 403); session.pop("sid", None); g.con.commit()
-            return blocked("Home network only", "The parent pages can only be used at home.", 403)
+        if g.user["role"] != "god" and not security.at_home() and user_access(g.user) != "internet":
+            audit_event("firewall", "Internet access refused: home network only", g.ip, 403)
+            step_up, ban_ = _guard.violation(st, g.ip, g.origin)
+            if g.sess: g.con.execute("UPDATE sessions SET revoked = 1 WHERE id = ?", (g.sess["id"],))
+            session.pop("sid", None)
+            if ban_ and not allow_listed: block_ip("repeated access from the internet to home-only accounts")
+            g.con.commit()
+            return blocked("Home network only", "This account can only be used on the home network. Ask a parent or the admin if you need it away from home.", 403)
         if g.user["role"] == "student":
-            if st.get("student_internet", "1") != "1" and not security.is_private(g.ip):
-                audit_event("firewall", "Student access from the internet refused", g.ip, 403); g.con.commit()
-                return blocked("Available at home only", "The portal can only be used on the home network.", 403)
             if ep not in STUDENT_ANYTIME and not study_time_now(st):
                 return blocked("Study time is over", f"The portal is open from {st.get('student_from')} to {st.get('student_to')}. Unfinished work you've started can still be handed in.", 403)
         # 8. from the internet, every account must use an authenticator app (2-step sign-in)
-        if g.user["role"] != "god" and not _v36.on_home_network(g.ip, request.headers, st) and not g.user["totp_enabled"]:
+        if g.user["role"] != "god" and not security.at_home() and not g.user["totp_enabled"]:
             if g.sess: g.con.execute("UPDATE sessions SET revoked = 1 WHERE id = ?", (g.sess["id"],))
             session.pop("sid", None); audit_event("security", "Internet access without 2-step sign-in refused", g.ip, 403); g.con.commit()
             return blocked("2-step sign-in needed", "To use the portal from outside the home, set up 2-step sign-in with an authenticator app first, at home.", 403)
@@ -354,7 +423,7 @@ def create_app(db_path=None):
         if g.user["role"] == "parent" and g.user["user_type"] == "viewer" and ((request.method == "POST" and ep not in VIEWER_POST_OK) or ep in VIEWER_NO):
             audit_event("security", "Refused: view-only account", ep, 403); return blocked("View only", "This account can see progress and timetables, but can't change anything.", 403)
         # 8c. temporary admins (default or upgrade failsafe) only from home, and only until they expire
-        if g.user["auto_created"] and (not security.is_private(g.ip) or (g.user["expires_at"] and g.user["expires_at"] < db.now())):
+        if g.user["auto_created"] and (not security.at_home() or (g.user["expires_at"] and g.user["expires_at"] < db.now())):
             session.pop("sid", None); return blocked("Not available", "This temporary admin account works only on the home network and only for a limited time.", 403)
         # 9a. every account needs an email address (for notifications and sign-in codes) and a description
         if g.user["role"] != "god" and (not (g.user["email"] or "").strip() or not (g.user["description"] or "").strip()) and ep not in ("account", "logout", "password", "media", "help_page", "forgot_password", "reset_password", "reset_assigned_password"):
@@ -388,6 +457,11 @@ def create_app(db_path=None):
         resp.headers.pop("Server", None)
         resp.headers.setdefault("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'")
         if request.is_secure: resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+        if g.get("via") == "tunnel":                       # 38.0: through the tunnel the visitor uses HTTPS, so the cookie is sent over HTTPS only
+            cookies = resp.headers.getlist("Set-Cookie")
+            if cookies:
+                resp.headers.remove("Set-Cookie")
+                for c_ in cookies: resp.headers.add("Set-Cookie", c_ if "; Secure" in c_ else c_ + "; Secure")
         return resp
 
     @app.route("/media/<path:fn>")
@@ -552,7 +626,7 @@ def create_app(db_path=None):
     @app.route("/setup", methods=["GET", "POST"])
     def setup():
         if not setup_open(): return redirect(url_for("login"))
-        if not security.is_private(g.ip): abort(404)
+        if not security.at_home(): abort(404)
         if request.method == "POST":
             f = request.form; errs = []; plan = [("admin", 10, True), ("parent", 10, False), ("student", 8, False)]
             names = set()
@@ -623,21 +697,64 @@ def create_app(db_path=None):
         if new_ip and seen_before and user["role"] == "parent":
             alert("new_device", "parent signed in from a new address", f"The parent account '{user['username']}' signed in from {g.ip}, which hasn't been used before. If this wasn't you, change the password and check Security > Sessions.")
 
+    def pow_needed(username=None):
+        return _guard.needs_check(g.settings, g.get("origin", "internet"), g.ip, username)
+
+    def pow_passed(purpose, username=None):
+        """True when no browser check is needed, or the one sent with the form is right (each works once)."""
+        if not pow_needed(username): return True
+        bits = _pow.STRICT_BITS if _guard.strict(g.settings) else 0
+        ok, why = _pow.verify(app.secret_key, purpose, request.form.get("pow_token", ""), request.form.get("pow_nonce", ""), min_bits=bits)
+        if not ok: audit_event("security", "Browser check failed", f"{purpose}: {why}", 400)
+        return ok
+
+    def pow_fields(purpose):
+        """The hidden fields of the browser check for a sign-in, code or reset form (nothing when it isn't needed). static/pow.js fills them."""
+        from markupsafe import Markup, escape
+        if not pow_needed(request.form.get("username", "") if request.method == "POST" else None): return ""
+        tok = _pow.challenge(app.secret_key, purpose, _pow.STRICT_BITS if _guard.strict(g.settings) else _pow.DEFAULT_BITS)
+        return Markup(f'<input type="hidden" name="pow_token" value="{escape(tok)}"><input type="hidden" name="pow_nonce" value="">'
+                      '<p class="pow-note muted small" hidden aria-live="polite"></p>'
+                      '<noscript><p class="flash flash-error">This page needs JavaScript switched on for a quick security check.</p></noscript>')
+    app.jinja_env.globals["pow_fields"] = pow_fields
+    app.config["POW_PASSED"] = pow_passed
+
+    def signin_failed(username, user, trusted):
+        """Feeds the detectors (studyportal/guard.py) after a failed sign-in: stuffing switches strict mode on, an attacked account is reported."""
+        if trusted: return
+        since = (timekeeper.now() - datetime.timedelta(minutes=15)).replace(microsecond=0).isoformat(sep=" ")
+        fails = g.con.execute("SELECT COUNT(*) FROM login_attempts WHERE ip = ? AND ok = 0 AND ts >= ?", (g.ip, since)).fetchone()[0]
+        if _guard.on(g.settings, "guess_ip") and fails >= int(g.settings.get("fw_login_max_fail") or 5):
+            block_ip(f"{fails} wrong passwords in 15 minutes")              # 15 minutes, then 1 hour, then 24 hours for repeat offenders
+        det = _guard.failed_signin(g.settings, g.ip, g.origin, username)
+        if det["stuffing"] and _guard.start_strict("credential stuffing"):
+            alert("stuffing", "many wrong sign-ins from many addresses (strict mode on)", "Strict mode is on for 30 minutes: every sign-in from the internet needs the browser check, "
+                  "and limits are tighter. See Admin > Security > Under attack.", severity="critical")
+        if det["account_attacked"] and user is not None:
+            alert("account_attack", f"account '{user['username']}' is being guessed from several addresses", "Each try from the internet now needs the browser check and is slowed down. "
+                  "The account isn't locked for its owner at home. If the password is weak, change it.", owner_id=user["id"])
+
     @app.route("/login", methods=["GET", "POST"])
     def login():
         if request.method == "GET" and g.get("user") is not None:            # already signed in: straight to your own home page
             return redirect(url_for("home"))
         if request.method == "POST":
             st = g.settings; u = request.form.get("username", "").strip().lower(); p = request.form.get("password", "")
-            user = g.con.execute("SELECT * FROM users WHERE username = ?", (u,)).fetchone()
-            loop = security.parse_ip(g.ip) is not None and security.parse_ip(g.ip).is_loopback
+            loop = g.origin == "laptop"
             trusted = loop or security.matching_rule(g.con, g.ip, "allow") is not None
-            locked = user and user["locked_until"] and user["locked_until"] > db.now() and not trusted
+            if not trusted and not pow_passed("login", u):                    # 38.0: the browser check (D38-11), before the password is even looked at
+                g.con.execute("INSERT INTO login_attempts(ts, username, ip, ok, reason) VALUES (?,?,?,0,'browser check not done')", (db.now(), u[:60], g.ip))
+                signin_failed(u, None, trusted); g.con.commit()
+                flash("The quick browser check didn't finish, so nothing was checked yet. Wait a moment and press Sign in again (JavaScript must be switched on).", "error")
+                return render_template("login.html")
+            user = g.con.execute("SELECT * FROM users WHERE username = ?", (u,)).fetchone()
+            # 38.0: a lock made by wrong passwords holds only for tries from the internet, so nobody can lock a family out of its own home
+            locked = user and user["locked_until"] and user["locked_until"] > db.now() and not trusted and g.origin == "internet"
             good = bool(user and not locked and user["active"] and check_password_hash(user["pw_hash"], p))
             if good and user["auto_created"] and user["expires_at"] and user["expires_at"] < db.now():
                 audit_event("security", "Expired temporary admin refused", "", 403, user=u); good = False
                 flash("This temporary admin account has expired.", "error"); return render_template("login.html")
-            if good and (user["default_account"] or user["auto_created"]) and not security.is_private(g.ip):
+            if good and (user["default_account"] or user["auto_created"]) and not security.at_home():
                 audit_event("security", "Default admin refused from the internet", g.ip, 403, user=u); good = False
                 flash("The default admin can only sign in from the home network until its password is changed.", "error"); return render_template("login.html")
             if good and user["pending_activation"]:
@@ -646,8 +763,8 @@ def create_app(db_path=None):
             if good and user["blocked"]:
                 audit_event("security", "Blocked account tried to sign in", user["blocked_reason"] or "", 403, user=u)
                 flash("This account has been blocked for safety. Please ask the admin to unblock it.", "error"); return render_template("login.html")
-            if good and user["role"] == "parent" and st.get("fw_parent_home_only") == "1" and not security.is_private(g.ip):
-                good = False; reason = "parent sign-in from the internet is switched off"
+            if good and not security.at_home() and user_access(user) != "internet":
+                good = False; reason = "home network only (access mode)"
             else:
                 reason = "ok" if good else ("account locked" if locked else ("account switched off" if user and not user["active"] else "wrong username or password"))
             g.con.execute("INSERT INTO login_attempts(ts, username, ip, ok, reason) VALUES (?,?,?,?,?)", (db.now(), u[:60], g.ip, 1 if good else 0, reason))
@@ -656,7 +773,7 @@ def create_app(db_path=None):
                 from . import passwords as _pw
                 if _pw.needs_upgrade(user["pw_hash"]):
                     g.con.execute("UPDATE users SET pw_hash = ? WHERE id = ?", (generate_password_hash(p), user["id"])); audit_event("security", "Password storage upgraded", "peppered scrypt", user=u)
-                internet = not _v36.on_home_network(g.ip, request.headers, st)
+                internet = not security.at_home()
                 if internet and not user["totp_enabled"]:
                     audit_event("security", "Internet sign-in without 2-step sign-in refused", g.ip, 403, user=u)
                     flash("To sign in from outside the home, set up 2-step sign-in with an authenticator app first (do this at home: My account > 2-step sign-in).", "error")
@@ -681,21 +798,17 @@ def create_app(db_path=None):
                 complete_login(user); _v37.mark_password_proven(user)        # a forced change right after this won't ask for the same password again
                 return redirect(url_for("home"))                 # always the person's own home page first
             audit_event("auth", "Sign-in failed", reason, 401, user=u)
-            if user and not locked and user["active"]:
+            signin_failed(u, user, trusted)
+            if user and not locked and user["active"] and g.origin == "internet":
                 n = (user["failed_logins"] or 0) + 1
                 g.con.execute("UPDATE users SET failed_logins = ? WHERE id = ?", (n, user["id"]))
                 if n >= int(st.get("sec_lock_after") or 10):
                     until = (timekeeper.now() + datetime.timedelta(minutes=int(st.get("sec_lock_minutes") or 15))).replace(microsecond=0).isoformat(sep=" ")
                     g.con.execute("UPDATE users SET locked_until = ?, failed_logins = 0 WHERE id = ?", (until, user["id"]))
                     audit_event("security", "Account locked", f"{u} until {until[11:16]}", user=u)
-                    alert("lockout", f"account '{u}' locked", f"After {n} wrong passwords, '{u}' is locked until {until[11:16]}. It can still sign in from the laptop itself.")
-            if not trusted:
-                since = (timekeeper.now() - datetime.timedelta(minutes=15)).replace(microsecond=0).isoformat(sep=" ")
-                fails = g.con.execute("SELECT COUNT(*) FROM login_attempts WHERE ip = ? AND ok = 0 AND ts >= ?", (g.ip, since)).fetchone()[0]
-                if fails >= int(st.get("fw_login_max_fail") or 5):
-                    mins = int(st.get("fw_ban_minutes") or 60)
-                    block_ip(f"{fails} wrong passwords in 15 minutes", mins)
-            flash("That username and password don't match, or the account can't be used right now." if not locked else "This account is locked for a few minutes after too many wrong passwords.", "error")
+                    alert("lockout", f"account '{u}' locked", f"After {n} wrong passwords from the internet, '{u}' is locked for internet sign-ins until {until[11:16]}. It can still sign in at home and from the laptop itself.", owner_id=user["id"])
+            flash(("That username and password don't match, or the account can't be used right now." + (" Some accounts can only be used on the home network." if g.origin == "internet" else "")) if not locked
+                  else "This account is locked for a few minutes after too many wrong passwords.", "error")
         return render_template("login.html")
 
     @app.route("/login/2fa", methods=["GET", "POST"])
@@ -715,7 +828,7 @@ def create_app(db_path=None):
             return redirect(url_for("login_2fa"))
         if request.method == "POST":
             code = request.form.get("code", "").strip()
-            ok = "app" in methods and security.totp_verify(user["totp_secret"], code)
+            ok = "app" in methods and security.totp_verify(user["totp_secret"], code, who=user["id"])
             if not ok and "sms" in methods and pre.get("sms") and time.time() - pre.get("sms_t", 0) < 300 and re.fullmatch(r"\d{6}", code):
                 ok = secrets.compare_digest(security.hash_token(code), pre["sms"])
                 if ok: audit_event("auth", "Signed in with a text-message code", "", user=user["username"])
@@ -796,7 +909,10 @@ def create_app(db_path=None):
                 ok, why = _v36.check_code(g.con, P["data"], row, request.form.get("code", ""))
                 if ok and user and user["active"] and not user["blocked"] and not user["pending_activation"]:
                     session.pop("email_login", None)
-                    internet = not _v36.on_home_network(g.ip, request.headers, st)
+                    internet = not security.at_home()
+                    if internet and user_access(user) != "internet":
+                        audit_event("firewall", "Internet sign-in refused: home network only", "email code", 403, user=user["username"])
+                        flash("This account can only be used on the home network.", "error"); return redirect(url_for("login"))
                     if internet and not user["totp_enabled"]:
                         audit_event("security", "Internet sign-in without 2-step sign-in refused", "email code", 403, user=user["username"])
                         flash("To sign in from outside the home, set up 2-step sign-in with an authenticator app first (do this at home: My account > 2-step sign-in).", "error")
@@ -2077,9 +2193,24 @@ def create_app(db_path=None):
                 mode = f.get("internet_mode", "off"); setv("internet_mode", mode if mode in ("off", "tunnel", "forward") else "off")
                 for k in ("public_host", "public_port", "duckdns_domain"): setv(k, f.get(k, "").strip())
                 if f.get("duckdns_token"): setv("duckdns_token", f["duckdns_token"].strip())
-                setv("trust_proxy", "1" if f.get("trust_proxy") else "0")
+                tp = (f.get("tunnel_port") or "").strip()                              # 38.0: the tunnel listener (the "trust proxy" switch is retired)
+                if tp:
+                    if whole_number(tp) and 1024 <= int(tp) <= 65535 and tp != str(g.settings.get("port", "5000")): setv("tunnel_port", tp)
+                    else: flash("The tunnel port must be a number from 1024 to 65535, different from the home-network port, so it wasn't changed.", "error")
                 if f.get("public_host"): setv("portal_url", ("https://" if mode == "tunnel" or g.settings.get("https") == "1" else "http://") + f["public_host"].strip() + (f":{f['public_port']}" if f.get("public_port") and mode == "forward" else ""))
                 flash("Internet settings saved. Press Restart to use them.", "ok")
+            elif part == "home":                                                      # 38.0: the home network range (D38-9)
+                nets, errs = _origin.check_new_home(f.get("home_cidrs", ""), [g.ip])   # the laptop itself always gets in on 127.0.0.1
+                if errs: flash("The home network range wasn't changed: " + "; ".join(errs) + ".", "error")
+                else:
+                    val = ", ".join(str(n) for n in nets)
+                    outside = [ip for ip in netsetup.local_ips() if _origin.in_home(ip, g.settings) and not _origin._ip(ip).is_loopback and not any(_origin._ip(ip) in n for n in nets if _origin._ip(ip).version == n.version)]
+                    if outside: flash("Note: this laptop's own address" + ("es " if len(outside) > 1 else " ") + ", ".join(outside) + (" are" if len(outside) > 1 else " is")
+                                      + " outside the new range, so opening the portal there counts as the internet. On the laptop, http://127.0.0.1 always works.", "ok")
+                    if val != g.settings.get("home_cidrs"):
+                        old = g.settings.get("home_cidrs"); setv("home_cidrs", val); audit_event("security", "Home network range changed", f"{old} -> {val}")
+                        alert("security_change", "home network range changed", f"The home network range is now {val} (it was {old}).")
+                    flash(f"Saved. Home is now {val}.", "ok")
             elif part == "fqdn":
                 name = f.get("portal_fqdn", "").strip().lower().rstrip(".")
                 if name and not re.fullmatch(r"(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}", name): flash("That isn't a valid name. Use something like study.home.arpa or study.yourdomain.co.uk.", "error")
@@ -2105,8 +2236,10 @@ def create_app(db_path=None):
             try:
                 addr = socket.gethostbyname(g.settings["portal_fqdn"]); resolve = (addr in netsetup.local_ips() or addr.startswith("127."), addr)
             except OSError: resolve = (False, "")
+        fw = g.con.execute("SELECT ts FROM security_events WHERE dedup_key = 'config:forwarded-to-lan' ORDER BY id DESC LIMIT 1").fetchone()   # 38.0
+        fwd_warning = fw["ts"][:16] if fw and fw["ts"] >= (timekeeper.now() - datetime.timedelta(days=1)).isoformat(sep=" ") else None
         return render_template("parent_network.html", ips=netsetup.local_ips(), pub=pub, cert_ok=ok, cert_info=cinfo, supervised=os.environ.get("STUDYDESK_SUPERVISED") == "1", resolve=resolve,
-                               running=f"{request.scheme}://{request.host}")
+                               running=f"{request.scheme}://{request.host}", my_ip=g.ip, my_origin=g.origin, suggested=_origin.suggested_ranges(netsetup.local_ips()), fwd_warning=fwd_warning)
 
     @app.route("/parent/network/firewall.bat")
     @login_required("admin")
@@ -2322,7 +2455,8 @@ def create_app(db_path=None):
         for f_ in failed: flash(f_, "error")
         return redirect(request.referrer or url_for("parent_marking"))
 
-    register_v12(app, dict(login_required=login_required, log=log, journal=J, caps=caps, guarded=guarded, report_error=report_error, setv=setv, TIMER_DEFAULTS=TIMER_DEFAULTS, kid_ids=kid_ids))
+    register_v12(app, dict(login_required=login_required, log=log, journal=J, caps=caps, guarded=guarded, report_error=report_error, setv=setv, TIMER_DEFAULTS=TIMER_DEFAULTS, kid_ids=kid_ids,
+                           audit_event=audit_event, alert=alert))
     @app.route("/theme", methods=["POST"])
     def theme_switch():
         """The colour scheme switch at the top of every page: kept for this browser session, and in the person's settings when signed in."""
@@ -2370,6 +2504,8 @@ def create_app(db_path=None):
     register_v16(app, dict(login_required=login_required, log=log, caps=caps, kid_rows=kid_rows, audit_event=audit_event, setv=setv, user_mail_row=user_mail_row, resolve_mail=resolve_mail))
     from . import routes_v38 as _v38
     _v38.register(app, dict(login_required=login_required, log=log, audit_event=audit_event, setv=setv, caps=caps))
+    from . import routes_v38_security as _v38s
+    _v38s.register(app, dict(login_required=login_required, log=log, audit_event=audit_event, setv=setv, caps=caps, alert=alert))
     KIND_NAMES = {"Practice Test": "Practice test", "Surprise Test": "Surprise test", "Activity": "Activity sheet"}
     app.jinja_env.filters["kindname"] = lambda k: KIND_NAMES.get(k, k)
     from . import routes_v9
@@ -2844,6 +2980,12 @@ def register_v12(app, h):
         if f.get("offsite_at"): h["setv"]("offsite_time", f["offsite_at"])
         for k, v in nums.items(): h["setv"](k, str(v))
         for x, v in passes.items(): h["setv"](f"offsite_pass_{x}", v)
+        if "require_encryption" in f or "require_encryption_shown" in f:              # 38.0 (D38-15): on unless an admin switches it off, with a warning
+            req = "1" if f.get("require_encryption") else "0"
+            if req != (st.get("offsite_require_encryption") or "1"):
+                h["setv"]("offsite_require_encryption", req); h["audit_event"]("security", "Off-site encryption rule " + ("switched on" if req == "1" else "switched off"))
+                if req == "0": h["alert"]("security_change", "unencrypted off-site copies allowed", f"{g.user['username']} allowed off-site backup copies without a passphrase.")
+        st = db.get_settings(g.con, DB_PATH_)                                        # the passphrases just saved count when deciding what can be switched on
         on, refused, cleared = [], [], []
         for x in _off.DESTS:
             want = bool(f.get(f"on_{x}"))
@@ -2921,6 +3063,9 @@ def register_v12(app, h):
                      ("offsite_remote_dir", f.get("folder", "").strip() or "/StudyDesk"), ("offsite_ftp_tls", "1" if f.get("tls") and kind == "ftp" else "0")):
             h["setv"](k, v)
         if f.get("password"): h["setv"]("offsite_remote_password", f["password"])
+        if f.get("forget_hostkey") or host != (g.settings.get("offsite_remote_host") or "") or str(port) != (g.settings.get("offsite_remote_port") or ""):
+            if g.settings.get("offsite_sftp_hostkey"): h["audit_event"]("security", "SFTP server identity forgotten", f"{host}:{port}")
+            h["setv"]("offsite_sftp_hostkey", "")                                     # V38-B9: a new server (or a reinstalled one) is remembered afresh
         log("Set an SFTP/FTP server for off-site backups", f"{kind}://{host}:{port}")
         offsite_saved("remote", f"The {kind.upper()} server {host}:{port}")
         return redirect(url_for("admin_offsite") + "#sftp")

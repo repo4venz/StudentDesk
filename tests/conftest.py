@@ -92,6 +92,9 @@ def no_network(monkeypatch, request):
     fake_paramiko.SFTPClient = types.SimpleNamespace(from_transport=lambda t: _SFTP())
     fake_paramiko.SSHException = Exception; fake_paramiko.AuthenticationException = Exception
     monkeypatch.setitem(sys.modules, "paramiko", fake_paramiko)
+    from studyportal import security as _sec, offsite as _off           # 38.0: the breached-password service and NAS name lookups are faked too
+    monkeypatch.setattr(_sec, "HIBP_FETCH", lambda prefix: "")
+    monkeypatch.setattr(_off, "RESOLVE", lambda *a, **k: (_ for _ in ()).throw(OSError("no lookups in tests")))
     fake_box = types.ModuleType("box_sdk_gen")                     # Box: refuses politely, so the portal's own error handling is exercised
     fake_box.__getattr__ = lambda name: (lambda *a, **k: (_ for _ in ()).throw(RuntimeError("Box isn't reachable in tests")))
     monkeypatch.setitem(sys.modules, "box_sdk_gen", fake_box)

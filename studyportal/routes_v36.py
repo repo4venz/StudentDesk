@@ -185,7 +185,7 @@ def register(app, h):
             audit_event("security", "Refused: testing a destination that isn't switched on and set up", x, 400)
             return render_template("message.html", title="That destination can't be used", text=f"{name} isn't switched on and fully set up, so it can't be tested. Set it up on Off-site backups first.", back=True, code=400), 400
         try:
-            lst = offsite.copies(g.settings, x, "list", save=lambda v: db.set_setting(g.con, "offsite_onedrive_refresh", v, DBP))
+            lst = offsite.copies(g.settings, x, "list", save=lambda v: db.set_setting(g.con, "offsite_onedrive_refresh", v, DBP), pin=lambda v: db.set_setting(g.con, "offsite_sftp_hostkey", v, DBP))
             if x in V.OAUTH_PROVIDERS: V.clear_provider_error(g.con, DBP, x)
             log(f"Tested the connection to {name}", f"{len(lst)} copies"); flash(f"Connected to {name}: the sign-in and folder work ({len(lst)} portal backup{'s' if len(lst) != 1 else ''} there).", "ok")
         except Exception as e:

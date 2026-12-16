@@ -5,7 +5,7 @@
   {% if unavailable %}<div class="persist-alert" role="alert"><span><strong>Not available right now.</strong> {{ unavailable }}</span></div>
   {% elif sent %}<p class="flash flash-ok" role="status">{{ neutral or "If an account matches and is waiting to be activated, a new activation email is on its way. Earlier activation links stop working. Check your spam folder too." }}</p>
   {% else %}<p>{{ "Type your username or email address. We'll email a link and a 6-digit code; with both you can choose a new password without the old one." if mode == 'reset' else "Type your username or email address. If your account is waiting to be activated, we'll email a new link and code." }}</p>
-    <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">{{ pow_fields('reset' if mode == 'reset' else 'activate') }}
       <label>Username or email address <input name="who" autocapitalize="none" autocomplete="username" maxlength="120" required autofocus></label>
       <button class="btn">{{ 'Email me a reset link' if mode == 'reset' else 'Email me a new activation link' }}</button></form>{% endif %}
   <p><a href="{{ url_for('login') }}">Back to sign in</a></p>

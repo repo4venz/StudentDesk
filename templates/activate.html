@@ -5,10 +5,10 @@
   {% if stage == 'bad' %}<div class="persist-alert" role="alert"><span>{{ why }}</span></div>
     <p><a class="btn small" href="{{ url_for('activate_resend') }}">Get a new activation email</a> <a class="btn small ghost" href="{{ url_for('login') }}">Sign in</a></p>
   {% elif stage == 'code' %}<p>Hello {{ who.name }}. Type the {{ 6 }}-digit code from the activation email. Then you'll choose your own password.</p>
-    <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="code">
+    <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="code">{{ pow_fields('activate') }}
       <label>Code <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required autofocus></label><button class="btn">Activate</button></form>
   {% elif stage == 'password' %}<p class="flash flash-ok" role="status">Your account is active, {{ who.name }}. Now choose your own password (you won't need the one you were given).</p>
-    <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="password">
+    <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="password">{{ pow_fields('activate') }}
       <input type="text" name="username" value="{{ who.username }}" autocomplete="username" hidden>
       <label>New password (at least {{ min_len }} characters{% if min_len >= 10 %}, mixing letters, numbers or symbols{% endif %}) <input type="password" name="new" autocomplete="new-password" required autofocus></label>
       <label>New password again <input type="password" name="confirm" autocomplete="new-password" required></label>

@@ -1,0 +1,32 @@
+{% extends "base.html" %}{% from "_macros.html" import pagination %}
+{% block content %}
+<h1>Admin</h1>{% set tab = 'feed' %}{% include "admin_nav.html" %}
+<p>Everything the portal did to protect itself, and every change an admin made on the security pages: blocks, rate limits, strict mode, scanner probes, attacks on accounts and configuration warnings. Repeats within 10 minutes are counted on one row. {% if not read_only %}Mark rows as reviewed once you've looked at them; marking one as a false positive also lifts the automatic block it caused.{% endif %}</p>
+<p class="stats-line"><span><strong>{{ open_n }}</strong> not reviewed yet</span><span><strong>{{ total }}</strong> match these filters</span></p>
+<form class="filterbar" method="get">
+  <label>Kind <select name="kind"><option value="">All</option>{% for k, l in kinds.items() %}<option value="{{ k }}" {{ 'selected' if f.get('kind') == k }}>{{ l }}</option>{% endfor %}</select></label>
+  <label>Severity <select name="severity"><option value="">All</option>{% for s_ in severities %}<option value="{{ s_ }}" {{ 'selected' if f.get('severity') == s_ }}>{{ s_|capfirst }}</option>{% endfor %}</select></label>
+  <label>By <select name="who"><option value="">Anyone</option><option value="auto" {{ 'selected' if f.get('who') == 'auto' }}>The portal (automatic)</option><option value="manual" {{ 'selected' if f.get('who') == 'manual' }}>An admin (manual)</option></select></label>
+  <label class="check inline-check"><input type="checkbox" name="open" value="1" {{ 'checked' if f.get('open') == '1' }}> Not reviewed only</label>
+  <label>Search <input type="search" name="q" value="{{ f.get('q', '') }}" maxlength="80" placeholder="address, account or details"></label>
+  <button class="btn small">Show</button>{% if f %} <a class="btn small ghost" href="{{ url_for('admin_security_feed') }}">Clear filters</a>{% endif %}
+</form>
+<section class="sheet">
+  <form method="post" id="feedform"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="tscroll"><table class="data small"><thead><tr>{% if not read_only %}<th><span class="sr-only">Choose</span></th>{% endif %}<th>Time</th><th>Kind</th><th>Severity</th><th>What happened</th><th>Address</th><th>Account</th><th>By</th><th>Reviewed</th></tr></thead>
+    <tbody>{% for e in rows %}<tr class="{{ 'warnrow' if e.severity == 'critical' }}">
+      {% if not read_only %}<td><input type="checkbox" name="id" value="{{ e.id }}" aria-label="Choose this row"></td>{% endif %}
+      <td class="nowrap">{{ fmt_time(e.ts) }}{% if e.repeats and e.repeats > 1 %}<br><span class="muted">×{{ e.repeats }}, last {{ (e.last_ts or '')[11:16] }}</span>{% endif %}</td>
+      <td>{{ kinds.get(e.kind, e.kind) }}</td><td><span class="tag {{ 'tag-wait' if e.severity != 'info' else 'tag-done' }}">{{ e.severity }}</span></td>
+      <td>{{ e.detail }}</td><td>{{ e.ip }}</td><td>{{ e.username or '' }}</td><td>{{ 'The portal' if e.auto else (e.action or 'An admin')|replace('by ', '') }}</td>
+      <td>{% if e.reviewed_at %}{{ e.review_note }}<br><span class="muted">{{ e.reviewer or '' }}, {{ fmt_time(e.reviewed_at) }}</span>{% else %}<span class="muted">Not yet</span>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="9" class="empty">Nothing matches these filters.</td></tr>{% endfor %}</tbody></table></div>
+  {% if rows and not read_only %}<p class="actions">
+    <label>Note <input name="note" maxlength="200" placeholder="optional, e.g. checked: a family phone"></label>
+    <button class="btn small" name="act" value="reviewed">Mark chosen rows as reviewed</button>
+    <button class="btn small ghost" name="act" value="false_positive" data-confirm="Mark the chosen rows as a false positive and lift the automatic blocks they caused?">False positive: lift their automatic blocks</button>
+    <button class="btn small ghost" name="act" value="all_reviewed" data-confirm="Mark every row that hasn't been reviewed as reviewed?">Mark everything as reviewed</button></p>{% endif %}
+  </form>
+  {{ pagination(total, 50, page, 'admin_security_feed', dict(request.args.items())) }}
+</section>
+{% endblock %}

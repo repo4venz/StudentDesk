@@ -354,7 +354,7 @@ def register(app, h):
         if x not in offsite.DESTS: abort(400)
         name = offsite.DEST_NAMES[x]
         try:
-            lst = offsite.copies(g.settings, x, "list", save=lambda v: setv("offsite_onedrive_refresh", v))
+            lst = offsite.copies(g.settings, x, "list", save=lambda v: setv("offsite_onedrive_refresh", v), pin=lambda v: setv("offsite_sftp_hostkey", v))
             log(f"Tested the connection to {name}", f"{len(lst)} copies"); flash(f"Connected to {name}: the sign-in and folder work ({len(lst)} portal backup{'s' if len(lst) != 1 else ''} there).", "ok")
         except Exception as e: flash(app.config["FAILED"](f"Testing the connection to {name} failed", e, service=name)[0], "error")
         return redirect(url_for("admin_offsite") + "#" + offsite.SECTION.get(x, "plan"))

@@ -711,3 +711,72 @@ for _name, _ids in SECTIONS:
     if _name == "For students": _ids += ["past-attempts", "deductions"]
     if _name == "For parents": _ids += ["review-page"]
     if _name == "For admins": _ids += ["confidence-admin"]
+
+
+# version 38 (R2): where requests come from, access modes, the browser check, rate limits, detectors, security feed, Under attack, recovery
+_put("access-modes", "Where each account can be used", "parent admin", "Each account is either for the home network only, or for home and the internet (with 2-step sign-in).",
+    "Every account has an access mode. Home network only: it works on the laptop and on devices inside the home network range, and is refused from the internet and through the Cloudflare Tunnel. "
+    "At home and from the internet: it also works from outside, but only with 2-step sign-in (an authenticator app). New accounts are home only unless an admin chose otherwise on Admin > Firewall (New accounts can be used). "
+    "Admins change any student, parent or admin on Admin > Users; parents change their own children on My children. A sign-in to a home-only account from the internet is refused with the same message as a wrong password, "
+    "so an attacker can't tell which accounts exist, and repeated tries block that address for a while. A device already signed in that moves outside the home network is signed out.")
+_put("home-range", "The home network range", "admin", "Admin > Network > Home network: which addresses count as home (192.168.0.0/16 unless you change it).",
+    "Addresses inside the home network range count as home: no authenticator code is needed there and home-only accounts work. Everything else counts as the internet, and so does everything that arrives through the Cloudflare Tunnel, "
+    "whatever it claims. Give one or more private ranges, for example 192.168.4.0/24 (the page suggests the laptop's own network). A narrower range keeps out other devices on big shared networks. "
+    "The portal refuses a range that would put your own address outside it, so you can't lock yourself out, and the laptop itself (http://127.0.0.1) always works. Public addresses can't be added. "
+    "Forwarding headers such as X-Forwarded-For are never trusted on the home-network port, so nobody on the internet can pretend to be at home.")
+_put("cloudflare-tunnel", "Cloudflare Tunnel set-up", "admin", "The safest way to use the portal from outside: no open router ports, and the portal knows every visitor is on the internet.",
+    "1. On Admin > Network, choose Cloudflare Tunnel and note the tunnel port (5081 unless you change it). The portal listens there on this laptop only (127.0.0.1), separately from the home-network port, and treats everything arriving there as the internet. "
+    "2. In the Cloudflare dashboard (Zero Trust > Networks > Tunnels), create a tunnel, install cloudflared on this laptop with the command Cloudflare shows, and add a public hostname whose service is http://127.0.0.1:<tunnel port>, never the home-network port. "
+    "3. Keep HTTPS off on the portal: Cloudflare provides it, and the portal marks its cookies Secure on the tunnel. 4. In Cloudflare, switch on Bot Fight Mode, add a rate-limiting rule for /login (for example 20 requests a minute per address), "
+    "and consider Cloudflare Access for adults' accounts. 5. Give every account that should work outside the home the 'At home and from the internet' access mode and 2-step sign-in. "
+    "If cloudflared still points at the home-network port, Admin > Network shows a warning and those requests are treated as the internet, not as home.")
+_put("browser-check", "The quick browser check", "student parent admin", "From the internet, sign-in, code and reset forms do a short calculation in your browser first.",
+    "When you sign in, ask for a code or reset a password from outside the home, your browser solves a small puzzle before the form is sent. It takes under a second on a phone and needs JavaScript; you don't have to do anything. "
+    "It makes guessing passwords slow and expensive for computers trying thousands of times. On the home network it isn't asked for, unless there have been several wrong passwords from your device or an admin switched it on. "
+    "If you see 'The quick browser check didn't finish', wait a moment and press the button again.")
+_put("rate-limits", "Slow down: too many tries", "student parent admin", "Pages for sign-in, codes, search, uploads, downloads and Claude have a limit on how often they can be used.",
+    "If one device uses the sign-in, code, search, upload, download or Claude pages much faster than a person would, the portal answers 'Slow down' and says how many seconds to wait. Normal use never reaches the limits. "
+    "Admins can see and change these on Admin > Security > Under attack; the laptop itself is never limited.")
+_put("under-attack", "Under attack", "admin", "Admin > Security > Under attack: live numbers, strict mode, maintenance mode, the detectors, signing everyone out and blocks.",
+    "The portal protects itself automatically: it asks for the browser check, slows down floods, and blocks an address for 15 minutes, then 1 hour, then 24 hours if it keeps coming back within a week. "
+    "During credential stuffing (many wrong sign-ins from many addresses) it switches strict mode on for 30 minutes. On Under attack you can: see failed sign-ins and blocks in the last 10 minutes; switch strict mode on "
+    "(rate limits halved, a harder browser check for everyone from the internet) for a time or until you switch it off; switch maintenance mode on (only admins and the laptop can use the portal); switch any detector or the "
+    "browser check off or on; sign out every other device; block an address or range (for a time, or until removed), make an automatic block permanent, or lift a block. Auditors see this page without the buttons. "
+    "Nothing automatic ever blocks the laptop, blocks a home address because of an internet-only rule, or locks a family member out at home.")
+_put("security-feed", "The security feed", "admin", "Admin > Security > Security feed: everything the portal did to protect itself, and what admins changed.",
+    "Each row is one event: when, the kind (sign-in attacks, scanner probes, blocks, rate limits, strict mode, configuration warnings and more), how serious it is, what happened, the address, the account and whether the portal "
+    "did it automatically or an admin did. The same event within 10 minutes is counted on one row (x5) instead of repeated. Filter by kind, severity, automatic or manual, not reviewed yet, or search. "
+    "Tick rows and mark them as reviewed (with an optional note), or as a false positive, which also lifts the automatic block they caused, for example when a family phone was blocked by mistake.")
+_put("security-recovery", "Recovering after an attack", "admin", "Admin > Security > Recovery: a checklist to put things back to normal, and the incident timeline.",
+    "Work down the checklist: review the security feed; lift automatic blocks (those more than an hour old first, or all); end strict mode and maintenance mode; unlock accounts locked by wrong passwords from the internet; "
+    "if an account may have been used by someone else, change its password and sign everyone out; if a backup copy or the data folder may have been seen by someone else, rotate the session key (type ROTATE): every other device is "
+    "signed out and old sign-in cookies stop working. Finally check the audit log and make a fresh backup. The incident timeline shows automatic and manual actions together for the last 1 to 90 days.")
+_put("admin-blocks", "Security blocks and alerts", "admin", "Suspicious activity blocks an address for a while (longer each time); admins are emailed once, not flooded.",
+    "The portal blocks an address after repeated wrong passwords, probes by hacking tools, floods of requests, repeated forged forms or repeated sign-ins to home-only accounts from the internet, and blocks an account after repeated "
+    "attempts to open pages it isn't allowed to (such as another family's child) or repeated wrong 2-step codes. Address blocks last 15 minutes, then 1 hour, then 24 hours for an address that comes back within a week; "
+    "only an admin makes one permanent (Admin > Security > Under attack). Lift blocks on Under attack, Recovery or Firewall; unblock accounts on Admin > Users. "
+    "Alerts go to admins (and, for an attack on one account, to that account's owner), at most once every 10 minutes for the same thing; repeats are counted in the security feed. "
+    "The laptop itself (localhost) is never blocked, and manage.py unban-all on the laptop clears address blocks in an emergency.")
+_put("security-alerts", "Who gets security alerts", "admin", "Alerts go to admins with an email address; an alert about one account also goes to its owner.",
+    "Switch alerts on under Admin > Security > Alerts. Every active admin (and parent with admin rights) with an email address receives them; auditors and other parents don't. "
+    "When one account is being attacked or locked, its owner is told too. The same alert isn't sent again within 10 minutes (change this on Under attack): repeats are counted in the security feed instead. "
+    "Every email the portal sends starts with the subject prefix set in Shared email and Claude (normally [Student Desk]).")
+_put("admin-network", "Network, portal name and HTTPS", "admin", "Address and port, the home network range, portal name (FQDN), HTTPS certificates, Cloudflare Tunnel or DuckDNS.",
+    "Network: choose the address and port (then Restart), set the home network range (see The home network range), set a portal name such as study.home.arpa and point it at the laptop in your router's local DNS, "
+    "turn on HTTPS with a self-signed or uploaded certificate, or get a free Let's Encrypt certificate (HTTPS certificates page; DuckDNS method needs no router changes). "
+    "For internet access, a Cloudflare Tunnel is safest: the portal listens for it on its own tunnel port (see Cloudflare Tunnel set-up). Port forwarding opens your router and needs HTTPS and the firewall settings.")
+_put("admin-firewall", "Firewall", "admin", "Who may connect, block and allow lists, traps, study hours, the access mode for new accounts, Windows Firewall rule.",
+    "Firewall modes: anyone except blocked, home network only, or allow list only. Traps block devices that probe for weaknesses; the host check refuses requests for unknown names. "
+    "Student study hours are set here, and so is where new accounts can be used (home only, or home and internet); change existing accounts on Admin > Users. Rate limits and the detectors are on Under attack. "
+    "Download the Windows Firewall rule and run it as administrator.")
+_more("signin", "From the internet, your browser does a quick check before signing in (see The quick browser check), and some accounts can only be used on the home network (see Where each account can be used).")
+_more("twostep", "An authenticator code works once: if someone sees it over your shoulder, they can't use it again. Turning 2-step sign-in on or off signs out your other devices.")
+_more("offsite-remote", "The first copy or test remembers the SFTP server's identity (its host key); after that the password is only sent once the identity matches, so another machine can't pose as your NAS. "
+    "After replacing or reinstalling the server, tick 'Forget the server's identity' and save.")
+_more("admin-offsite", "Every copy that leaves the laptop must be encrypted with its destination's passphrase (a backup holds the portal's keys); an admin can switch this rule off on the Destinations table, which is strongly discouraged. "
+    "A NAS share is only used when its address is inside the home network range.")
+_more("passwords-who", "A new password is also checked against passwords known from data breaches. Only the first 5 characters of a scrambled form of it (SHA-1) leave the laptop; without the internet, a built-in list of very common passwords is used.")
+for _name, _ids in SECTIONS:
+    if _name == "Getting started": _ids += ["browser-check", "rate-limits"]
+    if _name == "For parents": _ids += ["access-modes"]
+    if _name == "For admins": _ids += ["home-range", "cloudflare-tunnel", "under-attack", "security-feed", "security-recovery"]

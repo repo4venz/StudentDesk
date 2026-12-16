@@ -63,6 +63,13 @@ def register(app, h):
                 h["journal"](f"Changed test settings for {stu['name']}", _j.values(g.con, "users", "self_mode", "id = ?", (stu["id"],)))
                 g.con.execute("UPDATE users SET self_mode = ?, repeat_mistakes = ? WHERE id = ?", ("exam" if f.get("self_mode") == "exam" else "practice", 1 if f.get("repeat_mistakes") else 0, stu["id"]))
                 log("Changed exam settings", stu["username"]); flash(f"Exam settings saved for {stu['name']}.", "ok")
+            elif stu and act == "access":               # 38.0: a parent decides where their own child can use the portal (D38-10)
+                m = f.get("access_mode")
+                if m not in ("home", "internet"): flash("Choose home network only, or home and internet.", "error")
+                else:
+                    g.con.execute("UPDATE users SET access_mode = ? WHERE id = ?", (m, stu["id"]))
+                    log("Changed where a child can use the portal", f"{stu['username']}: {m}"); audit_event("security", "Access mode changed", f"{stu['username']}: {m}")
+                    flash(f"{stu['name']} can now use the portal " + ("on the home network only." if m == "home" else "at home and from the internet (with 2-step sign-in)."), "ok")
             elif stu and act == "unlock":
                 g.con.execute("UPDATE users SET locked_until = NULL, failed_logins = 0 WHERE id = ?", (stu["id"],)); log("Unlocked student", stu["username"]); flash("Unlocked.", "ok")
             elif stu and act == "delete":
@@ -120,21 +127,24 @@ def register(app, h):
                 if security.totp_verify(session["new_totp"], request.form.get("code", "")):
                     codes, stored = security.new_recovery_codes()
                     g.con.execute("UPDATE users SET totp_secret = ?, totp_enabled = 1, recovery_codes = ? WHERE id = ?", (session.pop("new_totp"), stored, u["id"]))
-                    log("Turned on 2-step sign-in"); audit_event("security", "2-step sign-in turned on")
+                    g.con.execute("UPDATE sessions SET revoked = 1 WHERE user_id = ? AND id != ?", (u["id"], g.sess["id"] if g.get("sess") else ""))   # 38.0: other devices sign in again
+                    log("Turned on 2-step sign-in"); audit_event("security", "2-step sign-in turned on; other devices signed out")
                     alert("security_change", f"2-step sign-in turned on for '{u['username']}'", "If this wasn't you, contact the super admin.")
                     flash("2-step sign-in is on. Save the recovery codes below now: they are shown only once.", "ok")
                     return render_template("account_2fa.html", codes=codes, secret=None, uri=None)
                 flash("That code didn't match. Check the time on your phone is correct and try the newest code.", "error")
-            elif act == "disable" and not security.is_private(g.ip):
+            elif act == "disable" and not security.at_home():
                 flash("2-step sign-in can only be turned off from the home network.", "error")
             elif act == "disable":
-                if check_password_hash(u["pw_hash"], request.form.get("password", "")) and security.totp_verify(u["totp_secret"], request.form.get("code", "")):
+                if check_password_hash(u["pw_hash"], request.form.get("password", "")) and security.totp_verify(u["totp_secret"], request.form.get("code", ""), who=u["id"]):
                     g.con.execute("UPDATE users SET totp_enabled = 0, totp_secret = NULL, recovery_codes = NULL WHERE id = ?", (u["id"],))
+                    g.con.execute("UPDATE sessions SET revoked = 1 WHERE user_id = ? AND id != ?", (u["id"], g.sess["id"] if g.get("sess") else ""))   # 38.0
+                    audit_event("security", "2-step sign-in turned off; other devices signed out")
                     log("Turned off 2-step sign-in"); alert("security_change", f"2-step sign-in turned off for '{u['username']}'", "If this wasn't you, change the password now.")
                     flash("2-step sign-in is off.", "ok")
                 else: flash("The password or code was wrong, so 2-step sign-in is still on.", "error")
             elif act == "codes":
-                if security.totp_verify(u["totp_secret"], request.form.get("code", "")):
+                if security.totp_verify(u["totp_secret"], request.form.get("code", ""), who=u["id"]):
                     codes, stored = security.new_recovery_codes(); g.con.execute("UPDATE users SET recovery_codes = ? WHERE id = ?", (stored, u["id"]))
                     log("Made new 2-step recovery codes"); return render_template("account_2fa.html", codes=codes, secret=None, uri=None)
                 flash("That code didn't match.", "error")
@@ -232,12 +242,12 @@ def register(app, h):
                 mode = f.get("fw_mode", "open")
                 if mode == "allowlist" and not security.matching_rule(g.con, g.ip, "allow") and not security.parse_ip(g.ip).is_loopback:
                     flash(f"Add your own address ({g.ip}) or network to the allow list first, or you would lock yourself out.", "error"); mode = g.settings.get("fw_mode", "open")
-                if mode == "home" and not security.is_private(g.ip):
+                if mode == "home" and not security.at_home():
                     flash("You're connected from the internet, so 'home network only' would lock you out. Change it from home.", "error"); mode = g.settings.get("fw_mode", "open")
                 save_setting("fw_mode", mode if mode in ("open", "home", "allowlist") else "open", "firewall mode")
-                for k in ("fw_enabled", "fw_traps", "fw_host_check", "fw_parent_home_only", "student_internet"): save_setting(k, "1" if f.get(k) else "0")
-                if f.get("fw_parent_home_only") and not security.is_private(g.ip):
-                    save_setting("fw_parent_home_only", "0"); flash("You're connected from the internet, so 'parent pages at home only' was left off.", "error")
+                for k in ("fw_enabled", "fw_traps", "fw_host_check"): save_setting(k, "1" if f.get(k) else "0")
+                for k in ("new_access_student", "new_access_parent", "new_access_admin"):        # 38.0: defaults for new accounts (each person has their own access mode)
+                    if f.get(k) in ("home", "internet"): save_setting(k, f[k])
                 for k, lo, hi in (("fw_rate_per_min", 30, 5000), ("fw_login_max_fail", 3, 50), ("fw_ban_minutes", 5, 10080)):
                     v = f.get(k, "")
                     if whole_number(v) and lo <= int(v) <= hi: save_setting(k, v)

@@ -6,28 +6,70 @@ COMMON = set("""password password1 password123 123456 1234567 12345678 123456789
 iloveyou admin admin123 football monkey dragon sunshine princess master shadow trustno1 baseball superman batman starwars whatever freedom
 passw0rd changeme secret login hello123 study student parent family school homework teacher chemistry biology science welcome1""".split())
 
-def password_problems(pw, username="", min_len=8):
+def password_problems(pw, username="", min_len=8, check_breach=None):
+    """What's wrong with a new password, in plain words. 38.0 (D38-14): a password that otherwise passes is also checked against known
+    data breaches (setting breach_check, on by default; check_breach overrides it)."""
     p = []
     if len(pw) < min_len: p.append(f"use at least {min_len} characters")
     if pw.lower() in COMMON or pw.lower().rstrip("0123456789!") in COMMON: p.append("avoid very common passwords")
     if username and username.lower() in pw.lower(): p.append("don't include the username")
     kinds = sum(bool(re.search(r, pw)) for r in (r"[a-z]", r"[A-Z]", r"\d", r"[^A-Za-z0-9]"))
     if min_len >= 10 and kinds < 3: p.append("mix at least three of: lower case, upper case, numbers, symbols")
+    if not p and (check_breach if check_breach is not None else (CURRENT or {}).get("breach_check", "1") == "1") and breached(pw)[0]:
+        p.append("choose another password: this one has appeared in a data breach, so attackers try it first")
     return p
+
+
+HIBP = "https://api.pwnedpasswords.com/range/"
+
+def _hibp_fetch(prefix):
+    import urllib.request
+    req = urllib.request.Request(HIBP + prefix, headers={"User-Agent": "Student Desk password check", "Add-Padding": "true"})
+    with urllib.request.urlopen(req, timeout=4) as r: return r.read().decode("utf-8", "replace")
+
+HIBP_FETCH = _hibp_fetch          # replaced by a fake in the tests
+
+def breached(pw):
+    """(True or False, 'online' or 'offline'). Have I Been Pwned's range check: only the first 5 characters of the password's SHA-1 leave
+    the laptop, never the password or its full hash. Without the internet, the bundled list of very common passwords is used."""
+    h = hashlib.sha1((pw or "").encode("utf-8")).hexdigest().upper(); pre, rest = h[:5], h[5:]
+    try:
+        body = HIBP_FETCH(pre)
+    except Exception:
+        return (pw or "").lower() in COMMON, "offline"
+    for line in (body or "").splitlines():
+        suf, _, n = line.strip().partition(":")
+        if suf.upper() == rest and n.strip() not in ("", "0"): return True, "online"
+    return False, "online"
 
 # ---------------------------------------------------------------- addresses
 def parse_ip(ip):
     try: return ipaddress.ip_address((ip or "").split("%")[0])
     except ValueError: return None
 
-HOME_NETS = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "169.254.0.0/16", "::1/128", "fc00::/7", "fe80::/10")]
+HOME_NETS = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "169.254.0.0/16", "::1/128", "fc00::/7", "fe80::/10")]   # before 38.0; kept for reference
+CURRENT = {}          # 38.0: the settings of the request being handled (for the home range); set by the app for each request
 
 def is_private(ip):
-    """True for home-network addresses (RFC 1918, the laptop itself, link-local and IPv6 local addresses) only."""
-    a = parse_ip(ip)
-    if a is None: return False
-    if getattr(a, "ipv4_mapped", None): a = a.ipv4_mapped
-    return any(a in n for n in HOME_NETS if n.version == a.version)
+    """True for the laptop itself or an address inside the home network range (setting home_cidrs, default 192.168.0.0/16).
+    For a request, use at_home(): it also knows whether the request came through the Cloudflare Tunnel."""
+    from . import origin
+    return origin.in_home(ip, CURRENT)
+
+def at_home():
+    """The request being handled comes from the laptop or the home network (never through the tunnel; see studyportal/origin.py)."""
+    try:
+        from flask import g, has_request_context
+        return has_request_context() and g.get("origin") in ("laptop", "home")
+    except Exception:
+        return False
+
+def on_laptop():
+    try:
+        from flask import g, has_request_context
+        return has_request_context() and g.get("origin") == "laptop"
+    except Exception:
+        return False
 
 def in_cidrs(ip, cidrs):
     a = parse_ip(ip)
@@ -59,15 +101,18 @@ def ban(con, ip, minutes, reason, until_admin=False):
     con.execute("INSERT INTO ip_rules(cidr, action, note, created_at, expires_at, source, until_admin) VALUES (?, 'block', ?, ?, ?, 'auto', ?)", (ip, reason, db.now(), until, 1 if until_admin else 0))
     return True
 
-def firewall_decision(con, s, ip, path):
-    """Returns (allowed, reason). Localhost is always allowed so the laptop itself can never be locked out."""
-    if parse_ip(ip) and parse_ip(ip).is_loopback: return True, "localhost"
+def firewall_decision(con, s, ip, path, origin=None):
+    """Returns (allowed, reason). The laptop itself is always allowed so it can never be locked out. origin (laptop, home or internet)
+    comes from studyportal/origin.py; without it, the address alone decides (as before 38.0)."""
+    if origin is None:
+        a = parse_ip(ip); origin = "laptop" if a is not None and a.is_loopback else ("home" if is_private(ip) else "internet")
+    if origin == "laptop": return True, "localhost"
     if s.get("fw_enabled", "1") != "1": return True, "firewall off"
     if matching_rule(con, ip, "allow"): return True, "allow list"
     r = matching_rule(con, ip, "block")
     if r: return False, f"blocked ({r['note'] or 'block list'})"
     mode = s.get("fw_mode", "open")
-    if mode == "home" and not is_private(ip): return False, "home-network-only mode"
+    if mode == "home" and origin == "internet": return False, "home-network-only mode"
     if mode == "allowlist": return False, "not on the allow list"
     return True, "ok"
 
@@ -98,11 +143,25 @@ def totp_code(secret, t=None, step=30, digits=6):
     o = h[-1] & 0x0F
     return str((struct.unpack(">I", h[o:o + 4])[0] & 0x7FFFFFFF) % 10 ** digits).zfill(digits)
 
-def totp_verify(secret, code, window=1):
+TOTP_USED = {}                      # 38.0: (account id, secret fingerprint) -> the last 30-second step whose code was accepted (replay guard)
+_totp_lock = threading.Lock()
+
+def totp_verify(secret, code, window=1, who=None):
+    """True when the code matches now (one step either side). With who (an account id), a code that was already used, or an older one,
+    is refused, so a code seen over someone's shoulder can't be used again inside its 90 seconds."""
     code = re.sub(r"\s", "", code or "")
-    if not re.fullmatch(r"\d{6}", code or ""): return False
-    now = time.time()
-    return any(hmac.compare_digest(totp_code(secret, now + k * 30), code) for k in range(-window, window + 1))
+    if not secret or not re.fullmatch(r"\d{6}", code or ""): return False
+    now = time.time(); base = int(now // 30)
+    for k in range(-window, window + 1):
+        if hmac.compare_digest(totp_code(secret, now + k * 30), code):
+            if who is None: return True
+            key = (who, hashlib.sha256(secret.encode()).hexdigest()[:16])
+            with _totp_lock:
+                if TOTP_USED.get(key, -1) >= base + k: return False
+                if len(TOTP_USED) > 5000: TOTP_USED.clear()
+                TOTP_USED[key] = base + k
+            return True
+    return False
 
 def otpauth_uri(secret, account, issuer="Student Desk"):
     from urllib.parse import quote

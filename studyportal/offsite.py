@@ -1,9 +1,13 @@
 """Optional off-site copies of every backup: Box, a NAS or server by SFTP/FTP, a home NAS by SMB, Google Drive and OneDrive.
 Each destination is switched on or off on its own, only once it's fully set up, and keeps its own last result in plain words;
 the technical detail of any failure goes to Admin > Error log. Copies can be encrypted with each destination's own passphrase,
-so a lost NAS disk or cloud account doesn't expose the family's data."""
-import datetime, subprocess, base64, glob, json, math, os, shutil, threading, time, traceback, urllib.error, urllib.parse, urllib.request, uuid
-from . import db, backup, timekeeper, problems
+so a lost NAS disk or cloud account doesn't expose the family's data.
+
+38.0 (D38-15, V38-B9): every copy that leaves the laptop must be encrypted (a destination without a passphrase isn't ready, unless an
+admin switches the rule off); the SFTP server's identity (host key) is remembered on the first copy and checked before the password is
+sent; and a NAS share is used only when its address is inside the home network range."""
+import datetime, subprocess, base64, glob, hashlib, hmac, json, math, os, shutil, socket, threading, time, traceback, urllib.error, urllib.parse, urllib.request, uuid
+from . import db, backup, timekeeper, problems, origin
 from .fieldrules import whole_number
 from .friendly import Problem, why, details
 
@@ -107,9 +111,24 @@ def smb_root(path):
     if len(parts) < 2: raise Problem("The NAS folder address must look like //nas/share/folder.")
     return "\\\\" + parts[0] + "\\" + parts[1]
 
-def smb_connect(path, user, password):
+RESOLVE = socket.getaddrinfo
+
+def nas_outside_home(path, s):
+    """The NAS addresses outside the home range ([] when all are inside, None when the name can't be looked up: the copy then says the
+    NAS can't be found). Stops a backup, with the NAS password, going to a machine on another network."""
+    parts = [p for p in (path or "").replace("/", "\\").split("\\") if p]
+    if not parts: return None
+    host = parts[0].strip("[]")
+    try: addrs = {ai[4][0] for ai in RESOLVE(host, 445, 0, socket.SOCK_STREAM)}
+    except (OSError, UnicodeError): return None
+    return sorted(a for a in addrs if not origin.in_home(a.split("%")[0], s))
+
+def smb_connect(path, user, password, s=None):
     """Signs in to the NAS share with its SMB username and password (Windows 'net use'), only for the copy."""
     if os.name != "nt" and RUNNER is subprocess.run: raise Problem("Copying to a NAS share works only when the portal runs on Windows.")
+    out = nas_outside_home(path, s or {}) if s is not None else None
+    if out: raise Problem("The NAS address is outside the home network range, so nothing was sent and its password wasn't used. Check the NAS folder address, "
+                          "or add the NAS's network on Admin > Network.", f"{smb_root(path)} resolves to {', '.join(out)}, outside {(s or {}).get('home_cidrs') or origin.DEFAULT_HOME}")
     r = RUNNER(["net", "use", smb_root(path), password, "/user:" + user, "/persistent:no"], capture_output=True, text=True)
     if getattr(r, "returncode", 0) != 0:
         err = (getattr(r, "stderr", "") or "").strip()
@@ -138,13 +157,33 @@ def to_ftp(src, s, keep, name):
     for old in _prune(ftp.nlst(), keep): ftp.delete(old)
     ftp.quit(); return f"FTP {s.get('offsite_remote_host')}:{s.get('offsite_remote_port')}{folder}"
 
-def to_sftp(src, s, keep, name):
+def host_fingerprint(key):
+    return "SHA256:" + base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode().rstrip("=")
+
+def sftp_open(paramiko, s, pin=None):
+    """A signed-in SFTP transport. V38-B9: the server's host key is checked before the password is sent; the first one seen is remembered
+    (pin), and a different one later stops the copy."""
+    t = paramiko.Transport((s.get("offsite_remote_host", ""), int(s.get("offsite_remote_port") or 22)))
+    try:
+        if not hasattr(t, "start_client"):                               # a stand-in transport without a handshake (the tests' fakes)
+            t.connect(username=s.get("offsite_remote_user", ""), password=s.get("offsite_remote_password", "")); return t
+        t.start_client(timeout=30)
+        fp = host_fingerprint(t.get_remote_server_key()); known = (s.get("offsite_sftp_hostkey") or "").strip()
+        if known and not hmac.compare_digest(known, fp):
+            raise Problem("The SFTP server's identity has changed since the first copy, so nothing was sent and its password wasn't given. If you replaced or "
+                          "reinstalled the server, press \"Forget the server's identity\" in the SFTP section, then try again.", f"host key {fp}; expected {known}")
+        if not known and pin: pin(fp)
+        t.auth_password(s.get("offsite_remote_user", ""), s.get("offsite_remote_password", ""))
+        return t
+    except Exception:
+        t.close(); raise
+
+def to_sftp(src, s, keep, name, pin=None):
     """SFTP (over SSH) with a username and password, on any port."""
     try: import paramiko
     except ImportError: raise Problem("A part the portal needs for SFTP isn't installed on this laptop. Run upgrade_portal as administrator to add it, then try again.", "The Python package 'paramiko' is missing.")
-    t = paramiko.Transport((s.get("offsite_remote_host", ""), int(s.get("offsite_remote_port") or 22)))
+    t = sftp_open(paramiko, s, pin)
     try:
-        t.connect(username=s.get("offsite_remote_user", ""), password=s.get("offsite_remote_password", ""))
         sf = paramiko.SFTPClient.from_transport(t); folder = s.get("offsite_remote_dir") or "/StudyDesk"
         try: sf.stat(folder)
         except IOError: sf.mkdir(folder)
@@ -241,8 +280,21 @@ def smb_ok(path):
     except Problem: return False
 
 
+def must_encrypt(s, x):
+    """D38-15: copies to this destination leave the laptop, so they must be encrypted (the old folder destination is local)."""
+    return x in SHOWN and (s.get("offsite_require_encryption") or "1") == "1"
+
+
 def missing(s, x):
     """What a destination still needs before it can be switched on, in plain words (empty when it's ready)."""
+    out = connection_missing(s, x)
+    if must_encrypt(s, x) and not (s.get(f"offsite_pass_{x}") or "").strip():
+        out.append("a passphrase to encrypt its copies (every copy that leaves this laptop must be encrypted)")
+    return out
+
+
+def connection_missing(s, x):
+    """What a destination needs to be reached at all (listing and deleting its copies needs no passphrase)."""
     g = lambda k: (s.get(k) or "").strip()
     out = []
     if x == "box":
@@ -303,7 +355,7 @@ def overview(s):
         if x not in SHOWN and not on: continue
         m = missing(s, x)
         from .v36 import is_provider_ready
-        rows.append({"key": x, "name": DEST_NAMES[x], "on": on, "ready": is_provider_ready(s, x), "complete": not m,
+        rows.append({"key": x, "name": DEST_NAMES[x], "on": on, "ready": is_provider_ready(s, x), "complete": not connection_missing(s, x), "must_encrypt": must_encrypt(s, x),
                      "last_error": s.get(f"offsite_{x}_last_error") or "", "last_error_at": s.get(f"offsite_{x}_last_error_at") or "", "needs": needs_text(s, x), "needs_short": f"It needs {and_list(m)}." if m else "", "section": SECTION[x], "result": result(s, x),
                      "encrypted": bool(s.get(f"offsite_pass_{x}"))})
     return rows
@@ -418,9 +470,11 @@ def run_multi(con, s, d, db_path, reason):
                 name = f"StudyDesk-offsite-{stamp}.sdbk"; tmp = os.path.join(d, "uploads", f"{x}-{name}"); open(tmp, "wb").write(encrypt(open(src, "rb").read(), pw)); up = tmp
             else: name, up = f"StudyDesk-offsite-{stamp}.zip", src
             if x == "box": to_box(up, s, keep, name)
-            elif x == "remote": (to_ftp if s.get("offsite_remote_kind") == "ftp" else to_sftp)(up, s, keep, name)
+            elif x == "remote":
+                if s.get("offsite_remote_kind") == "ftp": to_ftp(up, s, keep, name)
+                else: to_sftp(up, s, keep, name, pin=lambda v: (db.set_setting(con, "offsite_sftp_hostkey", v, db_path), con.commit()))
             elif x == "smb":
-                smb_connect(s.get("offsite_smb_path", ""), s.get("offsite_smb_user", ""), s.get("offsite_smb_password", ""))
+                smb_connect(s.get("offsite_smb_path", ""), s.get("offsite_smb_user", ""), s.get("offsite_smb_password", ""), s)
                 try: to_folder(up, s.get("offsite_smb_path", ""), keep, name)
                 finally: smb_disconnect(s.get("offsite_smb_path", ""))
             elif x == "onedrive": to_onedrive(up, s, keep, name, save=lambda v: db.set_setting(con, "offsite_onedrive_refresh", v, db_path))
@@ -509,16 +563,16 @@ def _onedrive_auth(s, save=None):
     return {"Authorization": "Bearer " + t["access_token"]}
 
 
-def copies(s, x, action="list", names=(), save=None):
+def copies(s, x, action="list", names=(), save=None, pin=None):
     """Lists the backups at a destination (newest first), or deletes the named ones. Only files named like the portal's own backups are ever touched.
     Returns the list, or (deleted names, names that couldn't be deleted)."""
     import re as _re
-    if not ready(s, x): raise Problem(f"{DEST_NAMES[x]} isn't fully set up: it needs {and_list(missing(s, x))}.")
+    if connection_missing(s, x): raise Problem(f"{DEST_NAMES[x]} isn't fully set up: it needs {and_list(connection_missing(s, x))}.")
     names = [n for n in names if _re.fullmatch(COPY_NAME, n or "")]
     done, bad = [], []
     if x in ("smb", "folder"):
         path = s.get("offsite_smb_path" if x == "smb" else "offsite_folder", "")
-        if x == "smb": smb_connect(path, s.get("offsite_smb_user", ""), s.get("offsite_smb_password", ""))
+        if x == "smb": smb_connect(path, s.get("offsite_smb_user", ""), s.get("offsite_smb_password", ""), s)
         try:
             base = LOCAL(path)
             if not os.path.isdir(base): raise Problem("The folder can't be reached. Check the NAS is switched on and the folder address is right.", f"Folder not found: {path}")
@@ -547,9 +601,8 @@ def copies(s, x, action="list", names=(), save=None):
     elif x == "remote":
         try: import paramiko
         except ImportError: raise Problem("A part the portal needs for SFTP isn't installed on this laptop. Run upgrade_portal as administrator to add it, then try again.", "paramiko is missing")
-        t = paramiko.Transport((s.get("offsite_remote_host", ""), int(s.get("offsite_remote_port") or 22)))
+        t = sftp_open(paramiko, s, pin)
         try:
-            t.connect(username=s.get("offsite_remote_user", ""), password=s.get("offsite_remote_password", ""))
             sf = paramiko.SFTPClient.from_transport(t); folder = (s.get("offsite_remote_dir") or "/StudyDesk").rstrip("/")
             have = _copies((n, n, 0) for n in sf.listdir(folder))
             if action == "list": sf.close(); return have
