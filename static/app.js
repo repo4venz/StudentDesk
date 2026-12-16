@@ -701,3 +701,14 @@
   window.addEventListener("load", later);
   if (window.MutationObserver && document.querySelector("main")) new MutationObserver(later).observe(document.querySelector("main"), {childList: true, subtree: true});
 })();
+/* Admin > Users on a phone: every account is a name that opens on its own, instead of a long page of forms (V38-K12).
+   Wider screens, and browsers without scripts, keep every account open. The account a save comes back to (#u12) opens. */
+(function () {
+  var cards = document.querySelectorAll("details.ucard"); if (!cards.length || !window.matchMedia) return;
+  var narrow = window.matchMedia("(max-width: 600px)");
+  function target() { var id = decodeURIComponent(location.hash.slice(1)); return id ? document.getElementById(id) : null; }
+  function fit() { var t = target(); Array.prototype.forEach.call(cards, function (d) { d.open = !narrow.matches || d === t; }); }
+  fit();
+  if (narrow.addEventListener) narrow.addEventListener("change", fit); else if (narrow.addListener) narrow.addListener(fit);
+  window.addEventListener("hashchange", function () { var t = target(); if (t && t.classList.contains("ucard")) { t.open = true; t.scrollIntoView(); } });
+})();

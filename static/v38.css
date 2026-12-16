@@ -117,3 +117,12 @@ svg.chart.pie circle.k-chart-neutral { stroke: var(--chart-neutral); } svg.chart
 /* V38-B19 (UAT-08): Set a test's summary keeps room for its usual length, so "Set the test" below doesn't move while it changes */
 #setsummary { min-height: 4.8em; min-height: 3lh; }
 @media (max-width: 600px) { #setsummary { min-height: 8em; min-height: 5lh; } }
+
+/* V38-K12 (UAT-09): Admin > Users, one account at a time on a phone */
+details.ucard > summary { cursor: pointer; list-style: none; display: flex; align-items: baseline; gap: var(--s2); color: var(--text-primary) !important; }
+details.ucard > summary::-webkit-details-marker { display: none; }
+details.ucard > summary::before { content: "\25B8"; color: var(--text-secondary); flex: none; }
+details.ucard[open] > summary::before { content: "\25BE"; }
+details.ucard > summary > h2 { margin: 0; flex: 1; min-width: 0; }
+details.ucard[open] > summary { margin-bottom: var(--s3); }
+details.ucard > summary:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }

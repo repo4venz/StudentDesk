@@ -117,7 +117,8 @@ art("upgrades", "Updates keep your data", "parent admin", "Installing a new vers
 art("admin-users", "Users, roles and linking", "admin", "Admins manage accounts; parents see only linked children; students see their own work.",
     "Admin > Users: create admin, parent or student accounts; link each student to one or more parents (only linked parents can see a child). "
     "Give a parent admin rights if one person does both jobs; at least one admin always remains. Reset passwords, switch accounts off, unlock, "
-    "turn off 2-step sign-in for a lost phone, and unblock accounts blocked for safety (only admins can).")
+    "turn off 2-step sign-in for a lost phone, and unblock accounts blocked for safety (only admins can). "
+    "On a phone each account below the list is just its name: tap it (or the name in the list) to open its settings, one account at a time. After you save, the page opens that account again.")
 art("admin-blocks", "Security blocks and alerts", "admin", "Suspicious activity blocks the address or account until an admin unblocks it; parents and admins are emailed.",
     "The portal blocks an address after repeated wrong passwords, probes by hacking tools, floods of requests or repeated forged forms, and blocks an account after repeated "
     "attempts to open pages it isn't allowed to (such as another family's child) or repeated wrong 2-step codes. With 'blocks stay until an admin removes them' on (the default), "

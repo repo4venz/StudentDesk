@@ -21,8 +21,8 @@
     <td data-label="Status">{% if u.blocked %}<span class="tag tag-wait" title="{{ u.blocked_reason }}">Blocked</span>{% elif not u.active %}<span class="tag tag-wait">Switched off</span>{% elif u.pending_activation %}<span class="tag tag-wait">Waiting for activation</span>{% elif u.locked_until and u.locked_until > now %}<span class="tag tag-wait">Locked</span>{% else %}<span class="tag tag-done">Active</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
 </section>
 {% if not read_only %}{% for u in users %}
-<section class="sheet" id="u{{ u.id }}">
-  <h2>{{ u.name }} <span class="muted small">{{ u.username }}, {{ role_label(u) }}{% if u.description %}: {{ u.description }}{% endif %}</span>{% if not u.email or not u.description %} <span class="tag tag-wait">details missing</span>{% endif %}</h2>
+<details class="sheet ucard" id="u{{ u.id }}" open>{# V38-K12: on a phone each account opens on its own (static/app.js); open everywhere else and without scripts #}
+  <summary><h2>{{ u.name }} <span class="muted small">{{ u.username }}, {{ role_label(u) }}{% if u.description %}: {{ u.description }}{% endif %}</span>{% if not u.email or not u.description %} <span class="tag tag-wait">details missing</span>{% endif %}</h2></summary>
   <form method="post" action="{{ url_for('admin_mfa_home', uid=u.id) }}" class="inline-form"><input type="hidden" name="csrf" value="{{ csrf }}">
     <label>2-step sign-in at home <select name="mfa_home">{% for v, l in home_choices %}<option value="{{ v }}" {{ 'selected' if (u.mfa_home or '') == v }}>{{ l }}{{ (' (' ~ ('ask' if home_default == 'ask' else "don't ask") ~ ')') if not v }}</option>{% endfor %}</select></label> <button class="btn small ghost">Save</button></form>
   {% if u.pending_activation %}<div class="flash flash-ok small">Waiting for {{ u.name }} to activate the account (link and code by email).{% if mail_ok and (me.role == 'god' or not (u.role == 'admin' or u.admin_rights)) %}
@@ -64,7 +64,7 @@
         <label>Delete: type <strong>{{ u.username }}</strong> <input name="confirm" autocomplete="off"></label><button class="btn small danger">Delete{{ ' with all results' if u.role == 'student' }}</button></form>
     </div>
   </div>{% endif %}
-</section>
+</details>
 {% endfor %}
 {% endif %}{% if read_only %}<p class="muted">You have read-only access.</p>{% else %}<section class="sheet narrow-ish" id="add">
   <h2>Add an account</h2>

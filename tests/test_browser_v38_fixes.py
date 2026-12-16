@@ -48,3 +48,38 @@ def test_b19_set_the_test_does_not_move_while_the_summary_changes(portal, pytest
     assert not problems, "\n".join(map(str, problems))
 
 
+
+CARDS = r"""() => [...document.querySelectorAll('details.ucard')].map(d => ({id: d.id, open: d.open, tall: Math.round(d.getBoundingClientRect().height),
+  inView: d.getBoundingClientRect().top >= -1 && d.getBoundingClientRect().top < innerHeight,
+  select: !!d.querySelector('select[name=mfa_home]') && d.querySelector('select[name=mfa_home]').getBoundingClientRect().height > 0}))"""
+
+
+def test_k12_admin_users_on_a_phone_lists_accounts_that_open_one_at_a_time(portal, pytestconfig):
+    from playwright.sync_api import sync_playwright
+    problems = []
+    parent = portal.one("SELECT id FROM users WHERE username = 'parent'")[0]
+    with live(portal) as base, sync_playwright() as p:
+        for name in browsers(pytestconfig):
+            b = p.__getattribute__(name).launch()
+            for w, h in VIEWPORTS:
+                pg = b.new_page(viewport={"width": w, "height": h})
+                sign_in(pg, base, "admin", PW["admin"])
+                pg.goto(f"{base}/admin/users", wait_until="load")
+                cards = pg.evaluate(CARDS)
+                if len(cards) < 5: problems.append((name, w, "too few accounts to check", len(cards))); pg.close(); continue
+                if w >= 1000:
+                    if not all(c["open"] and c["select"] for c in cards): problems.append((name, w, "on a laptop every account should stay open", cards))
+                else:
+                    if any(c["open"] for c in cards): problems.append((name, w, "accounts open on a phone before one is chosen", [c["id"] for c in cards if c["open"]]))
+                    if max(c["tall"] for c in cards) > 140: problems.append((name, w, "a closed account is taller than a name line", max(c["tall"] for c in cards)))
+                    pg.click(f"table.users a[href='#u{parent}']"); pg.wait_for_timeout(300)
+                    after = {c["id"]: c for c in pg.evaluate(CARDS)}
+                    me = after[f"u{parent}"]
+                    if not (me["open"] and me["select"] and me["inView"]): problems.append((name, w, "choosing a name in the list doesn't open its account", me))
+                    if sum(c["open"] for c in after.values()) != 1: problems.append((name, w, "more than one account opened", [k for k, c in after.items() if c["open"]]))
+                    pg.goto(f"{base}/admin/users#u{parent}", wait_until="load")          # where a save comes back to
+                    again = pg.evaluate(CARDS)
+                    if [c["id"] for c in again if c["open"]] != [f"u{parent}"]: problems.append((name, w, "the account a save returns to isn't the one open", [c["id"] for c in again if c["open"]]))
+                pg.close()
+            b.close()
+    assert not problems, "\n".join(map(str, problems))
