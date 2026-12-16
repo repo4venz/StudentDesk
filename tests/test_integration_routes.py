@@ -5,7 +5,8 @@ import pytest
 from tests.conftest import csrf_of
 
 ROLES = ["anon", "student", "parent", "viewer", "admin", "auditor", "god"]
-PUBLIC_OK = re.compile(r"^(login|login_code|login_2fa|setup|static|media|forgot\w*|reset\w*|recovery\w*|offline|health_ping|robots|favicon\w*|manifest\w*|sw|service_worker|jump|activate\w*)$")
+PUBLIC_OK = re.compile(r"^(login|login_code|login_2fa|setup|static|media|forgot\w*|reset\w*|recovery\w*|offline|health_ping|robots|favicon\w*|manifest\w*|sw|service_worker|jump|activate\w*"
+                       r"|help_public)$")      # 38.0 R4 (D38-29): help with signing in, public articles only (V38-K9)
 
 
 def values_for(portal, rule):
