@@ -652,3 +652,37 @@
     roleSel.addEventListener("change", sync); sync();
   });
 })();
+
+// ---------------------------------------------------------------- 37.0 testing, Phase 5
+// SD-020: a table that scrolls sideways becomes a named region in the Tab order, so it can be reached and scrolled with the arrow keys
+// (and stops being one when the window is wide enough to show all of it).
+(function () {
+  function heading(box) {
+    var t = box.querySelector("table"), own = t && (t.getAttribute("aria-label") || (t.caption && t.caption.textContent));
+    if (own) return own.trim();
+    for (var p = box; p && p !== document.body; p = p.parentElement) {
+      for (var s = p.previousElementSibling; s; s = s.previousElementSibling) {
+        if (/^H[1-4]$/.test(s.tagName)) return s.textContent.trim();
+        var h = s.querySelector && s.querySelector("h1, h2, h3, h4"); if (h) return h.textContent.trim();
+      }
+    }
+    return "Table";
+  }
+  function regions() {
+    document.querySelectorAll(".tscroll").forEach(function (box) {
+      var wide = box.scrollWidth > box.clientWidth + 1, ours = box.getAttribute("data-region") === "auto";
+      if (wide && !box.hasAttribute("tabindex")) {
+        box.setAttribute("tabindex", "0"); box.setAttribute("role", "region"); box.setAttribute("data-region", "auto");
+        if (!box.getAttribute("aria-label")) box.setAttribute("aria-label", heading(box).replace(/\s+/g, " ").slice(0, 80) + " (scrolls sideways)");
+      } else if (!wide && ours) {
+        ["tabindex", "role", "data-region", "aria-label"].forEach(function (a) { box.removeAttribute(a); });
+      }
+    });
+  }
+  var timer = null;
+  function later() { if (!timer) timer = setTimeout(function () { timer = null; regions(); }, 150); }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", regions); else regions();
+  window.addEventListener("resize", later);
+  window.addEventListener("load", later);
+  if (window.MutationObserver && document.querySelector("main")) new MutationObserver(later).observe(document.querySelector("main"), {childList: true, subtree: true});
+})();

@@ -112,3 +112,5 @@ label.check > .tag { flex: 0 0 auto; white-space: nowrap; align-self: center; }
    Buttons, tabs, menus, chips, cards and link lists have a class or their own rule and keep their look (:where keeps this rule weak) */
 main :where(p, li, td, dd, dt, figcaption, label, blockquote, .lead, .small, .muted, .empty, .hint, .note, .crumbs, .flash, .alert) a:where(:not([class])) {
   text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+/* SD-020: a table that scrolls sideways is a focusable region (app.js); its keyboard focus shows */
+.tscroll[data-region]:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }

@@ -91,6 +91,34 @@ def test_sd018_the_section_tabs_are_whole_and_apart_on_a_phone(site, new_context
     assert box and box["x"] >= 0 and box["x"] + box["width"] <= PHONE["width"] + 1 and box["height"] >= 44
 
 
+# ------------------------------------------------------------------ SD-020
+SCROLL_PAGES = {"student": ["/timetable"], "admin": ["/parent/security"], "parent": ["/parent/attempt/{ev}", "/parent/timetables/{tt}"]}
+REGION = r"""() => { const e = document.activeElement; const cs = getComputedStyle(e);
+  return {region: e.classList.contains('tscroll'), role: e.getAttribute('role'), name: e.getAttribute('aria-label') || '',
+          ring: cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) >= 1}; }"""
+
+
+@pytest.mark.parametrize("persona", list(SCROLL_PAGES))
+def test_sd020_a_table_that_scrolls_sideways_can_be_reached_and_scrolled_by_keyboard(site, new_context, persona):
+    page = as_(persona, site, new_context, PHONE); n = ids(site); bad = {}
+    for u in SCROLL_PAGES[persona]:
+        visit(page, site, u.format(**n))
+        v = axe(page, ["scrollable-region-focusable"])
+        if v: bad[u] = v; continue
+        wide = page.evaluate("() => [...document.querySelectorAll('.tscroll')].filter(e => e.scrollWidth > e.clientWidth + 1).length")
+        assert wide, f"{u}: no table wider than the phone"
+        page.locator("body").click(position={"x": 1, "y": 1}); found = None
+        for _ in range(150):
+            page.keyboard.press("Tab"); f = page.evaluate(REGION)
+            if f["region"]: found = f; break
+        if not found: bad[u] = "Tab never reaches the scrolling table"; continue
+        if not (found["role"] == "region" and found["name"] and found["ring"]): bad[u] = found; continue
+        before = page.evaluate("() => document.activeElement.scrollLeft")
+        page.keyboard.press("ArrowRight"); page.keyboard.press("ArrowRight"); page.wait_for_timeout(300)
+        if page.evaluate("() => document.activeElement.scrollLeft") <= before: bad[u] = "the arrow keys don't scroll it"
+    assert not bad, bad
+
+
 # ------------------------------------------------------------------ SD-021
 def test_sd021_chart_links_are_reachable_named_and_show_focus(site, new_context):
     page = as_("parent", site, new_context, LAPTOP)
