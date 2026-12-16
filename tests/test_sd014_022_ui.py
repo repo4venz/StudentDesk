@@ -2,7 +2,9 @@
 SD-015: dates on pages were shown as 2026-12-19 instead of the UK form 37.0 promises (work list, the student's 'Start ... (due ...)'
 reminders, score chart dates, Admin > Health, the 'was changed: now due ...' notice).
 SD-019: the read-aloud buttons and the rows on Time spent had names that don't contain their visible words.
-SD-021: chart links sat inside an SVG marked as an image (hidden from screen readers) and had no name."""
+SD-021: chart links sat inside an SVG marked as an image (hidden from screen readers) and had no name.
+SD-021a: a subject bar's link name didn't contain the words read inside the link (its tooltips, and the name and percentage
+run together), and a long subject name was cut short."""
 import datetime
 import re
 from html.parser import HTMLParser
@@ -109,3 +111,32 @@ def test_sd021_a_chart_with_links_is_a_named_group_of_named_links():
     assert 'role="group"' in bars[:bars.index(">")] and 'aria-label="Biology 72%, 3 tests"' in bars
     plain = charts.pie([("A", 1, "#999", None)], "No links")
     assert 'role="img"' in plain[:plain.index(">")]                  # a chart without links stays one image
+
+
+def _words(text):
+    """Words as axe compares them (WCAG 2.5.3): lower case, punctuation and anything in brackets dropped."""
+    while True:
+        t = re.sub(r"\([^()]*\)", "", text)
+        if t == text: break
+        text = t
+    return re.findall(r"\w+", text.lower())
+
+
+def _inside(word_list, name):
+    return any(name[i:i + len(word_list)] == word_list for i in range(len(name) - len(word_list) + 1))
+
+
+def test_sd021a_the_words_inside_each_bar_link_are_in_its_name_in_order():
+    long_name, one_word = "English Language and Literature Studies", "Supercalifragilisticexpialidocious"
+    svg = charts.bars([("Biology", 72, "3 tests", "/s/1"), ("Chemistry", 45, "", "/s/2"), (long_name, 58, "1 test", "/s/3"),
+                       (one_word, 40, "", "/s/4")], "My subjects")
+    links = re.findall(r'<a href="([^"]*)" aria-label="([^"]*)">(.*?)</a>', svg)
+    assert len(links) == 4
+    for href, name, inner in links:
+        text = " ".join(t for t in re.findall(r">([^<]*)<", ">" + inner + "<") if t.strip())   # every text node, tooltips included, as axe reads it
+        assert _inside(_words(text), _words(name)), (href, name, text)
+        assert "<title>" not in inner, href                                   # a tooltip inside the link would be read as its words
+    assert [n for _, n, _ in links] == ["Biology 72%, 3 tests", "Chemistry 45%", f"{long_name} 58%, 1 test", f"{one_word} 40%"]
+    shown = [re.search(r'class="lg"[^>]*>([^<]*)<', inner).group(1).strip() for _, _, inner in links]
+    assert shown == ["Biology", "Chemistry", long_name, one_word]           # whole names, never cut
+    assert "<title>Biology: 72% 3 tests</title>" in svg and "<title>English Language and Literature Studies: 58% 1 test</title>" in svg  # the mouse tooltip stays

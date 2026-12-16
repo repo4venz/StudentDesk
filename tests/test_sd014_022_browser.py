@@ -5,6 +5,7 @@ SD-017: many controls were smaller than 44 px on a phone (header, breadcrumbs, h
 SD-018: the section tabs overlapped and were cut off on a phone.
 SD-020: wide tables that scroll sideways on a phone couldn't be scrolled with the keyboard.
 SD-021: chart links were hidden from screen readers and the legend showed no keyboard focus.
+SD-021a: on My progress, a subject bar's link name didn't contain the words read inside it (axe label-content-name-mismatch).
 SD-022: Admin > Settings squeezed the 'not set' badge on a phone so its words spilled out.
 Run: pytest tests/test_sd014_022_browser.py --browser chromium --browser firefox"""
 import pytest
@@ -156,6 +157,15 @@ def test_sd021_chart_links_are_reachable_named_and_show_focus(site, new_context)
     assert seen, "Tab never reaches a chart link"
     assert all(f["ring"] and f["inview"] for f in seen), seen
     assert all(f["name"] and f["name"] != "a" for f in seen), seen               # each is named by the words it shows
+
+
+# ------------------------------------------------------------------ SD-021a
+@pytest.mark.parametrize("viewport", [LAPTOP, PHONE], ids=["laptop", "phone"])
+def test_sd021a_each_subject_bar_link_is_named_by_the_words_on_it(site, new_context, viewport):
+    page = as_("student", site, new_context, viewport)
+    visit(page, site, "/student/progress")
+    assert page.locator("svg.chart.bars a[aria-label]").count() >= 1, "no subject bar links to check"
+    assert not axe(page, ["label-content-name-mismatch", "nested-interactive", "svg-img-alt"])
 
 
 # ------------------------------------------------------------------ SD-022

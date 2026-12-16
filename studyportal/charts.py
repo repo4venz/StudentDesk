@@ -29,18 +29,31 @@ def pie(segs, title):
     out.append("</svg>"); return "".join(out)
 
 def bars(items, title):
-    """items: [(label, percent, note, link or None)] -> horizontal bars coloured by how well it's going."""
+    """items: [(label, percent, note, link or None)] -> horizontal bars coloured by how well it's going.
+    Names are shown whole: if one is too long for the 165 px column, each name goes on its own line above its bar (SD-021a)."""
     if not items: return '<p class="muted">No marked work yet.</p>'
-    h = 30 * len(items) + 12
+    stack = max(len(str(it[0])) for it in items) > 26
+    step = 42 if stack else 30
+    h = step * len(items) + 12
     out = [f'<svg class="chart bars" viewBox="0 0 420 {h}" {_role(items)} aria-label="{_e(title)}"><title>{_e(title)}</title>']
     for i, (label, p, note, href) in enumerate(items):
-        y = 8 + 30 * i; w = max(2, round(2.2 * max(0, min(100, p))))
-        lab = label if len(label) <= 26 else label[:25] + "…"
-        row = (f'<text x="0" y="{y + 15}" class="lg">{_e(lab)}<title>{_e(label)}</title></text><rect x="170" y="{y + 3}" width="220" height="16" rx="4" fill="#EEF1F6"/>'
-               f'<rect x="170" y="{y + 3}" width="{w}" height="16" rx="4" fill="{band(p)}"><title>{_e(label)}: {p}% {_e(note)}</title></rect>'
-               f'<text x="{min(395, 176 + w)}" y="{y + 15}" class="val">{p}%</text>')
-        name = f"{label} {p}%" + (f", {note}" if note else "")            # starts with the words shown (WCAG 2.5.3)
-        out.append(f'<a href="{_e(href)}" aria-label="{_e(name)}">{row}</a>' if href else row)
+        y = 8 + step * i; pc = max(0, min(100, p))
+        if stack:
+            w = max(2, round(3.6 * pc)); fit = ' textLength="410" lengthAdjust="spacingAndGlyphs"' if len(label) > 62 else ""
+            row = (f'<text x="0" y="{y + 12}" class="lg"{fit}>{_e(label)} </text><rect x="0" y="{y + 19}" width="360" height="16" rx="4" fill="#EEF1F6"/>'
+                   f'<rect x="0" y="{y + 19}" width="{w}" height="16" rx="4" fill="{band(p)}"/>'
+                   f'<text x="{min(366, 6 + w)}" y="{y + 31}" class="val">{p}%</text>')
+        else:
+            w = max(2, round(2.2 * pc))
+            row = (f'<text x="0" y="{y + 15}" class="lg">{_e(label)} </text><rect x="170" y="{y + 3}" width="220" height="16" rx="4" fill="#EEF1F6"/>'
+                   f'<rect x="170" y="{y + 3}" width="{w}" height="16" rx="4" fill="{band(p)}"/>'
+                   f'<text x="{min(395, 176 + w)}" y="{y + 15}" class="val">{p}%</text>')
+        tip = f'<title>{_e(label)}: {p}% {_e(note)}</title>'
+        if href:     # the tooltip sits outside the link, so the link holds only the words shown, all in its name (SD-021a, WCAG 2.5.3)
+            name = f"{label} {p}%" + (f", {note}" if note else "")
+            out.append(f'<g role="none">{tip}<a href="{_e(href)}" aria-label="{_e(name)}">{row}</a></g>')
+        else:
+            out.append(f'<g role="none">{tip}{row}</g>')
     out.append("</svg>"); return "".join(out)
 
 def trend(points, title):
