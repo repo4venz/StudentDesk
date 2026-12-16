@@ -98,3 +98,7 @@ table.data.users .tag { white-space: normal; height: auto; min-height: 22px; pad
 
 /* ------------------------------------------------------------------ phones: the last link on a page is never hidden behind the home bar */
 main.wrap { padding-bottom: max(var(--s5), calc(var(--s4) + env(safe-area-inset-bottom, 0px))); }
+
+/* ================================================================== 37.0 testing, Phase 5: accessibility and phone fixes */
+/* SD-014: the account type in the header at full strength (75 % opacity took it below 4.5:1 contrast) */
+.whoami .role, header.top .whoami .role { opacity: 1; }
