@@ -184,6 +184,16 @@ def test_the_preview_is_for_a_parents_own_children_only(portal, clients):
     assert set(d) == {"questions", "marks", "timer", "subjects", "notes", "errors", "fields", "picked"}          # counts and names only: no question text or answers
 
 
+def test_a_parent_with_no_children_yet_gets_an_empty_summary_not_an_error(portal):
+    """Found by run_all's page check: the page says 'No children linked yet', so its summary does too (it was a 404)."""
+    import tests.run_all as R
+    R.mkuser(portal.con, portal.dir, "parent3", "New Parent", "parent", "New-Parent-2026x", "guardian"); portal.con.commit()
+    c = portal.client(); c.login("parent3", "New-Parent-2026x")
+    r = c.get("/parent/surprise/preview", headers={"Accept": "application/json"})
+    assert r.status_code == 200 and r.get_json()["questions"] == 0 and "No children linked yet" in r.get_json()["notes"][0]
+    assert "No children linked yet" in text(c.get("/parent/surprise"))
+
+
 def test_the_summary_is_drawn_by_the_server_too(portal, clients):
     kid = portal.ids["student"]; tids = year_topics(portal, 2); c = clients["parent"]
     h = text(c.get("/parent/surprise", query_string={"student": kid, "topic": [str(t) for t in tids], "size": "long", "seed": "77", "refill": "1"}))

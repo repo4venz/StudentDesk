@@ -175,7 +175,9 @@ def register(app, h):
         """The live summary (38.0 R5, D38-46): what Set would make from the choice so far, counts and names only. Reads, never writes;
         a parent's own children only, never view-only relatives (VIEWER_NO)."""
         kids = h["kid_rows"]()
-        if not kids: abort(404)
+        if not kids:                                     # like the page: nothing to choose from yet, said plainly
+            return jsonify({"questions": 0, "marks": "0", "timer": None, "subjects": [], "errors": [], "fields": [], "picked": False,
+                            "notes": ["No children linked yet. Ask the admin to link your children to your account."]})
         sid = request.args.get("student", type=int) or kids[0]["id"]; kid = child_or_403(sid)
         year = kid["year"] or g.settings.get("default_year", "Year 7")
         ch = read_choice(request.args); p = plan(ch, year)
