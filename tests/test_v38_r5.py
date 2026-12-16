@@ -111,6 +111,35 @@ def test_b16_the_list_of_surprise_tests_names_each_test_and_states_its_timer(por
     assert [(n.split(":")[0], t) for n, t in rows[:2]] == [("No clock", "no time limit"), ("Friday check", "40 min")]       # named as on the child's desk
 
 
+@pytest.mark.parametrize("size,extra,target", [("very_long", {}, 60), ("custom", {"custom_marks": "150"}, 150)])
+def test_very_long_and_custom_tests_go_to_excel_and_back(portal, clients, size, extra, target):
+    """5.1: a 60-mark and a 150-mark custom test are stored by sqlite3 and survive the Download for Claude workbook (openpyxl) and its upload."""
+    import io
+    from openpyxl import load_workbook
+    from studyportal import ids as IDS, timekeeper as TK
+    kid = portal.ids["student"]; c = clients["parent"]; tids = year_topics(portal, 6)
+    set_test(c, kid, topic=[str(t) for t in tids], size=size, **extra)
+    x = latest_surprise(portal); qs = portal.q("SELECT id, marks FROM questions WHERE assessment_id = ? ORDER BY pos", (x["id"],))
+    have = portal.one(f"SELECT SUM(q.marks) FROM questions q JOIN assessments a ON a.id = q.assessment_id WHERE a.topic_id IN ({','.join('?' * len(tids))}) AND a.generated = 0 AND a.active = 1 AND q.marks > 0", tids)[0]
+    assert x["total_marks"] >= min(target, have) and x["total_marks"] == sum(q[1] or 0 for q in qs)
+    at = TK.now().isoformat(sep=" ", timespec="seconds")
+    t = portal.con.execute("INSERT INTO attempts(assessment_id, student_id, attempt_no, started_at, submitted_at, status, max_score) VALUES (?,?,1,?,?,'submitted',?)",
+                           (x["id"], kid, at, at, x["total_marks"])).lastrowid
+    for qid, _ in qs: portal.con.execute("INSERT INTO responses(attempt_id, question_id, answer) VALUES (?,?,?)", (t, qid, "My answer"))
+    IDS.ensure(portal.con, TK.now().strftime("%Y%m%d")); portal.con.commit()
+    r = c.get(f"/parent/attempt/{t}/download"); assert r.status_code == 200
+    wb = load_workbook(io.BytesIO(r.data)); e = wb["Evaluation"]; hd = [cell.value for cell in e[1]]
+    assert e.max_row - 1 == len(qs) and sum(e.cell(i, hd.index("Max marks") + 1).value or 0 for i in range(2, e.max_row + 1)) == x["total_marks"]
+    sm = wb["Summary"]; sh = [cell.value for cell in sm[1]]
+    assert sm.cell(2, sh.index("Max marks") + 1).value == x["total_marks"]
+    for i in range(2, e.max_row + 1): e.cell(i, hd.index("Marks awarded") + 1, value=e.cell(i, hd.index("Max marks") + 1).value)
+    b = io.BytesIO(); wb.save(b); b.seek(0)
+    out = text(c.post("/parent/upload-evaluation", {"csrf": csrf_of(c, "/parent/upload-evaluation"), "file": (b, "back.xlsx")}, content_type="multipart/form-data"))
+    assert "Upload complete" in out, out[:2000]
+    a = portal.one("SELECT status, score, max_score FROM attempts WHERE id = ?", (t,))
+    assert a["status"] == "evaluated" and a["score"] == a["max_score"] == x["total_marks"]
+
+
 # ============================================================================================== 5.1: the live summary is exactly what Set makes (D38-46)
 def preview(c, **args):
     r = c.get("/parent/surprise/preview", query_string=args)
