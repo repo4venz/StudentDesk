@@ -97,6 +97,7 @@ def no_network(monkeypatch, request):
     monkeypatch.setattr(_off, "RESOLVE", lambda *a, **k: (_ for _ in ()).throw(OSError("no lookups in tests")))
     fake_box = types.ModuleType("box_sdk_gen")                     # Box: refuses politely, so the portal's own error handling is exercised
     fake_box.__getattr__ = lambda name: (lambda *a, **k: (_ for _ in ()).throw(RuntimeError("Box isn't reachable in tests")))
+    fake_box.__file__ = None                                       # a real attribute, so tools that read every module's __file__ (Hypothesis) don't get a function
     monkeypatch.setitem(sys.modules, "box_sdk_gen", fake_box)
     return out
 
