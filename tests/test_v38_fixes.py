@@ -393,6 +393,55 @@ def test_b25_an_excel_file_that_cant_be_made_never_stops_a_hand_in(portal, clien
     assert logged and "cannot build the workbook" in logged[0].get("technical", "") and logged[0].get("area") == "EXCEL"
 
 
+# ------------------------------------------------------------------------------------------------ B20 (SD-026) and B21 (SD-027): UK dates, one failsafe notice
+def test_b20_a_replaced_test_shows_a_uk_date_on_pages_and_keeps_iso_in_storage_and_exports(portal, clients):
+    import io
+    from openpyxl import load_workbook
+    from studyportal import excel_io, qversions
+    p = portal
+    aid, qid = p.one("SELECT x.id, q.id FROM attempts t JOIN assessments x ON x.id = t.assessment_id JOIN questions q ON q.assessment_id = x.id "
+                     "WHERE t.status = 'evaluated' AND x.generated = 0 ORDER BY t.id LIMIT 1")
+    new_aid, _, how = qversions.edit(p.con, qid, {"text": "Reworded for B20"}); p.con.commit()
+    assert how == "new version"
+    code = p.one("SELECT code FROM assessments WHERE id = ?", (aid,))[0]
+    iso = re.search(r"\(replaced ([0-9]{4})-([0-9]{2})-([0-9]{2})\)$", code)
+    assert iso, code                                                  # stored as before: version restore and the exports match on it
+    import datetime
+    uk = f"(replaced {int(iso.group(3))} {datetime.date(int(iso.group(1)), int(iso.group(2)), 1):%b} {iso.group(1)})"
+    tid = p.one("SELECT id FROM attempts WHERE assessment_id = ? ORDER BY id LIMIT 1", (aid,))[0]
+    for who, url in (("parent", f"/parent/attempt/{tid}"), ("parent", "/parent/evaluate"), ("student", "/student/progress")):
+        body = text(clients[who].get(url))
+        if code.split(" (replaced")[0] in body:
+            assert uk in body and iso.group(0) not in body, (who, url)
+    wb = load_workbook(io.BytesIO(excel_io.export_attempts(p.con, [tid], {})))
+    cells = [str(c.value) for ws in wb for row in ws.iter_rows() for c in row if c.value]
+    assert any(iso.group(0) in v for v in cells) and not any(uk in v for v in cells)
+
+
+def test_b20_the_page_filter_keeps_safe_html_safe_and_leaves_other_text_alone():
+    from markupsafe import Markup
+    from studyportal.routes_v37 import replaced_uk
+    assert replaced_uk("Test 1A (replaced 2026-12-16)") == "Test 1A (replaced 16 Dec 2026)"
+    assert replaced_uk("Test 1A (replaced 2026-12-16 09:30, version restore)") == "Test 1A (replaced 16 Dec 2026, 09:30, version restore)"
+    out = replaced_uk(Markup("<b>Test 1A (replaced 2026-12-16)</b>"))
+    assert isinstance(out, Markup) and out == Markup("<b>Test 1A (replaced 16 Dec 2026)</b>")
+    assert replaced_uk("I replaced 2026-12-16 with tomorrow") == "I replaced 2026-12-16 with tomorrow" and replaced_uk(7) == 7
+
+
+def test_b21_an_upgrade_stores_one_failsafe_notice_with_its_link_and_a_uk_date(portal):
+    from studyportal.app import create_app
+    p = portal
+    p.con.execute("UPDATE settings SET value = '36.0' WHERE key = 'app_version'"); p.con.commit()   # older than any program this test runs on
+    before = p.one("SELECT COALESCE(MAX(id), 0) FROM notifications")[0]
+    create_app(p.db_path)                                             # the portal starts on the new program: an upgrade
+    assert p.one("SELECT COUNT(*) FROM users WHERE auto_created = 'upgrade'")[0] == 1
+    rows = p.q("SELECT text, link, audience FROM notifications WHERE id > ? AND text LIKE '%failsafe admin%'", (before,))
+    assert len(rows) == 1, rows
+    t, link, audience = rows[0]
+    assert link == "/admin/users" and audience == "admin"
+    assert re.search(r"\(until [0-9]{1,2} [A-Z][a-z]{2} [0-9]{4}\)", t) and not re.search(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", t), t
+
+
 # ------------------------------------------------------------------------------------------------ B19 (UAT-08): Set a test's preview
 def test_b19_the_preview_takes_the_write_lock_and_keeps_nothing(portal, clients, monkeypatch):
     """The sample test is built and removed inside one write transaction (the SD-009 pattern), so another save can't make it fail at once."""

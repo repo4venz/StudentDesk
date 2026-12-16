@@ -87,6 +87,18 @@ def uk_date(value, with_time=False):
     return out
 
 
+REPLACED = re.compile(r" \(replaced ([0-9]{4}-[0-9]{2}-[0-9]{2})( [0-9]{2}:[0-9]{2})?(, version restore)?\)")
+
+
+def replaced_uk(value):
+    """V38-B20: a test replaced by a new version keeps '(replaced 2026-12-16)' in its stored code (exports and matching use it);
+    pages show '(replaced 16 Dec 2026)'. Applied to everything a page prints, so no page can miss it."""
+    if isinstance(value, str) and " (replaced " in value:
+        out = REPLACED.sub(lambda m: f" (replaced {uk_date(m.group(1) + (m.group(2) or ''), bool(m.group(2)))}{m.group(3) or ''})", value)
+        return type(value)(out) if type(value) is not str else out          # HTML already made safe (a macro's output) stays safe: only digits and words change
+    return value
+
+
 ROLE_LABELS = {("admin", "admin"): "Administrator", ("admin", "auditor"): "Auditor (read only)", ("parent", "guardian"): "Parent or guardian",
                ("parent", "viewer"): "Relative (view only)", ("student", "student"): "Student", ("god", "god"): "Super administrator"}
 ROLE_DEFAULTS = {"admin": "Administrator", "parent": "Parent or guardian", "student": "Student", "god": "Super administrator"}
@@ -121,6 +133,7 @@ def register(app, h):
     DATA = app.config["PATHS"]["data"]
     app.jinja_env.filters["ukdate"] = uk_date
     app.jinja_env.filters["ukdatetime"] = lambda v: uk_date(v, True)
+    app.jinja_env.finalize = replaced_uk                                # V38-B20: UK dates in replaced tests' names, on every page
     app.jinja_env.globals["role_label"] = role_label
     app.jinja_env.globals["role_short"] = role_short
 

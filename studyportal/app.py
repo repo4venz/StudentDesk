@@ -2874,8 +2874,9 @@ def make_failsafe_admin(con, data_dir, notes):
     with open(os.path.join(data_dir, "UPGRADE_ADMIN.txt"), "w") as f:
         f.write(f"Temporary failsafe admin made during the upgrade to version {config.VERSION} on {db.now()[:16]}\nUsername: {name}\nPassword: {pw}\n"
                 f"Works only on the home network, until {until[:16]}. Delete it in Admin > Users once you know you can sign in.\n")
-    msg = f"Upgrade: a temporary failsafe admin '{name}' was made (until {until[:10]}). Its password is in UPGRADE_ADMIN.txt in the data folder. Delete it once you've signed in."
-    notes.append(msg); db.notify(con, msg, "/admin/users", audience="admin")
+    from .routes_v37 import uk_date
+    msg = f"Upgrade: a temporary failsafe admin '{name}' was made (until {uk_date(until)}). Its password is in UPGRADE_ADMIN.txt in the data folder. Delete it once you've signed in."
+    db.notify(con, msg, "/admin/users", audience="admin")             # V38-B21: one notice, with its link (not again from the start-up notes), UK date
 
 def expire_temporary_admins(con):
     con.execute("UPDATE users SET active = 0 WHERE auto_created = 'upgrade' AND expires_at IS NOT NULL AND expires_at < ? AND active = 1", (db.now(),)); con.commit()
