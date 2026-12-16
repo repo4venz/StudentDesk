@@ -628,11 +628,13 @@ _put("forgot-password", "Forgotten password: reset it by email", "student parent
     "On the sign-in page choose 'Forgot your password? Reset it by email' and type your username or email address. Whether or not an account matches, you see the same message, so nobody can use the page to find accounts. "
     "If it matches an active account with an email address, an email arrives from the portal with a link and a 6-digit code. Open the link, type the code and your new password twice. "
     "The link and code work once, for 30 minutes; after 5 wrong codes they stop working. Asking again makes the older email stop working. "
-    "Every other device signed in to your account is signed out. If the portal's email isn't set up, the page asks you to contact the administrator, who can set a new password and tell you it in person.")
+    "Every other device signed in to your account is signed out. If the portal's email isn't set up, the page asks you to contact the administrator, who can set a new password and tell you it in person. "
+    "If the account was blocked or switched off after the email was sent, the link says 'This account can't be used right now' and your code isn't used up: once a parent or the admin unblocks it, the same email works until it runs out.")
 _put("account-activation", "Activating a new account", "student parent admin", "New accounts get an activation email: open the link, type the code, choose your own password.",
     "When an admin creates an account and the portal's email works, the person gets an activation email with a link and a one-time 6-digit code. "
     "Until it's activated, the account can't sign in. Open the link, type the code, then choose your own password: you don't need the password the admin typed. "
     "That last step works once and only for 10 minutes. The link and code last 48 hours; 'New account? Get a new activation email' on the sign-in page (or the admin, on Admin > Users) sends a new one, and the old one stops working. "
+    "If the account is blocked or switched off before you finish, the link says 'This account can't be used right now' and nothing is saved. "
     "When the portal's email isn't set up, the admin gives you your username and password in person instead. If they ticked 'Ask them to choose their own', "
     "the portal asks for a new password straight after you sign in with it (you don't type it a second time).")
 _put("passwords-who", "Who can change whose password", "student parent admin", "You change your own (typing the current one); parents reset their children's; admins reset parents' and students'. Nobody can see a password.",

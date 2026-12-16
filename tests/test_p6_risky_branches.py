@@ -104,8 +104,7 @@ def test_password_reset_with_an_expired_link_says_so(portal):
     assert "expired" in text(r) and pw_hash(p, "student") != passwords.generate_password_hash(NEW_PW, p.dir)
 
 
-@pytest.mark.xfail(strict=True, reason="SD-032 (open for 38.0): a right reset code for an account blocked after the email was sent shows 'None'")
-def test_password_reset_for_an_account_blocked_meanwhile_is_refused_with_a_reason(portal):
+def test_password_reset_for_an_account_blocked_meanwhile_is_refused_with_a_reason(portal):     # SD-032, fixed in 38.0 (V38-B26)
     """The email went out while the account was fine; then the admin blocked it. The right code must not change the password (it doesn't),
     and the page must say why (today it says 'None', and the audit log calls it a wrong code with reason 'ok')."""
     p = portal; me = uid(p, "student"); before = pw_hash(p, "student")

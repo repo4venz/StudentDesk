@@ -7,6 +7,9 @@ from . import db, security, timekeeper, mailer, problems, offsite
 from . import v36 as V
 
 
+ACCOUNT_OFF = "This account can't be used right now. Please ask a parent or the admin."     # as on /set-password (routes_v37)
+
+
 def register(app, h):
     login_required, log, audit_event, caps = h["login_required"], h["log"], h["audit_event"], h["caps"]
     DATA = app.config["PATHS"]["data"]; DBP = app.config["DB_PATH"]
@@ -57,6 +60,10 @@ def register(app, h):
                 session.pop("pw_setup", None); flash("This step has expired. Sign in with the password you were given, or ask the admin for a new activation email.", "error")
                 return redirect(url_for("login"))
             user = g.con.execute("SELECT * FROM users WHERE id = ?", (setup["uid"],)).fetchone()
+            if user is None or not user["active"] or user["blocked"]:      # V38-B26: switched off or blocked since the code was typed
+                session.pop("pw_setup", None)
+                audit_event("auth", "Activation link refused: account switched off or blocked", "", 403, user=user["username"] if user else "")
+                return render_template("activate.html", stage="bad", why=ACCOUNT_OFF, token=token), 403
             f = request.form; probs = security.password_problems(f.get("new", ""), user["username"], min_len(user["role"]))
             if probs: flash("For the new password, please " + "; ".join(probs) + ".", "error")
             elif f.get("new") != f.get("confirm"): flash("The two new passwords don't match.", "error")
@@ -71,6 +78,9 @@ def register(app, h):
         state = V.token_state(row)
         if state != "ok": return render_template("activate.html", stage="bad", why=V.TOKEN_WORDS.get(state, V.TOKEN_WORDS["missing"]), token=token), 400 if state == "missing" else 200
         user = g.con.execute("SELECT * FROM users WHERE id = ?", (row["user_id"],)).fetchone()
+        if user is None or not user["active"] or user["blocked"]:          # V38-B26: the account first, so the code isn't used up and the page says why
+            audit_event("auth", "Activation link refused: account switched off or blocked", "", 403, user=user["username"] if user else "")
+            return render_template("activate.html", stage="bad", why=ACCOUNT_OFF, token=token), 403
         if request.method == "POST":
             ok, why = V.check_code(g.con, DATA, row, request.form.get("code", ""))
             if ok and user and user["active"] and not user["blocked"]:
@@ -136,6 +146,9 @@ def register(app, h):
         state = V.token_state(row)
         if state != "ok": return render_template("reset.html", stage="bad", why=V.TOKEN_WORDS.get(state, V.TOKEN_WORDS["missing"])), 400 if state == "missing" else 200
         user = g.con.execute("SELECT * FROM users WHERE id = ?", (row["user_id"],)).fetchone()
+        if user is None or not user["active"] or user["blocked"]:          # V38-B26: the account first, so the code isn't used up and the page says why
+            audit_event("auth", "Password-reset link refused: account switched off or blocked", "", 403, user=user["username"] if user else "")
+            return render_template("reset.html", stage="bad", why=ACCOUNT_OFF), 403
         if request.method == "POST":
             f = request.form; probs = security.password_problems(f.get("new", ""), user["username"], min_len(user["role"]))
             if probs: flash("For the new password, please " + "; ".join(probs) + ". Your code wasn't used, so you can try again.", "error")
