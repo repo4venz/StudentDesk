@@ -580,3 +580,31 @@ def test_b30_the_forced_change_after_a_set_password_also_renews_the_session(port
     s.post("/password", {"csrf": s.csrf("/password"), "current": PW["student"], "new": NEW_PW, "confirm": NEW_PW})
     after = {r[0] for r in p.q("SELECT id FROM sessions WHERE user_id = ? AND revoked = 0", (me,))}
     assert len(after) == 1 and not (after & before) and s.get("/student").status_code == 200
+
+
+# ------------------------------------------------------------------------------------------------ B31: an unknown name is answered as slowly as a real one
+def test_b31_every_sign_in_try_costs_one_password_check_whoever_it_names(portal, monkeypatch):
+    import tests.run_all as R
+    from studyportal import passwords
+    p = portal; calls = []; real = passwords._check
+    monkeypatch.setattr(passwords, "_check", lambda *a, **k: calls.append(1) or real(*a, **k))
+    def tries(who, ip=None):
+        c = R.Client(p.app, ip=ip) if ip else p.client()
+        token = c.csrf("/login"); del calls[:]
+        c.post("/login", {"csrf": token, "username": who, "password": "Wrong-Guess-1234"})
+        return len(calls)
+    assert tries("parent") == 1                                     # a real account, wrong password
+    assert tries("nobody-here-x") == 1                              # no such account: the same work (was none)
+    p.con.execute("UPDATE users SET active = 0 WHERE username = 'student'"); p.con.commit()
+    assert tries("student") == 1                                    # switched off
+    p.con.execute("UPDATE users SET locked_until = '2999-01-01 00:00:00', access_mode = 'internet' WHERE username = 'parent'"); p.con.commit()
+    assert tries("parent", ip="203.0.113.9") == 1                   # locked for internet tries
+
+
+def test_b31_the_recovery_console_checks_the_password_even_for_a_wrong_name(tmp_path, monkeypatch):
+    from studyportal import recovery
+    d = str(tmp_path); calls = []; real = recovery.check_password_hash
+    monkeypatch.setattr(recovery, "check_password_hash", lambda *a, **k: calls.append(1) or real(*a, **k))
+    monkeypatch.setattr(recovery, "config", lambda data_dir: {"username": "rescue", "hash": recovery.generate_password_hash("Right-Pass-123")})
+    assert recovery.check(d, "not-rescue", "Right-Pass-123") is False and len(calls) == 1
+    assert recovery.check(d, "rescue", "Right-Pass-123") is True and len(calls) == 2

@@ -35,7 +35,8 @@ def armed(data_dir):
 def check(data_dir, username, password):
     c = config(data_dir)
     if not c: return False
-    ok = username.strip().lower() == c["username"] and check_password_hash(c["hash"], password)
+    pw_ok = check_password_hash(c["hash"], password)                # V38-B31: always checked, so a wrong name isn't answered faster
+    ok = username.strip().lower() == c["username"] and pw_ok
     c["failures"] = 0 if ok else c.get("failures", 0) + 1
     json.dump(c, open(_f(data_dir, ".recovery.json"), "w"))
     if c["failures"] >= 5: disarm(data_dir)          # five wrong tries switch recovery off again

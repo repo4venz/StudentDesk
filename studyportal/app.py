@@ -2,7 +2,7 @@
 import hashlib, traceback
 import os, io, re, json, random, secrets, shutil, functools, datetime, time
 from flask import Flask, g, session, request, redirect, url_for, render_template, abort, flash, send_file, jsonify
-from .passwords import generate_password_hash, check_password_hash
+from .passwords import generate_password_hash, check_password_hash, dummy_check
 from .fieldrules import whole_number
 from . import db, content, excel_io, evaluator, mailer, config, backup, netsetup, security, audit, recovery, tracking, timekeeper, sms, otp, clientinfo, journal, versions
 from . import v36 as _v36
@@ -787,7 +787,8 @@ def create_app(db_path=None):
             user = g.con.execute("SELECT * FROM users WHERE username = ?", (u,)).fetchone()
             # 38.0: a lock made by wrong passwords holds only for tries from the internet, so nobody can lock a family out of its own home
             locked = user and user["locked_until"] and user["locked_until"] > db.now() and not trusted and g.origin == "internet"
-            good = bool(user and not locked and user["active"] and check_password_hash(user["pw_hash"], p))
+            # V38-B31: a name that doesn't exist, a locked or a switched-off account costs the same password work, so timing tells nothing
+            good = bool(check_password_hash(user["pw_hash"], p)) if user and not locked and user["active"] else dummy_check(p)
             if good and user["auto_created"] and user["expires_at"] and user["expires_at"] < db.now():
                 audit_event("security", "Expired temporary admin refused", "", 403, user=u); good = False
                 flash("This temporary admin account has expired.", "error"); return render_template("login.html")

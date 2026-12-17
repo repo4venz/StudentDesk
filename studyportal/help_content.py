@@ -897,7 +897,7 @@ _put("getting-started-auditor", "Getting started: what an auditor can see", "aud
     "versions and Health. It can't change any setting, account, block or backup, and it doesn't get admin notices on Telegram, email, the ntfy app or text messages. Every page an auditor opens is in the audit log.")
 _put("blocked-from-internet", "When you can't sign in from outside the home", "student parent admin public", "Some accounts only work at home, and from outside every account needs 2-step sign-in.",
     "If signing in works at home but not from outside: your account may be for the home network only (ask a parent or the admin to allow it from the internet), or it needs 2-step sign-in with an authenticator app, "
-    "which you set up at home. The message is the same as for a wrong password on purpose, so strangers can't tell which accounts exist. After several wrong tries from one place, that address is blocked for "
+    "which you set up at home. The message is the same as for a wrong password on purpose, and it takes just as long to come, so strangers can't tell which accounts exist. After several wrong tries from one place, that address is blocked for "
     "15 minutes (longer if it keeps happening); wait and try again, or sign in at home. 'Slow down' means too many tries in a short time: wait the seconds it says. The quick browser check needs JavaScript switched on.")
 _aud("public", {"signin", "signing-in", "forgot-password", "account-activation", "password-set-link", "emailcode", "browser-check", "rate-limits", "browsers",
                 "session-expired", "twostep", "when-things-go-wrong", "form-limits", "blocked-from-internet"})
