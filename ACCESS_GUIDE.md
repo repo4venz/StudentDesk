@@ -131,8 +131,9 @@ God mode is switched on only from the laptop, by a Windows administrator running
 | Users | Accounts, user types, links, passwords (typed, or random and never shown), renames (read-only for auditors). |  |  |  |  | ✔ | ✔ | ✔ |
 | General settings | The portal's name, the colour scheme for everyone, the 'How sure are you?' choices students see, notes about students, and the admin's own display and calendar settings. |  |  |  |  | ✔ |  | ✔ |
 | Shared email and Claude | Mail server (Gmail App Password) and the Claude key. The portal name is in General settings. |  |  |  |  | ✔ |  | ✔ |
-| Network | Port, address, the home network range, HTTPS, internet access and the Cloudflare Tunnel port. |  |  |  |  | ✔ |  | ✔ |
-| HTTPS certificates | Free certificates and renewal. |  |  |  |  | ✔ |  | ✔ |
+| Network | Address, home HTTP and HTTPS ports, the home network range, internet access (Cloudflare Tunnel or direct), the internet ports and what happens to plain HTTP from the internet. |  |  |  |  | ✔ |  | ✔ |
+| HTTPS certificates | The home certificate from the portal's own certificate authority, the internet certificate (Let's Encrypt or uploaded), renewal, undo and recent certificate events. |  |  |  |  | ✔ |  | ✔ |
+| Download the home CA certificate | The portal's certificate authority's public certificate, to install on the family's devices (never its key). Admins only. |  |  |  |  | ✔ |  | ✔ |
 | Time | Time zone and time servers (parents may change these too). |  |  | ✔ |  | ✔ |  | ✔ |
 | Sign-in codes and senders | The four shared senders (Telegram bot, shared mailbox, ntfy server, Textbelt key) with health checks; which ways people can connect; which ways can carry sign-in codes. |  |  |  |  | ✔ |  | ✔ |
 | Security | Sessions, lockouts, blocked accounts, how long logs are kept (read-only for auditors). |  |  |  |  | ✔ | ✔ | ✔ |

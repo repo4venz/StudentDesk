@@ -63,7 +63,7 @@ PAGE_INFO = {
     "admin_home": ("Admin dashboard", "Status, notices, links to every admin page."),
     "admin_users": ("Users", "Accounts, user types, links, passwords (typed, or random and never shown), renames (read-only for auditors)."),
     "parent_settings": ("Shared email and Claude", "Mail server (Gmail App Password) and the Claude key. The portal name is in General settings."),
-    "parent_network": ("Network", "Port, address, the home network range, HTTPS, internet access and the Cloudflare Tunnel port."),
+    "parent_network": ("Network", "Address, home HTTP and HTTPS ports, the home network range, internet access (Cloudflare Tunnel or direct), the internet ports and what happens to plain HTTP from the internet."),
     "admin_security_feed": ("Security feed", "Every automatic and manual security action; mark rows reviewed or as a false positive (read-only for auditors)."),
     "admin_under_attack": ("Under attack", "Live numbers, strict and maintenance mode, the browser check, rate limits, detectors, signing everyone out and blocks (read-only for auditors)."),
     "admin_security_recovery": ("Recovery", "The recovery checklist after an attack, rotating the session key and the incident timeline (read-only for auditors)."),
