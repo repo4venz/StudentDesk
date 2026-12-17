@@ -28,7 +28,8 @@ art("emailcode", "Signing in with a code sent by email", "student parent admin",
 art("passwords-who", "Who can change whose password", "student parent admin", "You can always change your own; parents reset their children's; admins reset parents' and students'.",
     "Everyone can change their own password under My account. Parents can set or reset the password of their own linked children (My children). "
     "Admins can set or reset parents' and students' passwords (Admin > Users), but not other admins'. Only the super admin, in god mode, can reset an admin's password. "
-    "'Set a random password' sets a strong password that nobody ever sees; the person gets an email with a link and a one-time code to choose their own.")
+    "'Set a random password' sets a strong password that nobody ever sees; the person gets an email with a link and a one-time code to choose their own. "
+    "When you change your own password, every other device is signed out and this browser carries on with a new session, so a copy of its old session can't be used either.")
 art("timetable", "Your timetable: what to do now", "student parent", "The timetable page shows what to do right now, what's next, and the whole week.",
     "Open My timetable (parents: Timetables, then See now for a child). The big panel says what to do now and how many minutes are left, and what comes next. "
     "The grid below is the whole week, coloured like the printed sheet, with the current block outlined in red. When it's study time, the button takes you to your tests. "

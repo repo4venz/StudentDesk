@@ -724,6 +724,16 @@ def create_app(db_path=None):
         if new_ip and seen_before and user["role"] == "parent":
             alert("new_device", "parent signed in from a new address", f"The parent account '{user['username']}' signed in from {g.ip}, which hasn't been used before. If this wasn't you, change the password and check Security > Sessions.")
 
+    def renew_session(version):
+        """V38-B30 (SD-036): after a password change the person here gets a new session (new id, cookie and form token), as at sign-in, so a
+        copy of the old cookie stops working too. Every earlier session of the account is signed out."""
+        g.con.execute("UPDATE sessions SET revoked = 1 WHERE user_id = ?", (g.user["id"],))
+        sid = secrets.token_urlsafe(32)
+        g.con.execute("INSERT INTO sessions(id, user_id, kind, version, created_at, last_seen, ip, agent, created_tzoff, seen_tzoff) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                      (security.hash_token(sid), g.user["id"], (g.sess["kind"] if g.sess else None) or "user", version, db.now(), db.now(), g.ip,
+                       request.headers.get("User-Agent", "")[:200], timekeeper.offset_minutes(), timekeeper.offset_minutes()))
+        session["sid"] = sid; session["csrf"] = secrets.token_hex(16)
+
     def pow_needed(username=None):
         return _guard.needs_check(g.settings, g.get("origin", "internet"), g.ip, username)
 
@@ -991,8 +1001,7 @@ def create_app(db_path=None):
             else:
                 v = (g.user["session_version"] or 1) + 1
                 g.con.execute("UPDATE users SET pw_hash = ?, session_version = ?, must_change_pw = 0, default_account = 0, pw_random = 0, pw_changed_at = ? WHERE id = ?", (generate_password_hash(f["new"]), v, db.now(), g.user["id"]))
-                g.con.execute("UPDATE sessions SET version = ? WHERE id = ?", (v, g.sess["id"]))
-                g.con.execute("UPDATE sessions SET revoked = 1 WHERE user_id = ? AND id != ?", (g.user["id"], g.sess["id"]))
+                renew_session(v)                                       # V38-B30: this browser too gets a new session; every other one is signed out
                 _v37.cancel_links(g.con, g.user["id"])                 # an older emailed link or code can't undo the new password
                 session.pop("pw_proven", None)
                 log("Changed password"); audit_event("security", "Password changed", "other sessions signed out" + ("; chosen at the forced change after signing in" if just_proven else ""))

@@ -91,7 +91,7 @@ def test_a_cookie_stolen_from_another_device_stops_working_after_a_password_chan
     assert not signed_in(thief_with(p, stolen)), "a cookie of another device still worked after the password change"
 
 
-@pytest.mark.xfail(strict=True, reason="SD-036 (open for 38.0): a password change keeps the same session, so a copy of this browser's cookie keeps working")
+# SD-036, fixed in 38.0 (V38-B30)
 def test_a_cookie_stolen_from_this_browser_stops_working_after_a_password_change(portal):
     p = portal; v = p.client("parent"); stolen = cookie(v)
     r = v.post("/password", {"csrf": csrf_of(v, "/password"), "current": R.PW_PARENT, "new": "Brand-New-Lantern-77", "confirm": "Brand-New-Lantern-77"})

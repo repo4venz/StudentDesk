@@ -552,3 +552,29 @@ def test_b29_leftovers_of_a_cut_off_backup_are_tidied_once_old(portal):
     backup.make_backup(p.dir, "manual")
     assert not os.path.exists(old_part) and not os.path.exists(old_snap)
     assert os.path.exists(new_part) and os.path.exists(mine)          # a backup could still be writing it; and not the portal's own name
+
+
+# ------------------------------------------------------------------------------------------------ B30 (SD-036): a new session after a password change
+def test_b30_a_password_change_gives_this_browser_a_new_session_and_signs_out_the_rest(portal):
+    p = portal; me = uid(p, "parent")
+    v = p.client("parent"); other = p.client("parent")
+    old_ids = {r[0] for r in p.q("SELECT id FROM sessions WHERE user_id = ? AND revoked = 0", (me,))}
+    old_csrf = v.csrf("/password")
+    r = v.post("/password", {"csrf": old_csrf, "current": PW["parent"], "new": NEW_PW, "confirm": NEW_PW})
+    assert "Password changed" in text(r)
+    live = p.q("SELECT id, version, created_tzoff FROM sessions WHERE user_id = ? AND revoked = 0", (me,))
+    assert len(live) == 1 and live[0][0] not in old_ids and live[0][2] is not None
+    assert live[0][1] == p.one("SELECT session_version FROM users WHERE id = ?", (me,))[0]
+    assert v.get("/parent").status_code == 200 and v.csrf("/account") != old_csrf          # still signed in here, with a new form token
+    assert "/login" in other.get("/parent", follow=False).headers.get("Location", "")
+    assert "Password changed" in audit_actions(p)
+
+
+def test_b30_the_forced_change_after_a_set_password_also_renews_the_session(portal):
+    p = portal; me = uid(p, "student")
+    s = p.client("student")
+    p.con.execute("UPDATE users SET must_change_pw = 1 WHERE id = ?", (me,)); p.con.commit()
+    before = {r[0] for r in p.q("SELECT id FROM sessions WHERE user_id = ? AND revoked = 0", (me,))}
+    s.post("/password", {"csrf": s.csrf("/password"), "current": PW["student"], "new": NEW_PW, "confirm": NEW_PW})
+    after = {r[0] for r in p.q("SELECT id FROM sessions WHERE user_id = ? AND revoked = 0", (me,))}
+    assert len(after) == 1 and not (after & before) and s.get("/student").status_code == 200
