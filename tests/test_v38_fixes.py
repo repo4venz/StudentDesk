@@ -968,3 +968,106 @@ def test_b48_no_page_linked_from_home_is_built_holding_the_write_lock(portal, ro
     finally:
         stop()
     assert not held, held
+
+
+# ---------------------------------------------------------------------------------------------- V38-B50 (SD-045): the error log is read once per page view
+def count_log_reads(monkeypatch):
+    """Every read of the error log's files (problems.entries) from now on, as (first day, last day)."""
+    from studyportal import problems
+    reads = []; real = problems.entries
+    def counting(*a, **k):
+        reads.append(a[1:]); return real(*a, **k)
+    monkeypatch.setattr(problems, "entries", counting)
+    return reads
+
+
+def error_notices(p, n, days_ago=0, title="Load test failure"):
+    """n serious errors from days_ago days back, each with the admin notice the portal sends for one. Returns their ids."""
+    import datetime
+    from studyportal import problems, timekeeper
+    data = p.app.config["PATHS"]["data"]; when = (timekeeper.now() - datetime.timedelta(days=days_ago)).replace(microsecond=0); out = []
+    for i in range(n):
+        eid = problems.record(data, "system", f"{title} {i}", technical="OperationalError: database is locked", area="LOAD", ts=when)
+        assert eid
+        db.notify(p.con, f"Problem: {title} {i}. See Admin > Error log ({eid}).", "/admin/errors", audience="admin", ref=f"err:{eid}"); out.append(eid)
+    p.con.commit()
+    return out
+
+
+def test_b50_unread_error_notices_from_several_days_read_each_day_once_per_page_view(portal, monkeypatch):
+    p = portal
+    for d in (0, 1, 3): error_notices(p, 15, d)
+    s = p.client("student"); reads = count_log_reads(monkeypatch)
+    assert s.get("/student").status_code == 200
+    assert len(reads) == len(set(reads)) <= 3 and all(a == b for a, b in reads), reads          # 45 notices: each of the 3 days read once
+    assert p.one("SELECT COUNT(*) FROM notifications WHERE ref LIKE 'err:%' AND seen = 0")[0] == 45
+
+
+def test_b50_notices_about_acknowledged_errors_still_clear_themselves_and_the_rest_stay(portal):
+    from studyportal import problems
+    p = portal; data = p.app.config["PATHS"]["data"]
+    done = error_notices(p, 5, 0, "Backup failure"); left = error_notices(p, 5, 1, "Email failure")
+    problems.set_state(data, problems.get(data, done[0])["code"], "acknowledged", "admin")
+    assert p.client("parent").get("/parent").status_code == 200
+    seen = {r[0]: r[1] for r in p.q("SELECT ref, seen FROM notifications WHERE ref LIKE 'err:%'")}
+    assert [seen[f"err:{e}"] for e in done] == [1] * 5 and [seen[f"err:{e}"] for e in left] == [0] * 5, seen
+
+
+@pytest.mark.parametrize("path, shown", [("/admin", "3 problems in the error log this week to review"), ("/admin/health", "3 problems this week not yet acknowledged"),
+                                         ("/notifications", "3 problems in the error log this week to review"), ("/admin/users", "")])
+def test_b50_admin_pages_read_the_weeks_error_log_once_and_still_count_it(portal, monkeypatch, path, shown):
+    p = portal; error_notices(p, 3, 1)
+    p.con.execute("UPDATE notifications SET seen = 1 WHERE ref LIKE 'err:%'"); p.con.commit()
+    s = p.client("admin"); reads = count_log_reads(monkeypatch)
+    r = s.get(path)
+    assert r.status_code == 200 and len(reads) <= 1, reads                                     # the menu's task count, the page's own counts and Health share one read
+    assert shown in main_text(r)
+
+
+def test_b50_within_one_page_view_new_and_deleted_errors_are_seen_and_changing_an_entry_changes_nothing_stored(portal):
+    import datetime
+    from studyportal import problems, timekeeper
+    p = portal; data = p.app.config["PATHS"]["data"]; week = (timekeeper.now() - datetime.timedelta(days=7)).strftime("%Y-%m-%d")
+    eid = error_notices(p, 2, 0)[0]
+    old = problems.record(data, "system", "Old failure", area="LOAD", ts=(timekeeper.now() - datetime.timedelta(days=400)).replace(microsecond=0))
+    with p.app.test_request_context("/admin"):
+        n = problems.count(data, week)
+        e = problems.get(data, eid); e["title"] = "changed"; problems.search(data, d1=week)[0]["title"] = "changed too"
+        assert problems.get(data, eid)["title"] != "changed" and all(x["title"] != "changed too" for x in problems.search(data, d1=week))
+        assert problems.record(data, "system", "Another failure", area="LOAD")
+        assert problems.count(data, week) == n + 1                                                # an error recorded during the page view is counted by the rest of it
+        assert problems.get(data, old) and any(x["id"] == old for x in problems.search(data))
+        assert problems.prune_reports(data, 182) >= 1
+        assert problems.get(data, old) is None and not any(x["id"] == old for x in problems.search(data))    # deleted days are gone for the rest of it too
+
+
+def test_b50_outside_a_page_view_every_read_of_the_error_log_is_fresh(portal, monkeypatch):
+    import datetime
+    from studyportal import problems, timekeeper
+    p = portal; data = p.app.config["PATHS"]["data"]; week = (timekeeper.now() - datetime.timedelta(days=7)).strftime("%Y-%m-%d")
+    eid = error_notices(p, 1, 0)[0]; reads = count_log_reads(monkeypatch)
+    n = problems.count(data, week); assert problems.get(data, eid)
+    problems.record(data, "system", "Background failure", area="LOAD")
+    assert problems.count(data, week) == n + 1 and problems.get(data, eid) and len(reads) == 4          # 2 counts, 2 look-ups: background jobs never use a page view's copy
+
+
+def test_b50_the_error_logs_status_finds_the_newest_entry_reading_only_the_end_of_the_file(tmp_path, monkeypatch):
+    import datetime, json
+    from studyportal import problems
+    d = str(tmp_path); f = problems.folder(d); os.makedirs(f)
+    def same():
+        assert problems._newest(d) == next(problems.entries(d), None)
+    same()                                                                                         # nothing yet
+    with open(os.path.join(f, "20240101-101010-backup.txt"), "w", encoding="utf-8") as fh: fh.write("Backup failed\nUser: admin\nTraceback...")
+    same()                                                                                         # only a version 24 report
+    problems.record(d, "system", "First", area="LOAD", ts=datetime.datetime(2026, 12, 10, 9, 0, 0)); same()
+    problems.record(d, "system", "Second", area="LOAD", ts=datetime.datetime(2026, 12, 10, 9, 5, 0)); same()
+    with open(os.path.join(f, "errors-2026-12-10.jsonl"), "a", encoding="utf-8") as fh: fh.write('not json\n{"no": "id"}\n[1, 2]\n')
+    same()                                                                                         # odd last lines are skipped, as entries() skips them
+    problems.record(d, "system", "Long", area="LOAD", ts=datetime.datetime(2026, 12, 11, 8, 0, 0), extra={"big": "x" * 200000}); same()   # one line longer than the end read
+    with open(os.path.join(f, "errors-2026-12-12.jsonl"), "w", encoding="utf-8") as fh: fh.write("garbage\n")
+    same()                                                                                         # a newer day with nothing readable: the day before
+    reads = count_log_reads(monkeypatch)
+    problems.record(d, "system", "Newest", area="LOAD", ts=datetime.datetime(2026, 12, 12, 7, 0, 0))
+    st = problems.status(d)
+    assert st["newest"] == "2026-12-12 07:00:00" and reads == []                                   # Health doesn't read the whole newest file for this

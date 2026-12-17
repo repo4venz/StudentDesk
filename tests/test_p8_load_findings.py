@@ -87,7 +87,7 @@ def test_a_heartbeat_of_the_wrong_shape_is_refused_or_ignored_never_a_server_err
 # error log made every signed-in page take about 8 s with nobody else using the portal (GET / 7.7 s, /student 8.3 s, POSTs 0.2 s).
 # Under load the page holds the write lock meanwhile when last-seen is stale (SD-043), so other writes time out, each timeout is
 # another error and another notice, and pages get slower still.
-@pytest.mark.xfail(strict=True, reason="SD-045 (open for 38.0): each page view reads the error log once per unread error notice")
+# SD-045, fixed in 38.0 (V38-B50)
 @pytest.mark.parametrize("role", ["student", "parent", "admin"])
 def test_unread_error_notices_dont_make_every_page_view_read_the_error_log_again(portal, monkeypatch, role):
     from studyportal import db, problems
@@ -115,7 +115,7 @@ def test_unread_error_notices_dont_make_every_page_view_read_the_error_log_again
 # SD-045, second part: the admin home reads the last 7 days' error log in full five times per view (the task count in the menu
 # and on the page, the "errors this week" figure, and the health summary twice), so it slows down as the error log grows
 # (2.5 s on the local copy with 8.6 MB of error logs, even once the error notices were cleared).
-@pytest.mark.xfail(strict=True, reason="SD-045 (open for 38.0): the admin home reads the error log five times per view")
+# SD-045, fixed in 38.0 (V38-B50)
 def test_the_admin_home_reads_the_error_log_at_most_once_per_view(portal, monkeypatch):
     from studyportal import problems
     s = portal.client("admin"); reads = []

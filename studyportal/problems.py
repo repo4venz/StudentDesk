@@ -58,6 +58,7 @@ def record(data_dir, kind, title, shown="", technical="", code="", area="", user
         with _LOCK:
             os.makedirs(d, exist_ok=True)
             with open(fp, "a", encoding="utf-8") as f: f.write(line)
+        forget()                                                   # V38-B50: the rest of this page view sees the new entry
     except OSError as ex:                                          # never silent: the server log and the Error log page say why
         LAST_FAILURE.update(at=now.isoformat(sep=" ", timespec="seconds"), why=f"{type(ex).__name__}: {ex}"[:300], folder=d)
         import logging; logging.getLogger("studentdesk").error("Couldn't write the error log in %s: %s", d, ex)
@@ -73,7 +74,7 @@ def status(data_dir):
         with open(probe, "w") as f: f.write("ok")
         os.remove(probe)
     except OSError as ex: ok, why = False, f"{type(ex).__name__}: {ex}"[:300]
-    newest = next(entries(data_dir), None)
+    newest = _newest(data_dir)          # V38-B50: only the end of the newest file
     return {"ok": ok and not (LAST_FAILURE and LAST_FAILURE.get("folder") == d and not newest), "why": why or LAST_FAILURE.get("why", ""), "folder": d,
             "newest": newest["ts"] if newest else "", "files": len([f for f in _files(data_dir) if f.startswith("errors-")])}
 
@@ -102,6 +103,72 @@ def _files(data_dir):
     return sorted(os.listdir(d), reverse=True) if os.path.isdir(d) else []
 
 
+# V38-B50 (SD-045): one page view reads each part of the error log at most once. The menu's task count, the admin home's
+# "errors this week" and Health each read the last 7 days in full (five times per admin home), and every signed-in page read
+# a whole day's file once per unread error notice. Now the first read is kept for the rest of that page view and later ones
+# get copies. Background jobs have no page view, so they always read afresh.
+CACHE_MAX = 200000          # more entries than this in one read: not kept, read again as before
+
+
+def _cache():
+    try:
+        from flask import g, has_request_context
+        if not has_request_context(): return None
+        c = g.get("_error_log_read")
+        if c is None: c = g._error_log_read = {}
+        return c
+    except Exception: return None
+
+
+def forget():
+    """The error log changed during this page view (an entry added, old days deleted): later reads see the change."""
+    c = _cache()
+    if c: c.clear()
+
+
+def _range(data_dir, d1=None, d2=None):
+    """entries(), read once per page view: a later ask for the same days gets copies of what was read."""
+    c = _cache(); key = ("range", data_dir, d1 or "", d2 or "")
+    if c is not None and key in c:
+        for e in c[key]: yield dict(e)
+        return
+    got = [] if c is not None else None
+    for e in entries(data_dir, d1, d2):
+        if got is not None:
+            got.append(e)
+            if len(got) > CACHE_MAX: got = None
+        yield dict(e) if c is not None else e
+    if got is not None: c[key] = got          # kept only once every entry was read: a search that stopped early keeps nothing
+
+
+def _newest(data_dir, tail=65536):
+    """The newest entry (what next(entries(data_dir)) gives), reading only the end of the newest day's file. V38-B50: the
+    error log's status (Health, the Error log page) read that whole file just for this."""
+    def last(lines):
+        for raw in reversed(lines):
+            try: e = json.loads(raw)
+            except (ValueError, RecursionError): continue
+            if isinstance(e, dict) and e.get("id"): return e
+        return None
+    for fn in _files(data_dir):
+        day = fn[7:17] if fn.startswith("errors-") else (f"{fn[:4]}-{fn[4:6]}-{fn[6:8]}" if re.match(r"\d{8}-", fn) else "")
+        if not day or fn == "states.json": continue
+        if fn.startswith("errors-") and fn.endswith(".jsonl"):
+            p = os.path.join(folder(data_dir), fn)
+            try:
+                with open(p, "rb") as f:
+                    size = f.seek(0, 2); start = max(0, size - tail); f.seek(start); lines = f.read().split(b"\n")
+                e = last(lines[1:] if start else lines)          # past the start of the file, the first piece may be the end of a longer line
+                if e is None and start:                          # nothing whole at the end: the whole file, as entries() reads it
+                    with open(p, encoding="utf-8") as f: e = last(f.readlines())
+            except (OSError, ValueError): continue          # unreadable: as if it weren't there
+            if e is not None: return e
+        elif fn.endswith(".txt"):
+            e = _legacy(data_dir, fn)
+            if e: return e
+    return None
+
+
 def entries(data_dir, d1=None, d2=None):
     """Every entry between two dates (YYYY-MM-DD, inclusive), newest first."""
     for fn in _files(data_dir):
@@ -123,7 +190,7 @@ def entries(data_dir, d1=None, d2=None):
 
 def search(data_dir, d1=None, d2=None, user="", kind="", code="", q="", kinds=None, limit=500):
     out = []; q = (q or "").lower().strip()[:200]; code = (code or "").upper().strip()[:40]
-    for e in entries(data_dir, d1, d2):
+    for e in _range(data_dir, d1, d2):          # V38-B50: the same days are read once per page view
         if user and e.get("user") != user: continue
         if kind and e.get("kind") != kind: continue
         if kinds and e.get("kind") not in kinds: continue
@@ -139,7 +206,15 @@ def get(data_dir, eid):
     eid = str(eid or "")
     if re.fullmatch(r"E\d{8}-\d{6}-[0-9a-f]{6}", eid):
         day = f"{eid[1:5]}-{eid[5:7]}-{eid[7:9]}"
-        return next((e for e in entries(data_dir, day, day) if e.get("id") == eid), None)
+        c = _cache()
+        if c is None: return next((e for e in entries(data_dir, day, day) if e.get("id") == eid), None)
+        key = ("ids", data_dir, day)
+        if key not in c:                      # V38-B50 (SD-045): each day is read once per page view, not once per unread error notice
+            idx = {}
+            for e in entries(data_dir, day, day): idx.setdefault(e["id"], e)
+            c[key] = idx
+        e = c[key].get(eid)
+        return dict(e) if e is not None else None
     if re.fullmatch(r"\d{8}-\d{6}-[a-z0-9-]+\.txt", eid) and os.path.isfile(os.path.join(folder(data_dir), eid)): return _legacy(data_dir, eid)
     return None
 
@@ -169,6 +244,7 @@ def prune_reports(data_dir, keep_days, today=None):
         if day and day < cut:
             try: os.remove(os.path.join(d, fn)); n += 1
             except OSError: pass
+    if n: forget()                            # V38-B50
     return n
 
 
