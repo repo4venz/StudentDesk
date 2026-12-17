@@ -548,6 +548,8 @@ body:has(form#paper[data-exam="1"]) header.top a[href*="/help"], body:has(form#p
 details.shared-again { margin: 0 0 var(--s2); background: var(--bg-subtle) !important; border: 1px solid var(--border-subtle) !important; border-radius: var(--radius); padding: 6px 12px !important; }
 details.shared-again > summary { cursor: pointer; font-weight: 600; color: var(--accent-primary) !important; font-size: 14px; }
 details.shared-again[open] .shared { margin: 8px 0 0; }
+.q > .shared, .q > details.shared-again { clear: both; }          /* V38-B53 (SD-048): the information starts below 'Flag for review' (floated right), never under it */
+.q > .flagq { margin-bottom: 6px; }                               /* ...with a little space between them (touching, they could still overlap by a fraction of a pixel) */
 
 /* upload checks */
 .checklist { list-style: none; padding: 0; margin: 0 0 var(--s2); display: grid; gap: 8px; }

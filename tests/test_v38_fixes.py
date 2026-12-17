@@ -1233,3 +1233,30 @@ def test_b51_the_security_page_finds_an_edit_that_keeps_the_size_and_time_and_th
     edit_keeping_size_and_time(fp, 0, b'"seq": 7,', b'"seq": 1,'); hashed.clear()
     r = s.get("/parent/audit?verify=1")
     assert "no edits or deletions found" in text(r) and len(hashed) >= lines                        # the button checks every line again
+
+
+# ---------------------------------------------------------------------------------------------- V38-B52 (SD-047): Admin > Versions on a phone
+def saved_versions_and_a_question_version(p, backup_name=""):
+    """Two saved program versions (as two upgrades leave them) and a second version of one test (as uploading it again does)."""
+    import json
+    from studyportal import versions
+    store = versions.store(p.app.config["PATHS"]["data"])
+    for name, ver, saved in (("37.0-20261216-170809", "37.0", "2026-12-16T17:08:09"), ("37.1-20261216-171650", "37.1", "2026-12-16T17:16:50")):
+        os.makedirs(os.path.join(store, name), exist_ok=True)
+        with open(os.path.join(store, name, "version.json"), "w") as f:
+            json.dump({"version": ver, "saved": saved, "data_backup": backup_name or f"StudyDesk-backup-{name[5:]}-before-upgrade-from-{ver}.zip"}, f)
+    a = p.one("SELECT * FROM assessments WHERE generated = 0 AND active = 1 ORDER BY id LIMIT 1")
+    cols = [r[1] for r in p.q("PRAGMA table_info(assessments)") if r[1] not in ("id", "uid")]
+    row = {c: a[c] for c in cols} | {"active": 0, "code": f"{a['code']} (replaced 2026-12-16 16:06, upload)", "created_at": "2026-12-16 16:06:00"}
+    p.con.execute(f"INSERT INTO assessments({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values())); p.con.commit()
+    return a["code"]
+
+
+def test_b52_every_table_on_admin_versions_sits_in_a_box_that_scrolls_sideways(portal):
+    p = portal; saved_versions_and_a_question_version(p)
+    aud = p.client(); aud.login("auditor", "Audit-Pass-2026x")
+    for s in (p.client("admin"), aud):
+        html = text(s.get("/admin/versions"))
+        assert "37.0-20261216-170809" in html and ("Use this version" in html or "earlier" in html)
+        tables = len(re.findall(r'<table class="data', html)); boxed = len(re.findall(r'<div class="tscroll"><table class="data', html))
+        assert tables >= 2 and boxed == tables, (tables, boxed)

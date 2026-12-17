@@ -40,7 +40,7 @@ def saved_versions_like_the_uat_portal(site):
     return a["code"]
 
 
-@pytest.mark.xfail(strict=True, reason="SD-047 (open for 38.0): Admin > Versions scrolls sideways on a phone (its tables aren't in a .tscroll box)")
+# SD-047, fixed in 38.0 (V38-B52)
 @pytest.mark.parametrize("persona", ["admin", "auditor"])
 def test_admin_versions_doesnt_scroll_sideways_on_a_phone(site, new_context, persona):
     code = saved_versions_like_the_uat_portal(site)
@@ -56,7 +56,7 @@ def test_admin_versions_doesnt_scroll_sideways_on_a_phone(site, new_context, per
         assert box[0] <= box[1] or box[2] in ("auto", "scroll"), f"a table {box[0]} px wide is cut off in a {box[1]} px box that doesn't scroll"
 
 
-@pytest.mark.xfail(strict=True, reason="SD-048 (open for 38.0): 'Flag for review' is drawn across the 'Read the information for this question again' box")
+# SD-048, fixed in 38.0 (V38-B53)
 @pytest.mark.parametrize("size", ["phone", "laptop"])
 def test_flag_for_review_isnt_drawn_over_the_read_the_information_again_box(site, new_context, size):
     tid = site.ids["in_progress"]

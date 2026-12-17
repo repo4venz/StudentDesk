@@ -1,6 +1,8 @@
 """38.0 fixes in real browsers (Chromium and Firefox; WebKit when installed), at 1440x900 and 390x844:
 - B19 (UAT-08): on Tests > Set a test, "Set the test" stays where it is while the summary above it follows the choices;
-- K12 (UAT-09): Admin > Users on a phone lists the accounts as names that open one at a time.
+- K12 (UAT-09): Admin > Users on a phone lists the accounts as names that open one at a time;
+- B52 (SD-047): Admin > Versions scrolls its own tables on a phone, never the whole page;
+- B53 (SD-048): a question's information is never drawn under 'Flag for review' and keeps the question's full width.
 Run: pytest tests/test_browser_v38_fixes.py --browser chromium --browser firefox"""
 import pytest
 
@@ -80,6 +82,71 @@ def test_k12_admin_users_on_a_phone_lists_accounts_that_open_one_at_a_time(porta
                     pg.goto(f"{base}/admin/users#u{parent}", wait_until="load")          # where a save comes back to
                     again = pg.evaluate(CARDS)
                     if [c["id"] for c in again if c["open"]] != [f"u{parent}"]: problems.append((name, w, "the account a save returns to isn't the one open", [c["id"] for c in again if c["open"]]))
+                pg.close()
+            b.close()
+    assert not problems, "\n".join(map(str, problems))
+
+
+# V38-B52 (SD-047): Admin > Versions scrolls its own tables on a phone, never the whole page
+PAGE_WIDTH = r"""() => ({over: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  tables: [...document.querySelectorAll('table.data')].map(t => { const s = t.closest('.tscroll');
+    return {boxed: !!s, fits: t.scrollWidth <= (s || t.parentElement).clientWidth, scrolls: !!s && getComputedStyle(s).overflowX === 'auto'}; })})"""
+
+
+def test_b52_admin_versions_scrolls_its_tables_not_the_page(portal, pytestconfig):
+    from playwright.sync_api import sync_playwright
+    from tests.test_v38_fixes import saved_versions_and_a_question_version
+    saved_versions_and_a_question_version(portal, backup_name="StudyDesk-backup-20261216-170809-before-upgrade-from-37.0-on-the-family-laptop.zip")
+    problems = []
+    with live(portal) as base, sync_playwright() as p:
+        for name in browsers(pytestconfig):
+            b = p.__getattribute__(name).launch()
+            for w, h in VIEWPORTS:
+                pg = b.new_page(viewport={"width": w, "height": h})
+                sign_in(pg, base, "admin", PW["admin"])
+                pg.goto(f"{base}/admin/versions", wait_until="load")
+                r = pg.evaluate(PAGE_WIDTH)
+                if r["over"] > 0: problems.append((name, w, f"the page is {r['over']} px wider than the screen"))
+                if len(r["tables"]) < 2: problems.append((name, w, "the saved versions and question versions aren't both shown", r))
+                for t in r["tables"]:
+                    if not t["boxed"] or not (t["fits"] or t["scrolls"]): problems.append((name, w, "a table isn't in a box that scrolls sideways", t))
+                pg.close()
+            b.close()
+    assert not problems, "\n".join(map(str, problems))
+
+
+# V38-B53 (SD-048): a question's information (shown the first time, or 'Read the information for this question again') is never drawn
+# under 'Flag for review' (floated right), and keeps the question's full width
+INFO_BOXES = r"""() => [...document.querySelectorAll('.q')].map(q => {
+  const f = q.querySelector(':scope > label.flagq'), s = q.querySelector(':scope > div.shared, :scope > details.shared-again');
+  if (!f || !s) return null;
+  const r = x => { const b = x.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.right), Math.round(b.bottom)]; };
+  const cs = getComputedStyle(q);
+  return {kind: s.tagName.toLowerCase(), flag: r(f), box: r(s), width: s.getBoundingClientRect().width, inner: q.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)};
+}).filter(Boolean)"""
+
+
+def test_b53_a_questions_information_is_never_under_flag_for_review_and_keeps_its_width(portal, pytestconfig):
+    from playwright.sync_api import sync_playwright
+    tid = portal.ids["in_progress"]; aid = portal.one("SELECT assessment_id FROM attempts WHERE id = ?", (tid,))[0]
+    qs = [r[0] for r in portal.q("SELECT id FROM questions WHERE assessment_id = ? ORDER BY pos LIMIT 3", (aid,))]
+    assert len(qs) == 3
+    portal.con.execute("UPDATE questions SET shared = ? WHERE id IN (?, ?, ?)", ["Read this first: " + "a wire glows when a current flows through it. " * 6, *qs]); portal.con.commit()
+    problems = []
+    with live(portal) as base, sync_playwright() as p:
+        for name in browsers(pytestconfig):
+            b = p.__getattribute__(name).launch()
+            for w, h in VIEWPORTS:
+                pg = b.new_page(viewport={"width": w, "height": h})
+                sign_in(pg, base, "student", PW["student"])
+                pg.goto(f"{base}/attempt/{tid}", wait_until="load"); pg.wait_for_timeout(300)
+                boxes = pg.evaluate(INFO_BOXES)
+                kinds = sorted({x["kind"] for x in boxes})
+                if kinds != ["details", "div"]: problems.append((name, w, "expected the information shown once and then 'read it again'", kinds)); pg.close(); continue
+                for x in boxes:
+                    f, s = x["flag"], x["box"]
+                    if not (f[2] <= s[0] or s[2] <= f[0] or f[3] <= s[1] or s[3] <= f[1]): problems.append((name, w, x["kind"], "drawn under 'Flag for review'", f, s))
+                    if x["width"] < x["inner"] - 2: problems.append((name, w, x["kind"], f"squeezed to {x['width']:.0f} of {x['inner']:.0f} px"))
                 pg.close()
             b.close()
     assert not problems, "\n".join(map(str, problems))
