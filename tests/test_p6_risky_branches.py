@@ -210,23 +210,30 @@ def test_a_bad_restore_upload_is_never_staged(portal):
     assert not ok and not os.path.exists(staged)
 
 
-@pytest.mark.parametrize("case", ["no database", "damaged zip", "damaged database", "no accounts", "no settings"])
+INFO = {"backup-info.json": '{"reason": "manual"}'}                # written last by make_backup: 38.0 (V38-B29) refuses a backup without it
+
+
+@pytest.mark.parametrize("case", ["no database", "damaged zip", "damaged database", "no accounts", "no settings", "not finished"])
 def test_verify_backup_refuses_a_backup_that_couldnt_be_restored(tmp_path, case):
     fp = tmp_path / "b.zip"
-    if case == "no database": fp.write_bytes(zip_of({"secret.key": b"k"}))
+    if case == "no database": fp.write_bytes(zip_of({"secret.key": b"k", **INFO}))
+    elif case == "not finished": fp.write_bytes(zip_of({"portal.db": sqlite_bytes(tmp_path, users=3)}))
     elif case == "damaged zip":
-        good = zip_of({"portal.db": sqlite_bytes(tmp_path) * 3}); bad = bytearray(good)
+        good = zip_of({"portal.db": sqlite_bytes(tmp_path) * 3, **INFO}); bad = bytearray(good)
         i = good.find(b"PK\x03\x04") + 60; bad[i:i + 200] = b"\x00" * 200; fp.write_bytes(bytes(bad))
     elif case == "damaged database":
-        raw = bytearray(sqlite_bytes(tmp_path, users=200)); raw[4096 + 100:4096 + 2000] = os.urandom(1900); fp.write_bytes(zip_of({"portal.db": bytes(raw)}))
-    elif case == "no accounts": fp.write_bytes(zip_of({"portal.db": sqlite_bytes(tmp_path, users=0)}))
-    else: fp.write_bytes(zip_of({"portal.db": sqlite_bytes(tmp_path, settings=0)}))
+        raw = bytearray(sqlite_bytes(tmp_path, users=200)); raw[4096 + 100:4096 + 2000] = os.urandom(1900); fp.write_bytes(zip_of({"portal.db": bytes(raw), **INFO}))
+    elif case == "no accounts": fp.write_bytes(zip_of({"portal.db": sqlite_bytes(tmp_path, users=0), **INFO}))
+    else: fp.write_bytes(zip_of({"portal.db": sqlite_bytes(tmp_path, settings=0), **INFO}))
     ok, msg = backup.verify_backup(str(fp))
     assert not ok and msg, (case, msg)
+    reasons = {"no database": ("database is missing",), "damaged zip": ("damaged",), "damaged database": ("integrity", "couldn't be opened"),
+               "no accounts": ("no accounts",), "no settings": ("no accounts or settings",), "not finished": ("wasn't finished",)}[case]
+    assert any(r in msg for r in reasons), (case, msg)                # refused for its own reason, not an earlier one
 
 
 def test_verify_backup_accepts_a_complete_backup_and_notes_missing_keys(tmp_path):
-    fp = tmp_path / "b.zip"; fp.write_bytes(zip_of({"portal.db": sqlite_bytes(tmp_path, users=3)}))
+    fp = tmp_path / "b.zip"; fp.write_bytes(zip_of({"portal.db": sqlite_bytes(tmp_path, users=3), **INFO}))
     ok, msg = backup.verify_backup(str(fp))
     assert ok and "3 accounts" in msg and "secret.key" in msg and "pepper.key" in msg
 

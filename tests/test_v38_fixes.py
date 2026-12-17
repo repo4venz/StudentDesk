@@ -511,3 +511,44 @@ def test_b28_a_data_folder_already_on_this_version_gets_columns_added_to_it_late
     assert c.execute("PRAGMA user_version").fetchone()[0] == _db.LATEST; c.close()
     _db.init(path)
     c = sqlite3.connect(path); assert "started_tzoff" in [r[1] for r in c.execute("PRAGMA table_info(attempts)")]; c.close()
+
+
+# ------------------------------------------------------------------------------------------------ B29 (SD-035): a backup that can't be finished
+def test_b29_any_failure_leaves_no_backup_and_no_database_copy(portal, monkeypatch):
+    """The same make_backup serves Back up now, the daily backup and the backup before an upgrade: a failure anywhere leaves nothing."""
+    import errno, zipfile
+    from studyportal import backup, config
+    p = portal; before = {f["name"] for f in backup.list_backups(p.dir)}
+    real = zipfile.ZipFile.writestr
+    def full(self, name, *a, **k):
+        if name == "backup-info.json": raise OSError(errno.ENOSPC, "No space left on device")      # the very last step
+        return real(self, name, *a, **k)
+    monkeypatch.setattr(zipfile.ZipFile, "writestr", full)
+    with pytest.raises(OSError): backup.make_backup(p.dir, "daily")
+    folder = backup.backups_dir(p.dir)
+    assert {f["name"] for f in backup.list_backups(p.dir)} == before
+    assert not [f for f in os.listdir(folder) if f.endswith(".part")]
+    assert not [f for f in os.listdir(config.paths(p.dir)["uploads"]) if f.startswith("snapshot-")]
+
+
+def test_b29_back_up_now_says_why_in_plain_words(portal, clients, monkeypatch):
+    import errno
+    from studyportal import backup
+    def full(*a, **k): raise OSError(errno.ENOSPC, "No space left on device")
+    monkeypatch.setattr(backup, "_write_backup", full)
+    a = clients["admin"]; r = a.post("/parent/backups", {"csrf": a.csrf("/parent/backups"), "part": "now"})
+    body = main_text(r)
+    assert r.status_code == 200 and "The backup couldn't be finished, so nothing was kept" in body and "free space" in body and "Backup saved" not in body
+
+
+def test_b29_leftovers_of_a_cut_off_backup_are_tidied_once_old(portal):
+    import time
+    from studyportal import backup, config
+    p = portal; folder = backup.backups_dir(p.dir); up = config.paths(p.dir)["uploads"]; os.makedirs(folder, exist_ok=True)
+    old_part = os.path.join(folder, "StudentDesk-backup-20261201-010000-daily.zip.part"); new_part = os.path.join(folder, "StudentDesk-backup-20261216-235900-daily.zip.part")
+    old_snap = os.path.join(up, "snapshot-20261201-010000.db"); mine = os.path.join(folder, "my-notes.zip.part")
+    for fp in (old_part, new_part, old_snap, mine): open(fp, "wb").write(b"x")
+    for fp in (old_part, old_snap, mine): os.utime(fp, (time.time() - 7 * 3600, time.time() - 7 * 3600))
+    backup.make_backup(p.dir, "manual")
+    assert not os.path.exists(old_part) and not os.path.exists(old_snap)
+    assert os.path.exists(new_part) and os.path.exists(mine)          # a backup could still be writing it; and not the portal's own name

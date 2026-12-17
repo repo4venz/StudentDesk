@@ -21,15 +21,46 @@ def backups_dir(data_dir):
     except Exception: pass
     return os.path.join(data_dir, "backups")
 
+def _tidy_leftovers(p, folder, hours=6):
+    """Half-made backup files and database copies left by a backup that was cut off (power cut, crash): removed once they're old enough
+    that no backup can still be writing them. Only the portal's own names."""
+    now = time.time()
+    for d, pat in ((folder, r"(?:StudentDesk|StudyDesk)-backup-[\w-]+\.zip\.part"), (p["uploads"], r"snapshot-\d{8}-\d{6}\.db")):
+        try:
+            for fn in os.listdir(d):
+                fp = os.path.join(d, fn)
+                if re.fullmatch(pat, fn) and now - os.path.getmtime(fp) > hours * 3600: os.remove(fp)
+        except OSError: pass
+
 def make_backup(data_dir, reason="manual", keep=1000):
+    """V38-B29 (SD-035): the zip is written as <name>.zip.part and renamed only once it's complete, so a backup cut off half-way (a full
+    disk, a crash) never appears in the list or passes the check; on any error the part file and the database copy are removed and the
+    error is raised for the caller to explain."""
     p = config.ensure_dirs(data_dir)
     if not os.path.exists(p["db"]): return None
-    name = f"{PREFIX}{_stamp()}-{reason}.zip"; out = os.path.join(backups_dir(data_dir), name)
+    folder = backups_dir(data_dir); _tidy_leftovers(p, folder)
+    name = f"{PREFIX}{_stamp()}-{reason}.zip"; out = os.path.join(folder, name); part = out + ".part"
     tmp = os.path.join(p["uploads"], f"snapshot-{_stamp()}.db")
+    try:
+        _write_backup(p, reason, tmp, part)
+        os.replace(part, out)
+    except BaseException:
+        for fp in (part, tmp):
+            try:
+                if os.path.exists(fp): os.remove(fp)
+            except OSError: pass
+        raise
+    try: os.remove(tmp)
+    except OSError: pass
+    prune(data_dir, keep)
+    return out
+
+def _write_backup(p, reason, tmp, part):
     src = sqlite3.connect(p["db"]); dst = sqlite3.connect(tmp)
-    with dst: src.backup(dst)            # consistent copy even while the portal is running
-    src.close(); dst.close()
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+    try:
+        with dst: src.backup(dst)            # consistent copy even while the portal is running
+    finally: src.close(); dst.close()
+    with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as z:
         z.write(tmp, "portal.db")
         for fn in ("secret.key", "vault.key", "pepper.key"):
             if os.path.exists(os.path.join(p["data"], fn)): z.write(os.path.join(p["data"], fn), fn)
@@ -43,9 +74,6 @@ def make_backup(data_dir, reason="manual", keep=1000):
             for fn in os.listdir(p[folder]):
                 if not fn.startswith("."): z.write(os.path.join(p[folder], fn), f"{folder}/{fn}")
         z.writestr("backup-info.json", json.dumps({"made": datetime.datetime.now().isoformat(), "reason": reason, "version": config.VERSION}))
-    os.remove(tmp)
-    prune(data_dir, keep)
-    return out
 
 def prune(data_dir, keep=30):
     files = list_backups(data_dir)
@@ -141,6 +169,7 @@ def verify_backup(path):
         with zipfile.ZipFile(path) as z:
             names = set(z.namelist())
             if "portal.db" not in names: return False, "the database is missing from the backup"
+            if "backup-info.json" not in names: return False, "the backup wasn't finished (it has no backup-info.json, which is written last)"   # V38-B29
             if z.testzip() is not None: return False, "part of the backup file is damaged"
             missing = [k for k in ("secret.key", "pepper.key") if k not in names]
             with tempfile.TemporaryDirectory() as td:

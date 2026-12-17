@@ -2368,7 +2368,11 @@ def create_app(db_path=None):
         if request.method == "POST":
             f = request.form
             if f.get("part") == "now":
-                path = backup.make_backup(P["data"], "manual"); log("Made a backup"); flash(f"Backup saved: {os.path.basename(path)}", "ok")
+                try: path = backup.make_backup(P["data"], "manual")
+                except Exception as e:                                 # V38-B29: nothing half-made is kept (backup.py); say why in plain words
+                    from . import friendly as _fr
+                    flash(failed("Backup now failed", e, "The backup couldn't be finished, so nothing was kept. " + _fr.why(e) + " Free some space, or choose another backup folder on this page, and try again.")[0], "error")
+                else: log("Made a backup"); flash(f"Backup saved: {os.path.basename(path)}", "ok")
             elif f.get("part") == "delete":
                 names = [n for n in f.getlist("pick") if backup.is_backup_name(n)]
                 have = {b_["name"]: b_["path"] for b_ in backup.list_backups(P["data"])}

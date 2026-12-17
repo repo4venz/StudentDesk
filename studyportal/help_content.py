@@ -150,7 +150,8 @@ art("admin-email-claude", "Shared email and Claude", "admin", "SMTP for notifica
     "(most secure) or saved encrypted; set a daily limit. 'Ask Claude for help' on the Help page uses the same key and its own daily limit.")
 art("admin-backups", "Backups, updates and tests", "admin", "Automatic backups; data kept separate from the program; run_tests.bat before updates.",
     "Data lives in %LOCALAPPDATA%\\StudentDesk (or C:\\ProgramData\\StudentDesk once installed for all users; see Where the data is kept) and is backed up daily, before updates and before deletions. "
-    "Download backups to keep a copy elsewhere; restore from the Backups page. To update, use upgrade_portal as administrator (see Upgrading); run run_tests.bat first to dry-run every feature in temporary folders.")
+    "Download backups to keep a copy elsewhere; restore from the Backups page. A backup only appears in the list once it's complete: if one can't be finished "
+    "(for example the disk is full), nothing half-made is kept, the page says why, and the backup check refuses any backup that wasn't finished. To update, use upgrade_portal as administrator (see Upgrading); run run_tests.bat first to dry-run every feature in temporary folders.")
 
 art("getting-started", "Getting started: what's where", "student", "A quick tour of your menus.",
     "On the left of the top bar: My desk (what to do next), My tests (to do, scheduled, done), My timetable (what to do now) and My progress (charts, what's waiting, what to revise). "

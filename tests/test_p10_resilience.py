@@ -257,7 +257,7 @@ def test_a_lock_that_outlasts_the_wait_shows_a_plain_message_and_saves_nothing_h
 
 
 # ------------------------------------------------------------------------------------------------ the disk fills up during a backup
-@pytest.mark.xfail(strict=True, reason="SD-035 (open for 38.0): a disk filling up during a backup shows a generic error page, leaves a half-written backup in the list that the check calls complete, and leaves its temporary database copy behind")
+# SD-035, fixed in 38.0 (V38-B29)
 def test_a_full_disk_during_a_backup_leaves_no_half_written_backup_and_the_next_one_works(portal, monkeypatch):
     p = portal; a = p.client("admin")
     before = {f["name"] for f in backup.list_backups(p.dir)}
