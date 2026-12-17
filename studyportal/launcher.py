@@ -1,5 +1,5 @@
 """Running the portal in the background: start without a window, show the banner for a while, stop with stop_portal.bat."""
-import datetime, json, os, signal, subprocess, sys, time, urllib.error, urllib.request, ssl
+import datetime, json, os, re, signal, subprocess, sys, time, urllib.error, urllib.request, ssl
 from . import config, db, netsetup
 
 def settings():
@@ -16,6 +16,51 @@ def pid_file(): return os.path.join(config.paths()["data"], "portal.pid")
 def read_pid():
     try: return json.load(open(pid_file()))
     except Exception: return None
+
+def server_pid_file(): return os.path.join(config.paths()["data"], "server.pid")     # written by serve.py at every start (V38-B34)
+
+def listeners(netstat_text, port):
+    """V38-B34: the process ids listening on this TCP port in `netstat -ano` output. A listening socket is the one whose far end is 0.0.0.0:0
+    or [::]:0, which doesn't depend on the language Windows shows the state in ("LISTENING", "ABHÖREN" and so on)."""
+    pids = set()
+    for line in (netstat_text or "").splitlines():
+        f = line.split()
+        if len(f) >= 5 and f[0].upper() == "TCP" and f[1].rsplit(":", 1)[-1] == str(port) and f[2] in ("0.0.0.0:0", "[::]:0") and re.fullmatch(r"[0-9]+", f[-1]):
+            pids.add(int(f[-1]))
+    return pids
+
+def listening_pids(port):
+    """The processes listening on the port on this laptop (Windows), or None when it can't tell."""
+    if os.name != "nt": return None
+    try: return listeners(subprocess.run(["netstat", "-ano"], capture_output=True, text=True, errors="replace", timeout=60).stdout, port)
+    except (OSError, subprocess.SubprocessError): return None
+
+def task_server(port):
+    """V38-B34 (SD-041): the portal's server when start_portal.bat didn't start it (the background task did), as {"pid", "supervisor"}; but only
+    when the process listening on the portal's port is the one server.pid names, so a stale file or another program on the port gives None."""
+    try:
+        with open(server_pid_file(), encoding="utf-8") as f: srv = json.load(f)
+        pid, sup = int(srv.get("pid") or 0), int(srv.get("supervisor") or 0)
+    except (OSError, ValueError, TypeError, AttributeError): return None
+    if not pid or pid not in (listening_pids(port) or ()): return None
+    return {"pid": pid, "supervisor": sup}
+
+def stop_task_server(found, port, scheme, confirm=True):
+    """Stops the server task_server found: its supervisor (run.py) first, with everything it started, or it would start the server again."""
+    if confirm and input("Stop the study portal for everyone at home? Type yes to stop: ").strip().lower() != "yes":
+        print("Not stopped."); return 1
+    for pid in (found["supervisor"], found["pid"]):
+        if pid and alive(pid): subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+    for _ in range(40):
+        if not alive(found["pid"]) and not answering(port, scheme): break
+        time.sleep(0.5)
+    if alive(found["pid"]):
+        print("The portal is running as the background task, and Windows didn't let this window stop it. Right-click stop_portal.bat, choose Run as "
+              "administrator and type yes, or open PowerShell as administrator and run:  Stop-ScheduledTask -TaskName \"Student Desk portal\""); return 1
+    try: os.remove(server_pid_file())
+    except OSError: pass
+    if answering(port, scheme): print("The portal may still be stopping; try again in a minute."); return 1
+    print("The portal has stopped."); return 0
 
 def alive(pid):
     if not pid: return False
@@ -100,6 +145,8 @@ def stop_server(confirm=True):
     info = read_pid()
     if not info or not alive(info.get("pid")):
         if answering(port, scheme):
+            found = task_server(port)                       # V38-B34 (SD-041): the background task's portal, when the process on the port is its server
+            if found: return stop_task_server(found, port, scheme, confirm)
             print("The portal is running, but not from start_portal.bat (it's probably the background task that starts it for every Windows user).\n"
                   "To stop that, open PowerShell as administrator and run:  Stop-ScheduledTask -TaskName \"Student Desk portal\"\n"
                   "(if it was set up before version 38, the task is called \"Study Desk portal\")."); return 1

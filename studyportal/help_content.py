@@ -457,7 +457,7 @@ art("admin-autostart", "Starting at boot for every Windows user", "admin", "inst
     "Run start_portal.bat once, close it, then run install_autostart.bat (right-click > Run as administrator). It first moves a data folder from before version 38 (StudyDesk) into StudentDesk and checks it, copies the data to C:\\ProgramData\\StudentDesk, marks it as machine-wide, "
     "re-protects saved secrets with a key file (Windows' per-user protection can't be read by a background task), restricts the data folder to Administrators and SYSTEM, makes the program folder read-only "
     "for ordinary users (so nobody can change code that runs with system rights), registers the task 'Student Desk portal' (replacing 'Study Desk portal' from earlier versions; upgrades find either name) to start at boot and restart if it stops, and opens the firewall for the home network. "
-    "After that, don't use start_portal.bat. uninstall_autostart.ps1 removes the task and keeps the data.")
+    "After that, don't use start_portal.bat. uninstall_autostart.ps1 removes the task, stops the portal (it says so if the portal is still running) and keeps the data.")
 
 art("admin-database", "Database check and permanent IDs", "admin", "Every subject, topic, test and question has a permanent ID, and the database checks every link.",
     "Subjects (Y7-CHE), topics (Y7-CHE-T002), tests (Y7-CHE-PT-41, or GEN-000123 for tests made by the portal) and questions (Y7-CHE-Q00015) have permanent IDs. A question keeps its ID in every test and across Excel re-uploads "
@@ -504,7 +504,7 @@ art("admin-server", "Starting and stopping the portal", "admin", "start_portal r
     "closing it does NOT stop the portal, so nobody can stop it by accident. Starting it again doesn't start a second copy; it just shows the addresses, or says when the portal running is still an older version "
     "than the one installed (then stop it and start it again). To stop the portal, double-click stop_portal.bat and type yes; if it says Windows didn't let it stop the portal "
     "(the portal was started as administrator), right-click stop_portal.bat and choose Run as administrator. "
-    "If the portal was installed to start at boot for every Windows user (install_autostart), it runs as a Windows task instead: stop that task as administrator. The server's messages go to logs/server.log in the data folder.")
+    "If the portal was installed to start at boot for every Windows user (install_autostart), it runs as a Windows task instead: stop that task as administrator, or run stop_portal.bat as administrator (it stops the task's portal too, once it has checked that the program on the portal's port really is this portal). Stopping the task stops the whole portal. The server's messages go to logs/server.log in the data folder.")
 
 art("settings", "Settings (the gear icon)", "student parent admin", "The gear icon at the top opens one page with every setting you can change.",
     "Press Settings (⚙) at the top of any page. Me: your account, password, 2-step sign-in, sign-in codes and your own email account. Parents also get Family: Claude API key, My children, Timers and the time zone. "
@@ -542,8 +542,8 @@ art("claude-now", "Marking with Claude straight away", "parent", "Mark with Clau
     "On a test's page, or on Evaluate > Evaluate work (tick the work), choose the Claude key and press Mark with Claude now. Automatic uses the child's own key if you saved one, else your key "
     "(and the shared key only if an admin allows it). Claude marks every answer against the mark scheme; the marks, feedback and model answers are saved straight away and Progress is updated.")
 art("uninstall", "Uninstalling and deleting everything", "admin", "uninstall_portal (as administrator) removes the portal and permanently deletes all its data.",
-    "Right-click uninstall_portal.bat > Run as administrator. It asks for a portal admin's username and password and for the word PURGE, then stops the portal, removes the start-up task and firewall rule, "
-    "deletes all data (accounts, results, questions, backups, settings) and finally the program folder. Nothing can be recovered afterwards, except off-site copies you made yourself.")
+    "Right-click uninstall_portal.bat > Run as administrator. It asks for a portal admin's username and password and for the word PURGE, then stops the portal (if it's still running after that, nothing is deleted and it tells you how to stop it), removes the start-up task and firewall rule, "
+    "deletes all data (accounts, results, questions, backups, settings) and finally the program folder. If anything couldn't be deleted, it lists what's left instead of saying everything was removed. Nothing can be recovered afterwards, except off-site copies you made yourself.")
 art("breadcrumbs", "Finding your way: breadcrumbs", "student parent admin", "The line under the top bar shows where you are, for example Home › Tests › Timers.",
     "Click any part of it to go back up. The top bar's left side has your work; the right side has the bell, Settings, Help, your name and Sign out.")
 art("timetable-excel", "Downloading a timetable as Excel", "parent", "Download as Excel (with colours) gives the printable weekly grid plus a list you can edit and upload.",

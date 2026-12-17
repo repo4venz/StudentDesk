@@ -5,7 +5,7 @@ ignored there. When Cloudflare Tunnel is on, a second listener on 127.0.0.1:<tun
 everything arriving on it counts as the internet (studyportal/origin.py). Both run waitress with limits on connections, time-outs and
 request sizes. The development servers are never used: if waitress (or cheroot, for HTTPS) is missing, the portal says so.
 """
-import ipaddress, os, socket, sys, threading
+import datetime, ipaddress, json, os, socket, sys, threading, time
 from studyportal.app import create_app
 from studyportal import db, config, netsetup, origin
 
@@ -34,7 +34,60 @@ def on_this_laptop_only(host):
     try: return ipaddress.ip_address((host or "").strip()).is_loopback
     except ValueError: return False
 
+def server_pid_file(): return os.path.join(config.paths()["data"], "server.pid")
+
+def write_server_pid(host, port):
+    """V38-B34: which process is listening, so manage.py stop-server can stop a portal it didn't start (the background task's) once it has
+    checked that the process on the port really is this one. Written at every start, removed when the server ends."""
+    try: sup = int(config.env("SUPERVISOR_PID") or 0) or None
+    except ValueError: sup = None
+    try:
+        with open(server_pid_file(), "w", encoding="utf-8") as f:
+            json.dump({"pid": os.getpid(), "supervisor": sup, "host": host, "port": port, "version": config.VERSION,
+                       "started": datetime.datetime.now().isoformat(timespec="seconds")}, f)
+    except OSError: pass
+
+def forget_server_pid():
+    """Removes server.pid if it is still this server's (a later start writes its own)."""
+    try:
+        with open(server_pid_file(), encoding="utf-8") as f: mine = json.load(f).get("pid") == os.getpid()
+        if mine: os.remove(server_pid_file())
+    except (OSError, ValueError, AttributeError): pass
+
+def exit_with_supervisor(pid=None, on_gone=None, poll=1.0):
+    """V38-B34 (SD-041): ends this server as soon as the supervisor that started it (run.py) ends, however it ends. Stopping the background
+    task ends only the process the task started; on Windows the venv's python.exe lets run.py's children (this server and its own launcher)
+    out of the job that would end them with it, so the server kept listening. Returns the watching thread, or None without a supervisor."""
+    if pid is None: pid = config.env("SUPERVISOR_PID")
+    try: pid = int(pid)
+    except (TypeError, ValueError): return None
+    if pid <= 0: return None
+    if on_gone is None:
+        def on_gone(): forget_server_pid(); os._exit(0)
+    def watch():
+        if os.name == "nt":
+            import ctypes
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.OpenProcess.restype = ctypes.c_void_p; k32.OpenProcess.argtypes = (ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32)
+            k32.WaitForSingleObject.restype = ctypes.c_uint32; k32.WaitForSingleObject.argtypes = (ctypes.c_void_p, ctypes.c_uint32)
+            h = k32.OpenProcess(0x00100000, False, pid)                      # SYNCHRONIZE: enough to wait for it to end
+            if not h:
+                if ctypes.get_last_error() != 87: return                   # not "no such process" (access denied, say): can't watch it, so keep serving
+            elif k32.WaitForSingleObject(h, 0xFFFFFFFF) != 0: return       # returns 0 (WAIT_OBJECT_0) when the supervisor has ended
+        elif os.getppid() == pid:
+            while os.getppid() == pid: time.sleep(poll)                    # the parent went: this process was handed to another one
+        else:
+            while True:
+                try: os.kill(pid, 0)
+                except ProcessLookupError: break
+                except PermissionError: pass
+                time.sleep(poll)
+        on_gone()
+    t = threading.Thread(target=watch, daemon=True, name="supervisor-watch"); t.start()
+    return t
+
 def main():
+    exit_with_supervisor()                         # V38-B34 (SD-041): never outlive run.py, whatever stops it
     app = create_app()
     p = config.paths(); con = db.connect(p["db"]); s = db.get_settings(con, p["db"])
     host = s.get("bind_host") or "0.0.0.0"; port = int(os.environ.get("PORTAL_PORT") or s.get("port") or 5000)
@@ -74,16 +127,20 @@ def main():
     if tunnel:
         threading.Thread(target=waitress.serve, kwargs=dict(app=Listener(app, "tunnel"), host="127.0.0.1", port=tunnel, **LIMITS), daemon=True, name="tunnel-listener").start()
     lan = Listener(app, "lan")
-    if https:
-        from cheroot import wsgi
-        from cheroot.ssl.builtin import BuiltinSSLAdapter
-        server = wsgi.Server((host, port), lan, numthreads=LIMITS["threads"], request_queue_size=LIMITS["backlog"], timeout=LIMITS["channel_timeout"],
-                             max=2 * LIMITS["threads"], accepted_queue_size=LIMITS["connection_limit"], server_name="Student Desk")
-        server.ssl_adapter = BuiltinSSLAdapter(s["cert_file"], s["key_file"])
-        try: server.start()
-        finally: server.stop()
-    else:
-        waitress.serve(lan, host=host, port=port, **LIMITS)
+    write_server_pid(host, port)                   # V38-B34: lets manage.py stop-server stop a portal it didn't start, once it's sure it's this one
+    try:
+        if https:
+            from cheroot import wsgi
+            from cheroot.ssl.builtin import BuiltinSSLAdapter
+            server = wsgi.Server((host, port), lan, numthreads=LIMITS["threads"], request_queue_size=LIMITS["backlog"], timeout=LIMITS["channel_timeout"],
+                                 max=2 * LIMITS["threads"], accepted_queue_size=LIMITS["connection_limit"], server_name="Student Desk")
+            server.ssl_adapter = BuiltinSSLAdapter(s["cert_file"], s["key_file"])
+            try: server.start()
+            finally: server.stop()
+        else:
+            waitress.serve(lan, host=host, port=port, **LIMITS)
+    finally:
+        forget_server_pid()
 
 if __name__ == "__main__":
     main()

@@ -23,7 +23,7 @@ if ($LASTEXITCODE -ne 0) { Write-Host "The data folder couldn't be moved into St
 New-Item -ItemType Directory -Force -Path $Data | Out-Null
 if ((Test-Path (Join-Path $Old "portal.db")) -and -not (Test-Path (Join-Path $Data "portal.db"))) {
     Write-Host "Copying the portal's data to $Data ..."
-    Copy-Item -Path (Join-Path $Old "*") -Destination $Data -Recurse -Force -Exclude "migration.json", "portal.pid", "*.lock"
+    Copy-Item -Path (Join-Path $Old "*") -Destination $Data -Recurse -Force -Exclude "migration.json", "portal.pid", "server.pid", "*.lock"
 }
 # 2. re-protect saved secrets (email password, API keys) so the background task can read them
 $env:STUDENTDESK_DATA = $Data

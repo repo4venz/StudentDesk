@@ -645,3 +645,156 @@ def test_b33_a_second_written_fix_at_the_same_moment_gets_the_plain_message_and_
     assert "already been fixed or its answer shown" in text(s.get(r.headers["Location"]))
     assert p.one("SELECT COUNT(*) FROM corrections WHERE attempt_id = ? AND question_id = ?", (tid, qid))[0] == 1
     assert p.one("SELECT COUNT(*) FROM notifications")[0] == notices                # no second 'fixed an answer' notice from the lost request
+
+
+# ------------------------------------------------------------------------------------------------ B34 (SD-041): stopping the background task stops the whole portal
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def test_b34_the_server_ends_as_soon_as_its_supervisor_ends():
+    import subprocess, sys, threading
+    import serve
+    sup = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+    gone = threading.Event()
+    try:
+        assert serve.exit_with_supervisor(sup.pid, on_gone=gone.set, poll=0.1) is not None
+        assert not gone.wait(1.5), "the server must keep serving while its supervisor runs"
+        sup.kill(); sup.wait(timeout=30)                                  # ended the way stopping a task ends it
+        assert gone.wait(15), "the server must end as soon as its supervisor ends"
+    finally:
+        if sup.poll() is None: sup.kill()
+
+
+def test_b34_a_server_started_without_a_supervisor_watches_nothing(monkeypatch):
+    import serve
+    for k in ("STUDENTDESK_SUPERVISOR_PID", "STUDYDESK_SUPERVISOR_PID"): monkeypatch.delenv(k, raising=False)
+    never = lambda: pytest.fail("a server nobody supervises must not end by itself")
+    assert serve.exit_with_supervisor(on_gone=never) is None
+    assert serve.exit_with_supervisor("not-a-number", on_gone=never) is None and serve.exit_with_supervisor(0, on_gone=never) is None
+
+
+def test_b34_run_py_tells_the_server_which_process_is_its_supervisor(monkeypatch):
+    import run
+    seen = {}
+
+    class Child:
+        def __init__(self, args, env=None, **k): seen.update(args=args, env=env)
+        def wait(self): return 0                                           # the server ended normally, so run.py ends too
+    monkeypatch.setattr(run.subprocess, "Popen", Child)
+    run.main()
+    assert seen["args"][-1].endswith("serve.py") and seen["env"]["STUDENTDESK_SUPERVISOR_PID"] == str(os.getpid())
+
+
+def test_b34_listeners_are_read_from_netstat_whatever_language_windows_uses():
+    from studyportal import launcher
+    out = "\n".join(["Aktive Verbindungen", "", "  Proto  Lokale Adresse         Remoteadresse          Status           PID",
+                     "  TCP    0.0.0.0:5057           0.0.0.0:0              ABHÖREN          4242",
+                     "  TCP    127.0.0.1:5057         127.0.0.1:61000        HERGESTELLT      4242",
+                     "  TCP    127.0.0.1:61000        127.0.0.1:5057         HERGESTELLT      777",
+                     "  TCP    0.0.0.0:50570          0.0.0.0:0              ABHÖREN          888",
+                     "  TCP    [::]:5057              [::]:0                 ABHÖREN          4243",
+                     "  UDP    0.0.0.0:5057           *:*                                     999"])
+    assert launcher.listeners(out, 5057) == {4242, 4243}
+    assert launcher.listeners("", 5057) == set() and launcher.listeners(None, 5057) == set()
+
+
+def task_portal(tmp_path, monkeypatch, listening, refuse=False):
+    """A portal answering on 5999 that start_portal.bat didn't start (no portal.pid), whose serve.py wrote server.pid (process 4242, supervisor 4141)."""
+    import json, types
+    from studyportal import config, launcher
+    monkeypatch.setattr(config, "DATA_DIR", str(tmp_path)); monkeypatch.setenv("PORTAL_PORT", "5999")
+    with open(os.path.join(str(tmp_path), "server.pid"), "w") as f: json.dump({"pid": 4242, "supervisor": 4141, "port": 5999}, f)
+    state, calls = {"up": True}, []
+
+    def run(args, **k):
+        calls.append(list(args))
+        if not refuse: state["up"] = False
+        return types.SimpleNamespace(returncode=128 if refuse else 0, stdout="", stderr="ERROR: Access is denied." if refuse else "")
+    monkeypatch.setattr(launcher.subprocess, "run", run)
+    monkeypatch.setattr(launcher, "alive", lambda pid: state["up"] and pid in (4242, 4141))
+    monkeypatch.setattr(launcher, "answering", lambda *a, **k: state["up"])
+    monkeypatch.setattr(launcher, "listening_pids", lambda port: listening)
+    monkeypatch.setattr(launcher.time, "sleep", lambda s: None)
+    return calls
+
+
+@pytest.mark.parametrize("listening", [{9999}, set(), None], ids=["another-program", "nobody", "cannot-tell"])
+def test_b34_a_stale_server_pid_never_stops_another_program(tmp_path, monkeypatch, capsys, listening):
+    from studyportal import launcher
+    calls = task_portal(tmp_path, monkeypatch, listening)
+    assert launcher.stop_server(confirm=False) == 1
+    assert "Stop-ScheduledTask" in capsys.readouterr().out
+    assert not [c for c in calls if c and c[0] == "taskkill"], "nothing may be stopped unless the process on the port is the one server.pid names"
+
+
+def test_b34_stop_server_stops_the_background_tasks_portal_supervisor_first(tmp_path, monkeypatch, capsys):
+    from studyportal import launcher
+    calls = task_portal(tmp_path, monkeypatch, {4242})
+    assert launcher.stop_server(confirm=False) == 0
+    assert "The portal has stopped." in capsys.readouterr().out
+    assert calls[0] == ["taskkill", "/PID", "4141", "/T", "/F"], "run.py first, with everything it started, or it would start the server again"
+    assert not os.path.exists(os.path.join(str(tmp_path), "server.pid"))
+
+
+def test_b34_stop_server_asks_first_and_says_when_windows_refuses(tmp_path, monkeypatch, capsys):
+    import builtins
+    from studyportal import launcher
+    calls = task_portal(tmp_path, monkeypatch, {4242}, refuse=True)
+    monkeypatch.setattr(builtins, "input", lambda prompt="": "no")
+    assert launcher.stop_server(confirm=True) == 1 and "Not stopped." in capsys.readouterr().out and not calls
+    assert launcher.stop_server(confirm=False) == 1
+    out = capsys.readouterr().out
+    assert calls and "administrator" in out and "stop_portal.bat" in out and "has stopped" not in out
+    assert os.path.exists(os.path.join(str(tmp_path), "server.pid")), "kept while the portal still runs, so the next try can find it"
+
+
+def test_b34_server_pid_is_never_copied_to_a_new_data_folder(tmp_path):
+    from studyportal import datafolder
+    src = tmp_path / "StudyDesk"; (src / "media").mkdir(parents=True)
+    (src / "server.pid").write_text("{}"); (src / "portal.pid").write_text("{}"); (src / "media" / "a.png").write_bytes(b"x")
+    files = [f for f, _ in datafolder._walk(str(src))[1]]
+    assert os.path.join("media", "a.png") in files and "server.pid" not in files and "portal.pid" not in files
+    assert '"server.pid"' in open(os.path.join(HERE, "install_autostart.ps1"), encoding="utf-8").read()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the background task, netstat and taskkill are Windows")
+def test_b34_stop_server_stops_a_portal_started_like_the_background_task(tmp_path):
+    import json, socket, subprocess, sys, time
+    from studyportal import launcher
+    data = tmp_path / "data"; data.mkdir()
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+    env = dict(os.environ, STUDENTDESK_DATA=str(data), STUDYDESK_DATA=str(data), PYTHONDONTWRITEBYTECODE="1", STUDYDESK_NO_THREADS="1")
+    made = subprocess.run([sys.executable, "-c",
+                           "import os, sys; sys.path.insert(0, os.getcwd()); from studyportal.app import create_app; from studyportal import db; "
+                           "p = os.path.join(os.environ['STUDYDESK_DATA'], 'portal.db'); create_app(p); c = db.connect(p); "
+                           f"db.set_setting(c, 'port', '{port}', p); db.set_setting(c, 'bind_host', '127.0.0.1', p); c.commit()"],
+                          cwd=HERE, env=env, capture_output=True, text=True, timeout=300)
+    assert made.returncode == 0, made.stderr[-800:]
+    top = subprocess.Popen([sys.executable, os.path.join(HERE, "run.py")], cwd=HERE, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)   # what the task runs
+    try:
+        for _ in range(120):
+            if launcher.answering(port) and (data / "server.pid").exists(): break
+            time.sleep(0.5)
+        else:
+            pytest.fail("the portal didn't start")
+        srv = json.loads((data / "server.pid").read_text(encoding="utf-8"))
+        assert srv["pid"] in launcher.listening_pids(port) and srv["supervisor"] and not (data / "portal.pid").exists()
+        r = subprocess.run([sys.executable, "manage.py", "stop-server", "--yes"], cwd=HERE, env=env, capture_output=True, text=True, timeout=120)
+        assert r.returncode == 0 and "The portal has stopped." in r.stdout, r.stdout + r.stderr
+        top.wait(timeout=30)                                               # the task's own process ends too, so the task shows as stopped
+        assert not launcher.answering(port) and not launcher.alive(srv["pid"]) and not (data / "server.pid").exists()
+    finally:
+        if top.poll() is None: subprocess.run(["taskkill", "/PID", str(top.pid), "/T", "/F"], capture_output=True)
+
+
+def test_b34_the_uninstall_scripts_check_the_portal_really_stopped():
+    def read(n): return open(os.path.join(HERE, n), encoding="utf-8").read()
+    ua = read("uninstall_autostart.ps1")
+    stop, check = ua.index("stop-server --yes"), ua.index("server-status")
+    assert ua.index("Unregister-ScheduledTask") < stop < check < ua.index("but it is still running now") < ua.index('Write-Host "The portal no longer starts at boot. Its data')
+    up = read("uninstall_portal.ps1")
+    check, refuse = up.index("server-status"), up.index("so nothing has been deleted")
+    assert check < refuse < up.index("Unregister-ScheduledTask") and refuse < up.index("purge-data") and refuse < up.index("Remove-Item")
+    done = up.index('"Student Desk has been removed from this laptop, with all its data."')
+    tail = up[up.index("purge-data"):done]
+    assert "$Left = @($Places | Where-Object { Test-Path $_ }" in tail and "$Kept" in tail and "if ($Left.Count)" in tail and "exit 1" in tail

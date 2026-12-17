@@ -24,6 +24,12 @@ def free_port():
     s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close(); return port
 
 
+def running(c):
+    """True while the process is still there (a process that ends between two questions to psutil counts as ended)."""
+    try: return c.is_running() and c.status() != psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess: return False
+
+
 def answering(port):
     try: urllib.request.urlopen(f"http://127.0.0.1:{port}/login", timeout=2); return True
     except urllib.error.HTTPError: return True
@@ -31,7 +37,7 @@ def answering(port):
 
 
 @pytest.mark.skipif(os.name != "nt", reason="the background task and the venv launcher are Windows behaviour")
-@pytest.mark.xfail(strict=True, reason="SD-041 (open for 38.0): ending the process the background task started leaves serve.py running on the portal's port")
+# SD-041, fixed in 38.0 (V38-B34)
 def test_ending_the_process_the_background_task_started_stops_the_portal(tmp_path):
     data = tmp_path / "data"; data.mkdir(); port = free_port()
     env = dict(os.environ, STUDYDESK_DATA=str(data), PYTHONDONTWRITEBYTECODE="1", STUDYDESK_NO_THREADS="1")
@@ -54,11 +60,11 @@ def test_ending_the_process_the_background_task_started_stops_the_portal(tmp_pat
         family = psutil.Process(top.pid).children(recursive=True)
         assert any("serve.py" in " ".join(c.cmdline()) for c in family), [c.cmdline() for c in family]
         top.kill()                                                         # Stop-ScheduledTask: TerminateProcess on the process the task started
-        for _ in range(40):
-            if not answering(port): break
+        for _ in range(40):                                                # the same 20 seconds for the port and for every process to end
+            left = [c for c in family if running(c)]
+            if not answering(port) and not left: break
             time.sleep(0.5)
-        left = [c for c in family if c.is_running() and c.status() != psutil.STATUS_ZOMBIE]
-        assert not answering(port) and not left, f"still answering on {port}; still running: {[(c.pid, c.name()) for c in left]}"
+        assert not answering(port) and not left, f"still answering on {port}; still running: {[c.pid for c in left]}"
     finally:
         for c in family + [psutil.Process(top.pid)] if psutil.pid_exists(top.pid) else family:
             try: c.kill()

@@ -4,7 +4,7 @@ import os, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 def main(stdout=None, child=None):
-    env = dict(os.environ, STUDENTDESK_SUPERVISED="1")
+    env = dict(os.environ, STUDENTDESK_SUPERVISED="1", STUDENTDESK_SUPERVISOR_PID=str(os.getpid()))   # V38-B34: serve.py ends when this process ends
     crashes = 0
     while True:
         started = time.time()

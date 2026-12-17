@@ -11,12 +11,16 @@ $Pw = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropService
 if (Test-Path $Py) { $Pw | & $Py manage.py verify-admin --user $User --password-stdin; if ($LASTEXITCODE -ne 0) { exit 1 } }
 $Word = Read-Host "Type PURGE to delete everything"
 if ($Word -ne "PURGE") { Write-Host "Nothing was deleted."; exit 1 }
-# 1. stop the portal
-foreach ($T in @("Student Desk portal", "Study Desk portal")) {          # its name since 38.0, and the one before
-    Get-ScheduledTask -TaskName $T -ErrorAction SilentlyContinue | Stop-ScheduledTask -ErrorAction SilentlyContinue
-    Unregister-ScheduledTask -TaskName $T -Confirm:$false -ErrorAction SilentlyContinue
+# 1. stop the portal, however it was started. Nothing is deleted while it still runs (V38-B34, SD-041: stopping the task could leave its server running)
+$Tasks = @("Student Desk portal", "Study Desk portal") | ForEach-Object { Get-ScheduledTask -TaskName $_ -ErrorAction SilentlyContinue }   # its name since 38.0, and the one before
+foreach ($T in $Tasks) { Stop-ScheduledTask -TaskName $T.TaskName -ErrorAction SilentlyContinue }
+if (Test-Path $Py) {
+    & $Py manage.py stop-server --yes | Out-Null
+    $Running = $true
+    for ($i = 0; $i -lt 15; $i++) { & $Py manage.py server-status | Out-Null; if ($LASTEXITCODE -ne 0) { $Running = $false; break }; Start-Sleep -Seconds 2 }
+    if ($Running) { Write-Host "The portal is still running, so nothing has been deleted. Stop it (stop_portal.bat as administrator), then run this again." -ForegroundColor Red; exit 1 }
 }
-if (Test-Path $Py) { & $Py manage.py stop-server --yes | Out-Null }
+foreach ($T in $Tasks) { Unregister-ScheduledTask -TaskName $T.TaskName -Confirm:$false -ErrorAction SilentlyContinue }
 # 2. delete the data: StudentDesk (38.0 on) and StudyDesk (before), for all users and for this user, and copies set aside by a move or rollback
 $Places = foreach ($B in @($env:ProgramData, $env:LOCALAPPDATA)) { foreach ($N in @("StudentDesk", "StudyDesk")) {
   Join-Path $B $N; Get-ChildItem -Path $B -Directory -Filter "$N (*" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName } } }
@@ -27,9 +31,19 @@ foreach ($D in $Places) {
     if (Test-Path $D) { Remove-Item $D -Recurse -Force -ErrorAction SilentlyContinue }
   }
 }
+$Left = @($Places | Where-Object { Test-Path $_ } | Select-Object -Unique)          # checked, not assumed (SD-041)
 foreach ($V in @("STUDENTDESK_DATA", "STUDENTDESK_MACHINE", "STUDYDESK_DATA", "STUDYDESK_MACHINE")) { [Environment]::SetEnvironmentVariable($V, $null, "Machine") }
-# 3. remove the firewall rule and, last, the program folder itself
+# 3. remove the firewall rule and, last, the program folder itself: everything in it now except the .bat files (Windows may still be reading the one
+#    that started this), the rest a few seconds after this window closes. If anything couldn't be deleted, say so instead of saying it all went.
 netsh advfirewall firewall delete rule name="Study portal" | Out-Null
 Set-Location $env:TEMP
+Get-ChildItem -LiteralPath $App -Force -ErrorAction SilentlyContinue | Where-Object { $_.Extension -ne ".bat" } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+$Kept = @(Get-ChildItem -LiteralPath $App -Force -ErrorAction SilentlyContinue | Where-Object { $_.Extension -ne ".bat" })
 Start-Process cmd.exe -ArgumentList "/c timeout /t 3 >nul & rmdir /s /q `"$App`"" -WindowStyle Hidden
+if ($Kept.Count) { $Left += $App }
+if ($Left.Count) {
+    Write-Host "Not everything could be deleted (a program may still be using it). Restart the laptop, then delete these folders yourself as administrator:" -ForegroundColor Red
+    $Left | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+    exit 1
+}
 Write-Host "Student Desk has been removed from this laptop, with all its data." -ForegroundColor Green

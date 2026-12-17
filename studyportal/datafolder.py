@@ -103,7 +103,7 @@ def _walk(src):
         dirs[:] = kept
         for n in names:
             full = os.path.join(root, n); rel = os.path.normpath(os.path.join(rel_root, n))
-            if rel_root == "." and (n in DB_FILES or n in (NOTE, MARKER, "portal.pid") or n.endswith(".lock")): continue
+            if rel_root == "." and (n in DB_FILES or n in (NOTE, MARKER, "portal.pid", "server.pid") or n.endswith(".lock")): continue
             if _is_link(full): links.append(rel); continue
             files.append((rel, os.path.getsize(full)))
     return folders, files, links
