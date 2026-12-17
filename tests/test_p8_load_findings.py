@@ -125,3 +125,42 @@ def test_the_admin_home_reads_the_error_log_at_most_once_per_view(portal, monkey
     monkeypatch.setattr(problems, "entries", counting)
     assert s.get("/admin").status_code == 200
     assert len(reads) <= 1, f"one view of the admin home read the error log {len(reads)} times: {reads}"
+
+# SD-046: the Security page (GET /parent/security, admin and auditor) runs AuditLog.verify() on every view, which reads and
+# re-hashes every line of every day the audit log keeps (182 days by default), and then reads the log backwards twice more for
+# the latest security and firewall events. Every request is one audit line (about 800 bytes), so the page slows down as the
+# portal is used: on the local copy on 17 Dec, 94 MB / 118,000 lines took 4.8 s to check with nothing else running, and the page
+# took 15-16 s per view (16 s median under the 2-hour soak, 27 s p95), holding one of waitress's 10 threads meanwhile.
+AUDIT_ROW = re.compile(r'<li class="(ok|todo)"><span class="pen">[^<]*</span> Audit log intact')
+
+
+def audit_log_row(s, r):
+    m = AUDIT_ROW.search(s.text(r)); assert m, "the Security page no longer shows the 'Audit log intact' check"
+    return m.group(1)
+
+
+@pytest.mark.xfail(strict=True, reason="SD-046 (open for 38.0): the Security page re-checks the whole audit log's hash chain on every view")
+def test_the_security_page_doesnt_recheck_the_whole_audit_log_on_every_view(portal, monkeypatch):
+    from studyportal import audit
+    p = portal; aud = p.app.config["AUDIT"]
+    busy_day = timekeeper.today().isoformat()
+    for i in range(1000):                                          # a busy day of heartbeats
+        aud.write(category="request", action="POST heartbeat", detail="40 ms", status=200, user="student", role="student", method="POST", path=f"/attempt/{i}/heartbeat")
+    monkeypatch.setitem(timekeeper.STATE, "offset", (timekeeper.STATE.get("offset") or 0) + 86400)   # the next day: that day's log is closed
+    monkeypatch.setitem(timekeeper.STATE, "apply", True)
+    assert timekeeper.today().isoformat() > busy_day
+    s = p.client("admin")
+    r = s.get("/parent/security")                                  # the first view may check the whole log
+    assert r.status_code == 200 and audit_log_row(s, r) == "ok"
+    hashed = []
+    real = audit.AuditLog.digest
+    monkeypatch.setattr(audit.AuditLog, "digest", staticmethod(lambda prev, e: hashed.append(1) or real(prev, e)))
+    r = s.get("/parent/security")
+    assert r.status_code == 200 and audit_log_row(s, r) == "ok"
+    assert len(hashed) <= 50, f"the second view of the Security page hashed {len(hashed)} audit lines again, though only a few were added since the first"
+    fp = aud.files(busy_day, busy_day)[0]
+    with open(fp, encoding="utf-8", newline="") as f: lines = f.readlines()
+    lines[100] = lines[100].replace('"40 ms"', '"41 ms"')         # someone edits a closed day's line
+    with open(fp, "w", encoding="utf-8", newline="") as f: f.writelines(lines)
+    r = s.get("/parent/security")
+    assert r.status_code == 200 and audit_log_row(s, r) == "todo", "an edited line in a closed day's audit log is no longer reported on the Security page"
