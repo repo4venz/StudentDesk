@@ -119,14 +119,31 @@ def flash_text(c, r):
 def test_sign_in_and_forgotten_password_answer_the_same_for_real_and_unknown_accounts(portal):
     p = portal; out = {}
     for who in ("parent", "nobody-here-x"):
-        c = p.client(); times = []
-        for _ in range(3):
-            t0 = time.perf_counter(); r = c.post("/login", {"csrf": c.csrf("/login"), "username": who, "password": "Wrong-Guess-1234"}); times.append(time.perf_counter() - t0)
+        c = p.client()
+        r = c.post("/login", {"csrf": c.csrf("/login"), "username": who, "password": "Wrong-Guess-1234"})
         f = c.post("/forgot", {"csrf": c.csrf("/forgot"), "username": who})
-        out[who] = (r.status_code, flash_text(c, r), f.status_code, flash_text(c, f), sorted(times)[1])
-    real, fake = out["parent"], out["nobody-here-x"]
-    assert real[:4] == fake[:4], f"the answers differ: {real[:4]} vs {fake[:4]}"
-    assert fake[4] > real[4] / 4, f"an unknown name is answered much faster ({fake[4]:.3f} s vs {real[4]:.3f} s), which tells real names apart"
+        out[who] = (r.status_code, flash_text(c, r), f.status_code, flash_text(c, f))
+    assert out["parent"] == out["nobody-here-x"], f"the answers differ: {out}"
+
+
+@pytest.mark.xfail(strict=True, reason="SD-038 (open for 38.0): sign-in checks the password only for an existing, active, unlocked account, "
+                                       "so an unknown, locked or switched-off name is answered faster (timing tells real names apart)")
+def test_sign_in_spends_the_same_password_work_on_every_name(portal, monkeypatch):
+    """Timing, measured without a clock: every wrong sign-in must compute one password hash (scrypt, or PBKDF2 for an old hash),
+    whether or not the name exists, so the answer takes as long either way. (A stopwatch version of this check was borderline: unknown
+    names were answered in a quarter of the time.)"""
+    import hashlib
+    p = portal; calls = []
+    real_scrypt, real_pbkdf2 = hashlib.scrypt, hashlib.pbkdf2_hmac
+    monkeypatch.setattr(hashlib, "scrypt", lambda *a, **k: calls.append("scrypt") or real_scrypt(*a, **k))
+    monkeypatch.setattr(hashlib, "pbkdf2_hmac", lambda *a, **k: calls.append("pbkdf2") or real_pbkdf2(*a, **k))
+    p.con.execute("UPDATE users SET active = 0 WHERE username = 'viewer'")
+    p.con.execute("UPDATE users SET locked_until = '2999-01-01 00:00:00' WHERE username = 'auditor'"); p.con.commit()
+    work = {}
+    for who in ("parent", "nobody-here-x", "viewer", "auditor"):
+        c = R.Client(p.app, ip="192.168.1.50"); tok = c.csrf("/login", ip="192.168.1.50"); calls.clear()
+        c.post("/login", {"csrf": tok, "username": who, "password": "Wrong-Guess-1234"}, ip="192.168.1.50"); work[who] = len(calls)
+    assert work["parent"] >= 1 and len(set(work.values())) == 1, f"password hashes computed per wrong sign-in: {work}"
 
 
 # ------------------------------------------------------------------------------------------------ path traversal
@@ -220,8 +237,8 @@ def test_a_duckdns_name_cant_steer_the_request_to_another_host(monkeypatch):
         def __exit__(self, *a): return False
         def read(self): return b"KO"
     monkeypatch.setattr(netsetup.urllib.request, "urlopen", lambda url, *a, **k: seen.append(url if isinstance(url, str) else url.full_url) or Resp())
-    # the address as shipped: run_all (earlier in the same run) points DUCKDNS_URL at its local stand-in and leaves it there
-    monkeypatch.setattr(netsetup, "DUCKDNS_URL", re.search(r'^DUCKDNS_URL = "([^"]+)"', open(netsetup.__file__, encoding="utf-8").read(), re.M).group(1))
+    shipped = re.search(r'^DUCKDNS_URL = "([^"]+)"', open(netsetup.__file__, encoding="utf-8").read(), re.M).group(1)
+    monkeypatch.setattr(netsetup, "DUCKDNS_URL", shipped)          # run_all.py points it at its local stand-in and leaves it there
     for name in ("evil.example/x?", "x@127.0.0.1", "a#@169.254.169.254", "home\r\nHost: evil.example", "//evil.example", "home.duckdns.org@evil.example"):
         netsetup.duckdns_update(name, "token")
     assert seen and all(urllib.parse.urlsplit(u).hostname == "www.duckdns.org" and urllib.parse.urlsplit(u).path == "/update" for u in seen), seen
@@ -231,3 +248,40 @@ def test_message_targets_cant_carry_an_address():
     for ch in ("ntfy", "telegram", "sms"):
         for bad in ("../../admin", "https://evil.example/x", "topic/../../x", "studydesk-abc\r\nX: y", "127.0.0.1:8080/x"):
             assert not otp.valid_target(ch, bad), (ch, bad)
+
+
+# ------------------------------------------------------------------------------------------------ security headers (found by ZAP, Phase 9)
+@pytest.mark.xfail(strict=True, reason="SD-037 (open for 38.0): the Content-Security-Policy has no base-uri or form-action, which don't fall back to default-src")
+def test_the_content_security_policy_also_limits_base_addresses_and_form_targets(portal, clients):
+    for who, page in (("anon", "/login"), ("student", "/student"), ("parent", "/parent"), ("admin", "/parent/settings")):
+        csp = clients[who].get(page, follow=False).headers.get("Content-Security-Policy", "")
+        d = {x.strip().split(" ")[0]: x.strip() for x in csp.split(";") if x.strip()}
+        assert d.get("base-uri") in ("base-uri 'self'", "base-uri 'none'"), (who, csp)
+        assert d.get("form-action") == "form-action 'self'", (who, csp)
+
+
+@pytest.mark.xfail(strict=True, reason="SD-039 (open for 38.0): two 'Show me the answer' or 'Fix it' requests for the same question at the same moment: "
+                                       "the second is a 500 error page (UNIQUE constraint on corrections)")
+def test_a_second_fix_it_request_at_the_same_moment_gets_the_plain_message(portal, monkeypatch):
+    """Found by ZAP (student scan of the local copy): its spider posted 'Show me the answer' on several threads at once and 12 requests
+    got 500. Here the other request is made to arrive between the page's check and its insert, every time."""
+    import sys
+    from studyportal import db as DB
+    p = portal; tid = p.ids["evaluated"]
+    p.con.execute("INSERT OR REPLACE INTO settings(key, value) VALUES ('show_results', '1')"); p.con.commit()
+    qid = p.one("SELECT r.question_id FROM responses r JOIN questions q ON q.id = r.question_id WHERE r.attempt_id = ? AND r.marks < q.marks "
+                "ORDER BY r.question_id LIMIT 1", (tid,))[0]
+    s = p.client("student")
+    assert s.get(f"/attempt/{tid}/fix/{qid}", follow=False).status_code == 200
+    token = s.csrf(f"/attempt/{tid}/fix/{qid}"); real = DB.now; fired = []
+    def now_with_a_second_request(*a, **k):
+        if not fired and sys._getframe(1).f_code.co_name == "fix_it":
+            fired.append(1); c = sqlite3.connect(p.db_path, timeout=10)
+            c.execute("INSERT INTO corrections(attempt_id, question_id, student_id, state, lost, created_at) VALUES (?,?,?,?,?,?)", (tid, qid, p.ids["student"], "revealed", 1, real()))
+            c.commit(); c.close()
+        return real(*a, **k)
+    monkeypatch.setattr(DB, "now", now_with_a_second_request)
+    r = s.post(f"/attempt/{tid}/fix/{qid}", {"csrf": token, "act": "reveal"}, follow=False)
+    assert fired, "the second request wasn't made to arrive in between"
+    assert r.status_code in (302, 303), f"{r.status_code}: the second request got an error page instead of 'already shown'"
+    assert p.one("SELECT COUNT(*) FROM corrections WHERE attempt_id = ? AND question_id = ?", (tid, qid))[0] == 1

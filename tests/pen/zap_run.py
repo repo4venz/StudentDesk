@@ -107,9 +107,7 @@ def main(role, out):
         r = s.get(BASE + "/login"); s.post(BASE + "/login", data={"csrf": csrf(r.text), "username": "zap.nobody", "password": "not-a-password"})
         r = s.get(BASE + "/forgot"); s.post(BASE + "/forgot", data={"csrf": csrf(r.text), "username": "zap.nobody"})
     else:
-        user, pw = {"student": lambda: (acc["students"][0]["username"], acc["students"][0]["password"]),
-                    "parent": lambda: (acc["parents"][0]["username"], acc["parents"][0]["password"]),
-                    "admin": lambda: (acc["admin"]["username"], acc["admin"]["password"])}[role]()
+        user, pw = next(iter(acc[{"student": "students", "parent": "parents", "admin": "admin"}[role]].items()))     # {username: password}
         cookie = sign_in(s, user, pw)
         z("replacer/action/addRule", description=f"session-{role}", enabled="true", matchType="REQ_HEADER", matchRegex="false",
           matchString="Cookie", replacement=f"session={cookie}", initiators="")
