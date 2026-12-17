@@ -454,3 +454,60 @@ def test_b19_the_preview_takes_the_write_lock_and_keeps_nothing(portal, clients,
     r = clients["parent"].get(f"/parent/set-test/preview?what=t:{tid}&kind=quiz")
     assert r.status_code == 200 and r.get_json()["ok"] is True and calls
     assert portal.one("SELECT COUNT(*) FROM assessments")[0] == before[0]
+
+
+# ------------------------------------------------------------------------------------------------ B28 (SD-034): clock changes for summer time
+# (tests/test_p10_resilience.py runs an exam across both changes; these check the parts it rests on)
+def test_b28_elapsed_time_is_right_across_both_clock_changes_and_old_rows_still_work():
+    import datetime
+    from studyportal import timekeeper
+    saved = dict(timekeeper.STATE)
+    try:
+        real = datetime.datetime.now(datetime.timezone.utc)
+        at = lambda *utc: timekeeper.configure("Europe/London", (datetime.datetime(*utc, tzinfo=datetime.timezone.utc) - real).total_seconds(), True)
+        at(2027, 3, 28, 0, 55); loc, off = timekeeper.now().isoformat(sep=" "), timekeeper.offset_minutes()
+        assert loc.endswith("00:55:00") and off == 0
+        at(2027, 3, 28, 1, 5)                                           # ten real minutes later the local clock reads 02:05 (BST)
+        assert timekeeper.now().isoformat(sep=" ").endswith("02:05:00") and timekeeper.offset_minutes() == 60
+        assert abs(timekeeper.seconds_since(loc, off) - 600) < 2        # 10 minutes, not 70
+        assert abs(timekeeper.seconds_since(loc, None) - 4200) < 2      # a row from before 38.0 (no offset): measured as before
+        at(2026, 10, 25, 0, 50); loc, off = timekeeper.now().isoformat(sep=" "), timekeeper.offset_minutes()
+        assert loc.endswith("01:50:00") and off == 60                   # 01:50 BST
+        at(2026, 10, 25, 1, 20)                                         # 30 real minutes later the clock reads 01:20 (GMT): earlier than before
+        assert timekeeper.now().isoformat(sep=" ").endswith("01:20:00")
+        assert abs(timekeeper.seconds_since(loc, off) - 1800) < 2
+        assert timekeeper.seconds_since("not a time", 0) == 0 and timekeeper.seconds_since(None) == 0
+    finally:
+        timekeeper.STATE.update(saved)
+
+
+def test_b28_sessions_and_attempts_store_the_offset(portal, clients):
+    from studyportal import timekeeper
+    p = portal
+    row = p.one("SELECT created_tzoff, seen_tzoff FROM sessions WHERE revoked = 0 AND user_id = ? ORDER BY rowid DESC LIMIT 1", (uid(p, "student"),))
+    assert row and row[0] == row[1] == timekeeper.offset_minutes()
+    aid = p.one("SELECT id FROM assessments WHERE generated = 0 AND active = 1 AND kind = 'Practice Test' ORDER BY id LIMIT 1")[0]
+    s = clients["student"]; s.post(f"/start/{aid}", {"csrf": s.csrf("/student"), "begin": "1"})
+    assert p.one("SELECT started_tzoff FROM attempts ORDER BY id DESC LIMIT 1")[0] == timekeeper.offset_minutes()
+
+
+def test_b28_a_session_from_before_38_without_offsets_still_works_and_times_out(portal, clients):
+    p = portal; s = clients["parent"]
+    p.con.execute("UPDATE sessions SET created_tzoff = NULL, seen_tzoff = NULL WHERE user_id = ?", (uid(p, "parent"),)); p.con.commit()
+    assert s.get("/parent").status_code == 200
+    p.con.execute("UPDATE sessions SET last_seen = '2000-01-01 00:00:00' WHERE user_id = ? AND revoked = 0", (uid(p, "parent"),)); p.con.commit()
+    assert "/login" in s.get("/parent", follow=False).headers.get("Location", "")
+
+
+def test_b28_a_data_folder_already_on_this_version_gets_columns_added_to_it_later(tmp_path):
+    import sqlite3
+    from studyportal import db as _db
+    path = str(tmp_path / "portal.db"); _db.init(path)
+    c = sqlite3.connect(path)
+    # a database made by an earlier 38.0 build: version 24, without the columns added to step 24 afterwards
+    cols = [r[1] for r in c.execute("PRAGMA table_info(attempts)")]
+    assert "started_tzoff" in cols
+    c.execute("ALTER TABLE attempts DROP COLUMN started_tzoff"); c.commit()
+    assert c.execute("PRAGMA user_version").fetchone()[0] == _db.LATEST; c.close()
+    _db.init(path)
+    c = sqlite3.connect(path); assert "started_tzoff" in [r[1] for r in c.execute("PRAGMA table_info(attempts)")]; c.close()

@@ -327,7 +327,7 @@ def test_the_time_server_correction_ends_an_exam_on_the_corrected_clock(portal, 
     assert set(beats) == {200} and status == "submitted"
 
 
-@pytest.mark.xfail(strict=True, reason="SD-034 (open for 38.0): the portal stores and compares local clock times, so the clocks changing for summer time signs a working child out (the idle check sees an hour pass)")
+# SD-034, fixed in 38.0 (V38-B28)
 def test_an_exam_on_the_night_the_clocks_go_forward_gets_its_full_time(portal, clock):
     """28 March 2027: at 01:00 GMT the clocks go forward to 02:00 BST. A 40-minute exam started at 00:50 GMT: 15 real minutes later the
     child must still be signed in and the paper still open."""
@@ -338,7 +338,7 @@ def test_an_exam_on_the_night_the_clocks_go_forward_gets_its_full_time(portal, c
     assert status == "in_progress", "handed in after 15 of its 40 minutes"
 
 
-@pytest.mark.xfail(strict=True, reason="SD-034 (open for 38.0): the portal stores and compares local clock times, so the clocks changing for summer time gives a timed exam an extra hour")
+# SD-034, fixed in 38.0 (V38-B28)
 def test_an_exam_on_the_night_the_clocks_go_back_ends_on_time(portal, clock):
     """25 October 2026: at 02:00 BST the clocks go back to 01:00 GMT. A 40-minute exam started at 01:30 BST (00:30 UTC) must be handed
     in 45 real minutes later, not an hour after that."""

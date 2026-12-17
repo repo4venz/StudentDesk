@@ -131,6 +131,10 @@ MIGRATIONS = {
          "CREATE INDEX IF NOT EXISTS ix_evaluations_attempt ON evaluations(attempt_id, id)",
          # R2: each person's access mode (home network only, or home and internet) and the security feed
          ("users", "access_mode", "TEXT"),
+         # V38-B28 (SD-034): the time zone's UTC offset (minutes) when each moment the portal measures time from was stored (idle sign-out,
+         # session age, the exam deadline), so the clocks changing for summer time neither signs a working child out nor gives a timed exam an
+         # extra hour. The local times stay as they are; rows from before 38.0 have no offset and are measured as before.
+         ("sessions", "created_tzoff", "INTEGER"), ("sessions", "seen_tzoff", "INTEGER"), ("attempts", "started_tzoff", "INTEGER"),
          "CREATE TABLE IF NOT EXISTS security_events (id INTEGER PRIMARY KEY, ts TEXT, kind TEXT, severity TEXT, ip TEXT, user_id INTEGER, detail TEXT, action TEXT, "
          "auto INTEGER DEFAULT 1, dedup_key TEXT, repeats INTEGER DEFAULT 1, last_ts TEXT, reviewed_by INTEGER, reviewed_at TEXT, review_note TEXT)",
          "CREATE INDEX IF NOT EXISTS ix_security_events_ts ON security_events(ts)",
@@ -288,6 +292,8 @@ def init(path=None):
                     if c not in _columns(con, t): con.execute(f"ALTER TABLE {t} ADD COLUMN {c} {typ}")
                 elif step == "SUBJECT_YEARS": subject_years(con, "Year 7")
                 else: con.execute(step)
+    for step in MIGRATIONS.get(LATEST, []):                      # columns added to this version's step during its development reach a data folder already on it
+        if isinstance(step, tuple) and step[1] not in _columns(con, step[0]): con.execute(f"ALTER TABLE {step[0]} ADD COLUMN {step[1]} {step[2]}")
     if existed and has_tables and ver < 5:
         con.execute("UPDATE users SET year = 'Year 7' WHERE role = 'student' AND year IS NULL")
         notes.append("Version 5: subjects now belong to a school year. Existing subjects and students were put in Year 7; change a child's year on My children.")

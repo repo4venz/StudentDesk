@@ -30,6 +30,25 @@ def now():
 
 def today(): return now().date()
 
+def offset_minutes():
+    """V38-B28 (SD-034): the portal time zone's offset from UTC right now, in minutes (London: 0 in winter, 60 in summer). Stored next to a
+    local time wherever the portal later measures how long ago that was, because local clock times jump an hour forward in March and
+    repeat an hour in October."""
+    u = utcnow(); z = zone(STATE["tz"]); aware = u.astimezone(z) if z else u.astimezone()
+    return int(round(aware.utcoffset().total_seconds() / 60))
+
+def seconds_since(local, offset=None):
+    """Seconds since a stored local time: the clock difference, corrected by how much the zone's offset changed since it was stored, so
+    it's right across the clock changes (and a change of the portal's time zone). Without a stored offset (rows from before 38.0) the plain
+    clock difference, as before."""
+    try:
+        u = utcnow(); z = zone(STATE["tz"]); aware = u.astimezone(z) if z else u.astimezone()
+        then = datetime.datetime.fromisoformat(str(local)[:19].replace("T", " "))
+        secs = (aware.replace(tzinfo=None, microsecond=0) - then).total_seconds()
+        if offset is not None and str(offset).lstrip("-").isdigit(): secs -= (aware.utcoffset().total_seconds() / 60 - int(offset)) * 60
+        return secs
+    except (TypeError, ValueError): return 0.0
+
 def convert(naive, from_tz, to_tz):
     fz, tz = zone(from_tz), zone(to_tz)
     if not tz: return naive

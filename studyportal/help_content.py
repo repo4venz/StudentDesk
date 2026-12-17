@@ -50,7 +50,8 @@ art("exam-mode", "Practice mode and exam mode", "student parent", "Every test ru
     "Practice mode is the default for every kind of test: the timer is shown, you can go over the time (it turns red and counts into minus) and hand in when you're ready. "
     "Exam mode is like a school exam: instructions first, a clean paper, a real clock that runs even if you leave the page, the rest of the portal closed until you hand in, leaving the page recorded, "
     "and the paper handed in automatically when time runs out. Parents choose the mode when setting a test or a surprise test, and on My children they choose the mode for tests the child starts on their own. "
-    "(Don't confuse exam mode with a 'Practice Test', which is a kind of test: a Practice Test can run in either mode.)")
+    "(Don't confuse exam mode with a 'Practice Test', which is a kind of test: a Practice Test can run in either mode.) "
+    "The exam clock measures real time, so an exam on the night the clocks change for summer time still gets exactly its minutes, and nobody is signed out at the change.")
 art("rough-work", "Rough work and drawing", "student parent", "Every question has a rough work box; written questions also have a drawing pad for graphs and pictures.",
     "Under each question, open Rough work to show calculations: it's saved with your answer, and whoever marks your work sees it. Open Draw a graph or picture for a pad with a pen, an eraser, "
     "graph paper, undo and clear: draw with a finger, a pen or the mouse. The pad opens by itself when a question asks for a graph, a sketch or a diagram. The more marks a question has, the bigger its answer box: "

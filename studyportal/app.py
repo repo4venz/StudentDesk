@@ -367,21 +367,24 @@ def create_app(db_path=None):
         if sid:
             row = g.con.execute("SELECT s.*, u.active, u.session_version FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?", (security.hash_token(sid),)).fetchone()
             now = timekeeper.now(); why = ""
+            if row:                                               # V38-B28: corrected for clock changes, so the change isn't an hour of idling
+                idle_s = timekeeper.seconds_since(row["last_seen"], row["seen_tzoff"] if "seen_tzoff" in row.keys() else None)
+                age_s = timekeeper.seconds_since(row["created_at"], row["created_tzoff"] if "created_tzoff" in row.keys() else None)
             if not row: why = "unknown session"
             elif row["revoked"]: why = "session was signed out"
             elif not row["active"]: why = "account switched off"
             elif row["version"] != row["session_version"]: why = "password changed"
-            elif now - datetime.datetime.fromisoformat(row["last_seen"]) > datetime.timedelta(minutes=int(st.get("sec_idle_minutes") or 30)): why = "idle time-out"
-            elif now - datetime.datetime.fromisoformat(row["created_at"]) > datetime.timedelta(hours=int(st.get("sec_session_hours") or 24)): why = "session too old"
+            elif idle_s > int(st.get("sec_idle_minutes") or 30) * 60: why = "idle time-out"
+            elif age_s > int(st.get("sec_session_hours") or 24) * 3600: why = "session too old"
             if why:
                 if row: g.con.execute("UPDATE sessions SET revoked = 1 WHERE id = ?", (row["id"],))
                 session.pop("sid", None); audit_event("auth", "Session ended", why); g.con.commit()
                 if request.endpoint not in ("login", "setup"): flash("Your session has expired. Please sign in again." if why != "idle time-out" else "You were signed out after a period without activity.", "ok")
             else:
                 g.user = g.con.execute("SELECT * FROM users WHERE id = ?", (row["user_id"],)).fetchone(); g.sess = row
-                if (now - datetime.datetime.fromisoformat(row["last_seen"])).total_seconds() > 60:
+                if idle_s > 60:
                     if not request.headers.get("X-Session-Check"):          # the page's own "still signed in?" check isn't activity
-                        g.con.execute("UPDATE sessions SET last_seen = ?, ip = ? WHERE id = ?", (db.now(), g.ip, row["id"]))
+                        g.con.execute("UPDATE sessions SET last_seen = ?, seen_tzoff = ?, ip = ? WHERE id = ?", (db.now(), timekeeper.offset_minutes(), g.ip, row["id"]))
         # 6. forms must come from the portal itself (CSRF). Telegram's webhook has its own secret token instead (routes_v38_channels, D38-7).
         if request.method == "POST" and request.endpoint != "telegram_webhook":
             token = request.form.get("csrf") or request.headers.get("X-CSRF")
@@ -709,8 +712,9 @@ def create_app(db_path=None):
     def complete_login(user):
         session.clear(); session.permanent = True
         sid = secrets.token_urlsafe(32); session["sid"] = sid; session["csrf"] = secrets.token_hex(16)
-        g.con.execute("INSERT INTO sessions(id, user_id, kind, version, created_at, last_seen, ip, agent) VALUES (?,?,?,?,?,?,?,?)",
-                      (security.hash_token(sid), user["id"], "user", user["session_version"] or 1, db.now(), db.now(), g.ip, request.headers.get("User-Agent", "")[:200]))
+        g.con.execute("INSERT INTO sessions(id, user_id, kind, version, created_at, last_seen, ip, agent, created_tzoff, seen_tzoff) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                      (security.hash_token(sid), user["id"], "user", user["session_version"] or 1, db.now(), db.now(), g.ip, request.headers.get("User-Agent", "")[:200],
+                       timekeeper.offset_minutes(), timekeeper.offset_minutes()))
         new_ip = g.con.execute("SELECT 1 FROM known_ips WHERE user_id = ? AND ip = ?", (user["id"], g.ip)).fetchone() is None
         seen_before = g.con.execute("SELECT 1 FROM known_ips WHERE user_id = ?", (user["id"],)).fetchone() is not None
         g.con.execute("INSERT OR IGNORE INTO known_ips(user_id, ip, first_seen) VALUES (?,?,?)", (user["id"], g.ip, db.now()))
@@ -1112,7 +1116,7 @@ def create_app(db_path=None):
     def finish_attempt(a, late=False):
         now = timekeeper.now()
         act = g.con.execute("SELECT active_seconds FROM attempts WHERE id = ?", (a["id"],)).fetchone()[0] or 0
-        spent = act or int((now - datetime.datetime.fromisoformat(a["started_at"])).total_seconds())
+        spent = act or int(since_start(a))
         over = max(0, spent - a["time_limit"] * 60) if a["time_limit"] else 0
         late = over > 0
         g.con.execute("UPDATE attempts SET status = 'submitted', submitted_at = ?, time_spent = ?, overtime = ? WHERE id = ?", (db.now(), spent, over, a["id"]))
@@ -1236,8 +1240,8 @@ def create_app(db_path=None):
             return redirect(request.referrer if (request.referrer or "").startswith(request.host_url) else url_for("find_tests"))
         if mode_for(aid, g.user) == "exam" and request.form.get("begin") != "1": return redirect(url_for("exam_intro", aid=aid))   # exam mode: read the instructions first
         n = _grading.next_attempt_no(g.con, g.user["id"], aid)
-        tid = g.con.execute("INSERT INTO attempts(assessment_id, student_id, attempt_no, started_at, status, max_score) VALUES (?,?,?,?,?,?)",
-                            (aid, g.user["id"], n, db.now(), "in_progress", x["total_marks"])).lastrowid
+        tid = g.con.execute("INSERT INTO attempts(assessment_id, student_id, attempt_no, started_at, status, max_score, started_tzoff) VALUES (?,?,?,?,?,?,?)",
+                            (aid, g.user["id"], n, db.now(), "in_progress", x["total_marks"], timekeeper.offset_minutes())).lastrowid
         g.con.execute("UPDATE attempts SET mode = ? WHERE id = ?", (mode_for(aid, g.user), tid))
         log("Started", f"{x['subject']}: {x['code']} (attempt {n})")
         return redirect(url_for("take", tid=tid))
@@ -1263,7 +1267,11 @@ def create_app(db_path=None):
     def exam_overdue(a):
         """Exam mode hands the paper in when time runs out: the server's clock decides, with 30 seconds' grace for the automatic hand-in."""
         if (a["mode"] if "mode" in a.keys() else None) != "exam" or not a["time_limit"] or not a["started_at"]: return False
-        return timekeeper.now() > datetime.datetime.fromisoformat(a["started_at"]) + datetime.timedelta(minutes=a["time_limit"], seconds=30)
+        return since_start(a) > a["time_limit"] * 60 + 30
+
+    def since_start(a):
+        """Seconds since the attempt started, corrected for clock changes when its offset was stored (V38-B28)."""
+        return timekeeper.seconds_since(a["started_at"], a["started_tzoff"] if "started_tzoff" in a.keys() else None)
 
     def failed_sources(sid):
         """Questions (by their original in the bank) the student lost marks on the last time they answered them."""
@@ -1458,7 +1466,7 @@ def create_app(db_path=None):
         for d in qs: d["repeat"] = d["source"] in repeat
         return render_template("take.html", a=a, qs=qs, qtimes=json.dumps(qtimes), active=a["active_seconds"] or 0, limit=(a["time_limit"] or 0) * 60,
                                exam=exam, strict=exam, repeat=repeat,
-                               wall_left=(int((datetime.datetime.fromisoformat(a["started_at"]) + datetime.timedelta(minutes=a["time_limit"]) - timekeeper.now()).total_seconds()) if exam and a["time_limit"] else None))
+                               wall_left=(int(a["time_limit"] * 60 - since_start(a)) if exam and a["time_limit"] else None))
 
     @app.route("/attempt/<int:tid>/save", methods=["POST"])
     @login_required("student")
@@ -1652,8 +1660,8 @@ def create_app(db_path=None):
     def redirect_start(aid):
         if mode_for(aid, g.user) == "exam": return redirect(url_for("exam_intro", aid=aid))
         n = 1
-        tid = g.con.execute("INSERT INTO attempts(assessment_id, student_id, attempt_no, started_at, status, max_score) VALUES (?,?,?,?,?,(SELECT total_marks FROM assessments WHERE id = ?))",
-                            (aid, g.user["id"], n, db.now(), "in_progress", aid)).lastrowid
+        tid = g.con.execute("INSERT INTO attempts(assessment_id, student_id, attempt_no, started_at, status, max_score, started_tzoff) VALUES (?,?,?,?,?,(SELECT total_marks FROM assessments WHERE id = ?),?)",
+                            (aid, g.user["id"], n, db.now(), "in_progress", aid, timekeeper.offset_minutes())).lastrowid
         return redirect(url_for("take", tid=tid))
 
     @app.route("/student/mistakes", methods=["POST"])
