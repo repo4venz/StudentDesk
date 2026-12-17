@@ -1,7 +1,7 @@
 """Portal time: checked against national time servers (NTP) and shown in chosen time zones.
 The portal can't change the Windows clock (that needs administrator rights), so it measures how far the
 laptop's clock is out and corrects the portal's own time by that amount. Stored times use the portal's time zone."""
-import datetime, socket, statistics, struct, threading, time
+import datetime, re, socket, statistics, struct, threading, time
 try:
     from zoneinfo import ZoneInfo, available_timezones
 except ImportError:                                    # pragma: no cover
@@ -45,7 +45,7 @@ def seconds_since(local, offset=None):
         u = utcnow(); z = zone(STATE["tz"]); aware = u.astimezone(z) if z else u.astimezone()
         then = datetime.datetime.fromisoformat(str(local)[:19].replace("T", " "))
         secs = (aware.replace(tzinfo=None, microsecond=0) - then).total_seconds()
-        if offset is not None and str(offset).lstrip("-").isdigit(): secs -= (aware.utcoffset().total_seconds() / 60 - int(offset)) * 60
+        if offset is not None and re.fullmatch(r"-?[0-9]{1,4}", str(offset)): secs -= (aware.utcoffset().total_seconds() / 60 - int(offset)) * 60
         return secs
     except (TypeError, ValueError): return 0.0
 

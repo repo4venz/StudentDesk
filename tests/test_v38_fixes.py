@@ -476,6 +476,8 @@ def test_b28_elapsed_time_is_right_across_both_clock_changes_and_old_rows_still_
         at(2026, 10, 25, 1, 20)                                         # 30 real minutes later the clock reads 01:20 (GMT): earlier than before
         assert timekeeper.now().isoformat(sep=" ").endswith("01:20:00")
         assert abs(timekeeper.seconds_since(loc, off) - 1800) < 2
+        assert abs(timekeeper.seconds_since(loc, str(off)) - 1800) < 2
+        assert abs(timekeeper.seconds_since(loc, "\u0666\u0660") - timekeeper.seconds_since(loc, None)) < 2   # not ASCII digits (SD-004): no offset
         assert timekeeper.seconds_since("not a time", 0) == 0 and timekeeper.seconds_since(None) == 0
     finally:
         timekeeper.STATE.update(saved)
