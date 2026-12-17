@@ -94,8 +94,14 @@ def matching_rule(con, ip, action):
     return None
 
 def ban(con, ip, minutes, reason, until_admin=False):
-    """Blocks an address. With until_admin, the block never expires: only an admin can remove it."""
-    if matching_rule(con, ip, "block"): return False
+    """Blocks an address. With until_admin, the block never expires: only an admin can remove it. True only for the request that added
+    the rule: that one writes the audit line and raises the alert. V38-B54 (SD-049): it takes the write lock before it looks, so the
+    requests of one flood (each on its own connection, all at once) add one rule between them, not one each."""
+    mine = not con.in_transaction
+    db.begin_write(con)
+    if matching_rule(con, ip, "block"):
+        if mine: con.commit()           # nothing else was in it: give the write lock back at once (the request may still build a page)
+        return False
     from . import timekeeper
     until = None if until_admin else (timekeeper.now() + datetime.timedelta(minutes=minutes)).isoformat(sep=" ")
     con.execute("INSERT INTO ip_rules(cidr, action, note, created_at, expires_at, source, until_admin) VALUES (?, 'block', ?, ?, ?, 'auto', ?)", (ip, reason, db.now(), until, 1 if until_admin else 0))

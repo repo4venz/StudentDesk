@@ -1,6 +1,6 @@
 """Phase 9: bugs found by the defence checks on the local copy (tests/pen/defences_run.py, check 3: rate limit and flood ban).
 
-SD-049 (open for 38.0, strict xfail): the requests of one flood each add their own block rule. On 17 Dec 2026 at 22:30, 960 requests in
+SD-049 (fixed in 38.0, V38-B54): the requests of one flood each add their own block rule. On 17 Dec 2026 at 22:30, 960 requests in
 18 s from 192.168.4.20 gave 7 identical rules ('901 requests in a minute (flood)' to '907 ...'), 7 'Security: blocked' notices to every
 account, 7 audit lines and 7 alert emails where security emails are set; an admin has to remove the address 7 times on Admin > Firewall.
 security.ban looks for a block rule and then adds one, so requests that look at the same moment all add one."""
@@ -13,7 +13,7 @@ from studyportal import db, security
 FLOOD = "901 requests in a minute (flood)"
 
 
-@pytest.mark.xfail(strict=True, reason="SD-049 (open for 38.0): the requests of one flood each add their own block rule for the address")
+# SD-049, fixed in 38.0 (V38-B54)
 def test_a_flood_of_requests_at_once_blocks_the_address_with_one_rule(portal, monkeypatch):
     path = portal.app.config["DB_PATH"]; ip = "192.0.2.49"                       # a documentation address
     real = security.matching_rule; gate = threading.Barrier(3, timeout=3)

@@ -1260,3 +1260,74 @@ def test_b52_every_table_on_admin_versions_sits_in_a_box_that_scrolls_sideways(p
         assert "37.0-20261216-170809" in html and ("Use this version" in html or "earlier" in html)
         tables = len(re.findall(r'<table class="data', html)); boxed = len(re.findall(r'<div class="tscroll"><table class="data', html))
         assert tables >= 2 and boxed == tables, (tables, boxed)
+
+
+# ------------------------------------------------------------------------------------------------ B54 (SD-049): one flood, one block rule
+FLOOD_IP = "192.0.2.54"                                                          # a documentation address (counts as the internet)
+
+
+def test_b54_a_flood_at_once_blocks_the_address_with_one_rule_one_audit_line_one_notice_and_one_email(portal, monkeypatch):
+    """Through the real request path: three requests from one address, all past the flood limit, look for a block rule at the same
+    moment. One rule is added, with one audit line, one 'Security: blocked' notice and one alert email; the others see it and add nothing."""
+    import sys
+    import threading
+    from studyportal import mailer, security
+    p = portal
+    for k, v in {"fw_enabled": "1", "fw_mode": "open", "fw_rate_per_min": "1", "alert_ban": "1", "smtp_host": "smtp.example.com",
+                 "smtp_user": "u", "smtp_password": "p", "smtp_from": "portal@example.com"}.items():
+        p.con.execute("INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (k, v))
+    p.con.execute("UPDATE users SET email = 'admin@example.com' WHERE username = 'admin'"); p.con.commit()
+    sent = []
+    monkeypatch.setattr(mailer, "send_in_background", lambda s, to, subject, body, *a, **k: sent.append(subject))
+    real = security.matching_rule; gate = threading.Barrier(3, timeout=3)
+
+    def looked(con, ip, action):
+        r = real(con, ip, action)
+        if sys._getframe(1).f_code.co_name == "ban":                             # only the look that decides whether to add the rule
+            try: gate.wait()
+            except threading.BrokenBarrierError: pass                            # a portal that makes them take turns doesn't wait for the others
+        return r
+    monkeypatch.setattr(security, "matching_rule", looked)
+    c = p.client()
+    for _ in range(3): c.get("/login", ip=FLOOD_IP)                              # 1 a minute allowed: the 2nd and 3rd are slowed down, not blocked
+    assert p.one("SELECT COUNT(*) FROM ip_rules WHERE cidr = ?", (FLOOD_IP,))[0] == 0
+    codes = []
+
+    def one_request():
+        codes.append(p.client().get("/login", ip=FLOOD_IP).status_code)          # 4th, 5th and 6th in the minute: past 3 times the limit
+    ts = [threading.Thread(target=one_request) for _ in range(3)]
+    for t in ts: t.start()
+    for t in ts: t.join(60)
+    assert sorted(codes) == [429, 429, 429]
+    rules = p.q("SELECT note, source FROM ip_rules WHERE cidr = ? AND action = 'block'", (FLOOD_IP,))
+    assert len(rules) == 1, f"{len(rules)} block rules for one flood: an admin has to remove the address {len(rules)} times"
+    assert "requests in a minute (flood)" in rules[0]["note"] and rules[0]["source"] == "auto"
+    aud = p.app.config["AUDIT"]
+    lines = [e for e in aud.read(category="firewall", limit=1000) if str(e.get("action", "")).startswith("Blocked address")]
+    assert len(lines) == 1, [e.get("action") for e in lines]
+    notices = p.q("SELECT text FROM notifications WHERE text LIKE ?", (f"Security: blocked {FLOOD_IP}%",))
+    assert len(notices) == 1, [n["text"] for n in notices]
+    assert len([s for s in sent if f"blocked {FLOOD_IP}" in s]) == 1, sent
+    assert c.get("/login", ip=FLOOD_IP).status_code == 403                      # and the address is blocked
+
+
+def test_b54_a_ban_that_finds_the_address_blocked_gives_the_write_lock_back_and_never_commits_the_callers_work(portal):
+    """ban now takes the write lock before it looks. When the address is already blocked and ban opened that transaction itself, it gives
+    the lock back at once (the request may go on to build a page, SD-043); inside the caller's own transaction it commits nothing."""
+    import sqlite3
+    from studyportal import security
+    path = portal.app.config["DB_PATH"]; ip = "192.0.2.55"
+    con = db.connect(path); other = sqlite3.connect(path, timeout=0)
+    try:
+        assert security.ban(con, ip, 60, "B54 check") is True and con.in_transaction; con.commit()
+        assert security.ban(con, ip, 60, "B54 check") is False
+        assert not con.in_transaction
+        other.execute("BEGIN IMMEDIATE"); other.execute("UPDATE settings SET value = value WHERE key = 'portal_name'"); other.commit()   # not 'database is locked'
+        con.execute("INSERT INTO settings(key, value) VALUES ('b54_mark', '1')")                                # the caller's own unsaved work
+        assert security.ban(con, ip, 60, "B54 check") is False and con.in_transaction                           # still the caller's to save or undo
+        assert security.ban(con, "192.0.2.56", 60, "B54 check") is True
+        con.rollback()
+        assert con.execute("SELECT COUNT(*) FROM settings WHERE key = 'b54_mark'").fetchone()[0] == 0
+        assert con.execute("SELECT COUNT(*) FROM ip_rules WHERE cidr = '192.0.2.56'").fetchone()[0] == 0        # the rule is saved with the request's work, as before
+        assert con.execute("SELECT COUNT(*) FROM ip_rules WHERE cidr = ?", (ip,)).fetchone()[0] == 1
+    finally: other.close(); con.close()
