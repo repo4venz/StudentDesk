@@ -608,3 +608,14 @@ def test_b31_the_recovery_console_checks_the_password_even_for_a_wrong_name(tmp_
     monkeypatch.setattr(recovery, "config", lambda data_dir: {"username": "rescue", "hash": recovery.generate_password_hash("Right-Pass-123")})
     assert recovery.check(d, "not-rescue", "Right-Pass-123") is False and len(calls) == 1
     assert recovery.check(d, "rescue", "Right-Pass-123") is True and len(calls) == 2
+
+
+# ------------------------------------------------------------------------------------------------ B32 (SD-037) and B33 (SD-039)
+def test_b32_pictures_also_forbid_base_addresses_and_forms(portal):
+    p = portal; c = p.client("parent")
+    for path in ("/login", "/parent"):
+        csp = c.get(path, follow=False).headers.get("Content-Security-Policy", "")
+        assert "base-uri 'self'" in csp and "form-action 'self'" in csp and "script-src 'self'" in csp, csp      # nothing else loosened
+    import studyportal.app as A
+    src = open(A.__file__, encoding="utf-8").read()
+    assert "sandbox; base-uri 'none'; form-action 'none'" in src                 # the picture responses' own policy

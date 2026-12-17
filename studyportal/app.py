@@ -481,7 +481,8 @@ def create_app(db_path=None):
         resp.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
         if request.endpoint != "static": resp.headers.setdefault("Cache-Control", "no-store")
         resp.headers.pop("Server", None)
-        resp.headers.setdefault("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'")
+        # V38-B32 (SD-037): base-uri and form-action don't fall back to default-src, so they are set too: no <base> pointing elsewhere, forms post only here
+        resp.headers.setdefault("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
         if request.is_secure: resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
         if g.get("via") == "tunnel":                       # 38.0: through the tunnel the visitor uses HTTPS, so the cookie is sent over HTTPS only
             cookies = resp.headers.getlist("Set-Cookie")
@@ -497,7 +498,7 @@ def create_app(db_path=None):
         if os.path.splitext(fn)[1].lower() not in (".png", ".jpg", ".jpeg", ".gif", ".webp"): abort(404)          # only pictures are ever served from here
         resp = send_from_directory(app.config["MEDIA_DIR"], fn, max_age=86400)
         resp.headers["X-Content-Type-Options"] = "nosniff"
-        resp.headers["Content-Security-Policy"] = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox"          # nothing in a picture can run
+        resp.headers["Content-Security-Policy"] = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox; base-uri 'none'; form-action 'none'"          # nothing in a picture can run
         return resp
 
     @app.teardown_request

@@ -250,7 +250,7 @@ def test_message_targets_cant_carry_an_address():
 
 
 # ------------------------------------------------------------------------------------------------ security headers (found by ZAP, Phase 9)
-@pytest.mark.xfail(strict=True, reason="SD-037 (open for 38.0): the Content-Security-Policy has no base-uri or form-action, which don't fall back to default-src")
+# SD-037, fixed in 38.0 (V38-B32)
 def test_the_content_security_policy_also_limits_base_addresses_and_form_targets(portal, clients):
     for who, page in (("anon", "/login"), ("student", "/student"), ("parent", "/parent"), ("admin", "/parent/settings")):
         csp = clients[who].get(page, follow=False).headers.get("Content-Security-Policy", "")
