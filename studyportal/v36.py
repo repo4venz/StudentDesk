@@ -216,7 +216,7 @@ def on_home_network(ip, headers, s):
     (it carries forwarding headers) may have come from the internet, so it doesn't count as home."""
     if not security.is_private(ip): return False
     a = security.parse_ip(ip)
-    if a is not None and a.is_loopback and (s or {}).get("trust_proxy") != "1" and (s or {}).get("internet_mode") != "tunnel":
+    if a is not None and a.is_loopback and (s or {}).get("trust_proxy") != "1" and (s or {}).get("internet_mode") not in ("tunnel", "both"):
         try:
             if any(headers.get(h) for h in FORWARD_HEADERS): return False
         except Exception: pass

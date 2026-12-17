@@ -9,7 +9,8 @@ def settings():
         try: s = dict(con.execute("SELECT key, value FROM settings").fetchall())
         finally: con.close()
     port = int(os.environ.get("PORTAL_PORT") or s.get("port") or 5000)
-    return p, port, ("https" if s.get("https") == "1" else "http"), (s.get("bind_host") or "0.0.0.0")
+    from . import tlsconf
+    return p, port, tlsconf.home_scheme(s), (s.get("bind_host") or "0.0.0.0")      # HTTPS work: https only when HTTPS shares the home port
 
 def pid_file(): return os.path.join(config.paths()["data"], "portal.pid")
 

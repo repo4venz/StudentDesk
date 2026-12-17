@@ -7,6 +7,10 @@ The portal listens on two sockets (serve.py):
   Everything arriving there is from the internet, and Cloudflare's CF-Connecting-IP header gives the visitor's address.
   A request there without a valid CF-Connecting-IP is refused.
 
+* the internet listeners (HTTPS work, D4: direct access on the internet HTTPS and HTTP ports, tag "inet"): every connection is from the
+  internet, whatever its address (a device at home that uses the public name is treated as the internet too, which is the stricter
+  choice). The socket's own address is the visitor's; forwarding headers are ignored.
+
 origin is one of:
 * "laptop": the laptop itself (loopback on the LAN listener, with no forwarding headers);
 * "home": an address inside the home network range (setting home_cidrs, default 192.168.0.0/16);
@@ -74,8 +78,11 @@ def forwarded(headers):
 
 def classify(environ, headers, remote_addr, s):
     """{ip, origin, via, forwarded, problem} for one request."""
-    via = "tunnel" if (environ or {}).get(LISTENER_KEY) == "tunnel" else "lan"
+    tag = (environ or {}).get(LISTENER_KEY)
+    via = tag if tag in ("tunnel", "inet") else "lan"
     fw = forwarded(headers)
+    if via == "inet":                       # HTTPS work (D4): the direct internet listeners; forwarding headers are ignored there too
+        return {"ip": remote_addr or "", "origin": "internet", "via": via, "forwarded": fw, "problem": None}
     if via == "tunnel":
         a = _ip(headers.get("CF-Connecting-IP") if headers is not None else "")
         if a is None or a.is_loopback or a.is_unspecified:

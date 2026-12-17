@@ -30,7 +30,7 @@ def start_duckdns_updater(db_path):
         while True:
             try:
                 con = db.connect(db_path); s = db.get_settings(con, db_path)
-                if s.get("internet_mode") == "forward" and s.get("duckdns_domain") and s.get("duckdns_token"):
+                if s.get("internet_mode") in ("forward", "direct", "both") and s.get("duckdns_domain") and s.get("duckdns_token"):
                     try: ok = duckdns_update(s["duckdns_domain"], s["duckdns_token"]); msg = ("updated " if ok else "rejected by DuckDNS (check the domain and token) ")
                     except Exception as e:
                         from . import problems, friendly
@@ -76,7 +76,7 @@ def cert_info(cert_file, key_file):
         c = x509.load_pem_x509_certificate(open(cert_file, "rb").read())
         end = getattr(c, "not_valid_after_utc", None) or c.not_valid_after
         who = c.subject.rfc4514_string(); issuer = c.issuer.rfc4514_string()
-        days = (end.replace(tzinfo=None) - datetime.datetime.utcnow()).days
+        days = (end.replace(tzinfo=None) - datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)).days
         self_signed = who == issuer
         return True, f"{who}; {'self-signed' if self_signed else 'issued by ' + issuer}; expires {end:%d %b %Y} ({days} days)."
     except Exception:

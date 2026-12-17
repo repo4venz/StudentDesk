@@ -1,5 +1,9 @@
 """Runs the web server with the address, port and HTTPS settings chosen by the parent (Settings > Network).
 
+HTTPS work (D2, D4): studyportal/tlsconf.py plans the listeners: home HTTP, home HTTPS (its own port, or HTTPS on the home port as
+before), internet direct HTTPS and HTTP (origin "inet": always the internet), and the tunnel. HTTPS listeners use cheroot with a
+certificate that is reloaded in place when it changes.
+
 Version 38 (R2): two listeners. The LAN listener (the chosen address and port) takes direct connections only; forwarding headers are
 ignored there. When Cloudflare Tunnel is on, a second listener on 127.0.0.1:<tunnel_port> takes cloudflared's connections, and
 everything arriving on it counts as the internet (studyportal/origin.py). Both run waitress with limits on connections, time-outs and
@@ -7,7 +11,7 @@ request sizes. The development servers are never used: if waitress (or cheroot, 
 """
 import datetime, ipaddress, json, os, socket, sys, threading, time
 from studyportal.app import create_app
-from studyportal import db, config, netsetup, origin
+from studyportal import db, config, netsetup, origin, tlsconf
 
 # waitress limits (R2): enough for a family, small enough that one flood can't take the laptop down
 LIMITS = dict(threads=12, connection_limit=200, channel_timeout=30, cleanup_interval=10, backlog=256, asyncore_use_poll=True,
@@ -19,7 +23,7 @@ class Listener:
     def __init__(self, app, name): self.app, self.name = app, name
     def __call__(self, environ, start_response):
         environ[origin.LISTENER_KEY] = self.name
-        if self.name == "tunnel": environ["wsgi.url_scheme"] = "https"      # visitors reach Cloudflare over HTTPS; cloudflared forwards to us on the laptop
+        if self.name == "tunnel": environ["wsgi.url_scheme"] = "https"      # visitors reach Cloudflare over HTTPS (CF-Visitor says when they didn't: app.py)
         return self.app(environ, start_response)
 
 def can_bind(host, port):
@@ -86,6 +90,54 @@ def exit_with_supervisor(pid=None, on_gone=None, poll=1.0):
     t = threading.Thread(target=watch, daemon=True, name="supervisor-watch"); t.start()
     return t
 
+def serve_one(app, l, s):
+    """Runs one listener until it stops: cheroot with a reloadable certificate for HTTPS, waitress for HTTP."""
+    wsgi_app = Listener(app, l["tag"])
+    if l["tls"]:
+        from cheroot import wsgi
+        cf, kf = tlsconf.slot_pair(s, l["tls"])
+        server = wsgi.Server((l["host"], l["port"]), wsgi_app, numthreads=LIMITS["threads"], request_queue_size=LIMITS["backlog"], timeout=LIMITS["channel_timeout"],
+                             max=2 * LIMITS["threads"], accepted_queue_size=LIMITS["connection_limit"], server_name="Student Desk")
+        server.ssl_adapter = tlsconf.adapter(l["tls"], cf, kf)            # HTTPS work: certificates are swapped in place when renewed (no restart)
+        try: server.start()
+        finally: server.stop()
+    else:
+        import waitress
+        waitress.serve(wsgi_app, host=l["host"], port=l["port"], **LIMITS)
+
+def check_listeners(con, s, listeners, main_port):
+    """Leaves out listeners that can't start, telling admins why. HTTPS never starts without a certificate that loads; the home port
+    falls back to HTTP as before, but the internet HTTPS listener and an HTTPS tunnel listener stay off (they fail closed)."""
+    try:
+        import cheroot  # noqa: F401
+        have_cheroot = True
+    except ImportError:
+        have_cheroot = False
+    ready = []
+    for l in listeners:
+        if l["tls"]:
+            cf, kf = tlsconf.slot_pair(s, l["tls"])
+            why = None if have_cheroot else "its server (cheroot) isn't installed. Run the upgrade again to install it"
+            if why is None and not netsetup.cert_info(cf, kf)[0]: why = "the certificate couldn't be loaded"
+            if why:
+                if l["name"] == "home":
+                    db.notify(con, "HTTPS is switched on but " + ("the certificate couldn't be loaded" if have_cheroot else "its server (cheroot) isn't installed")
+                              + ", so the portal started without HTTPS." + ("" if have_cheroot else " Run the upgrade again to install it."), audience="admin")
+                    l = dict(l, tls=None, label="Home network (HTTP)")
+                else:
+                    db.notify(con, f"{l['label']} wasn't started because {why}. Nothing is served there without HTTPS. Fix it on Admin > HTTPS certificates, then restart the portal.", "/admin/certs", audience="admin")
+                    continue
+        if l["name"] != "home":
+            low = 1024 if l["tag"] != "inet" else 1
+            if l["port"] == main_port or not (low <= l["port"] <= 65535) or not can_bind(l["host"], l["port"]):
+                if l["tag"] == "tunnel":
+                    db.notify(con, f"Cloudflare Tunnel is on, but its listener couldn't use 127.0.0.1:{l['port']}, so the portal can't be reached through the tunnel. Choose another tunnel port on Admin > Network.", audience="admin")
+                else:
+                    db.notify(con, f"{l['label']} couldn't use port {l['port']} (another program may be using it), so it wasn't started. Choose another port on Admin > Network.", audience="admin")
+                continue
+        ready.append(l)
+    return ready
+
 def main():
     exit_with_supervisor()                         # V38-B34 (SD-041): never outlive run.py, whatever stops it
     app = create_app()
@@ -99,46 +151,36 @@ def main():
             msg = f"Couldn't use {host}:{port} (another program may be using it), so the portal started on all connections, port 5000."
             print("!! " + msg); db.notify(con, msg); host, port = "0.0.0.0", 5000
         if not can_bind(host, port): print("!! Port 5000 is busy too. Close the other program and start again."); con.commit(); sys.exit(1)
-    https = s.get("https") == "1" and netsetup.cert_info(s.get("cert_file"), s.get("key_file"))[0]
-    if s.get("https") == "1" and not https: db.notify(con, "HTTPS is switched on but the certificate couldn't be loaded, so the portal started without HTTPS.", audience="admin")
-    if https:
-        try: import cheroot  # noqa: F401
-        except ImportError:
-            https = False; db.notify(con, "HTTPS is switched on but its server (cheroot) isn't installed, so the portal started without HTTPS. Run the upgrade again to install it.", audience="admin")
-    tunnel = None
-    if s.get("internet_mode") == "tunnel":
-        try: tp = int(s.get("tunnel_port") or 5081)
-        except ValueError: tp = 5081
-        if tp != port and 1024 <= tp <= 65535 and can_bind("127.0.0.1", tp): tunnel = tp
-        else: db.notify(con, f"Cloudflare Tunnel is on, but its listener couldn't use 127.0.0.1:{tp}, so the portal can't be reached through the tunnel. Choose another tunnel port on Admin > Network.", audience="admin")
+    planned, notes = tlsconf.plan(s, port=port, host=host)            # HTTPS work: home HTTP and HTTPS ports, internet and tunnel listeners
+    for n in notes: db.notify(con, n, "/parent/network", audience="admin")
+    listeners = check_listeners(con, s, planned, port)
     con.commit(); con.close()
     try:
         import waitress
     except ImportError:
         print("!! The web server (waitress) isn't installed. Run the upgrade or install again; the portal can't start without it."); sys.exit(1)
-    scheme = "https" if https else "http"
+    main_l, others = listeners[0], listeners[1:]
     from studyportal import launcher
     _bl = launcher.banner_lines(background=config.env("BACKGROUND") == "1")
-    if s.get("internet_mode") != "off" and s.get("public_host"): _bl.insert(next(i for i, l in enumerate(_bl) if l.startswith((" Closing", " To stop"))), f" Over the internet:         {s.get('portal_url') or s.get('public_host')}")
-    if tunnel: _bl.append(f" Cloudflare Tunnel listener: http://127.0.0.1:{tunnel} (point cloudflared's ingress here)")
+    at = next((i for i, l in enumerate(_bl) if l.startswith((" Closing", " To stop"))), len(_bl) - 1)
+    extra = []
+    for l in others:
+        if l["name"] == "home-https": extra += [f" Home network, HTTPS:        https://localhost:{l['port']}"]
+        elif l["tag"] == "inet": extra += [f" {l['label'] + ':':<27}listening on port {l['port']}"]
+    if s.get("internet_mode") != "off" and s.get("public_host"): extra.append(f" Over the internet:         {s.get('portal_url') or s.get('public_host')}")
+    _bl[at:at] = extra
+    for l in others:
+        if l["tag"] == "tunnel": _bl.append(f" Cloudflare Tunnel listener: {'https' if l['tls'] else 'http'}://127.0.0.1:{l['port']} (point cloudflared's ingress here)")
     print("\n".join(_bl), flush=True)
     from studyportal import channels as _ch
     _ch.start_polling(p["db"])                     # 38.0 (D38-7): Telegram by long polling while there's no webhook; keeps the webhook in step with the tunnel
-    if tunnel:
-        threading.Thread(target=waitress.serve, kwargs=dict(app=Listener(app, "tunnel"), host="127.0.0.1", port=tunnel, **LIMITS), daemon=True, name="tunnel-listener").start()
-    lan = Listener(app, "lan")
+    for l in others:
+        threading.Thread(target=serve_one, args=(app, l, s), daemon=True, name=f"{l['name']}-listener").start()
+    if any(l["tls"] for l in listeners) and config.env("NO_THREADS") != "1": tlsconf.start_watcher(p["db"])
     write_server_pid(host, port)                   # V38-B34: lets manage.py stop-server stop a portal it didn't start, once it's sure it's this one
     try:
-        if https:
-            from cheroot import wsgi
-            from cheroot.ssl.builtin import BuiltinSSLAdapter
-            server = wsgi.Server((host, port), lan, numthreads=LIMITS["threads"], request_queue_size=LIMITS["backlog"], timeout=LIMITS["channel_timeout"],
-                                 max=2 * LIMITS["threads"], accepted_queue_size=LIMITS["connection_limit"], server_name="Student Desk")
-            server.ssl_adapter = BuiltinSSLAdapter(s["cert_file"], s["key_file"])
-            try: server.start()
-            finally: server.stop()
-        else:
-            waitress.serve(lan, host=host, port=port, **LIMITS)
+        if main_l["tls"]: serve_one(app, main_l, s)
+        else: waitress.serve(Listener(app, "lan"), host=main_l["host"], port=main_l["port"], **LIMITS)
     finally:
         forget_server_pid()
 

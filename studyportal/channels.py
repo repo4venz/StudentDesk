@@ -586,7 +586,7 @@ def _reply(s, cid, text):
 
 def webhook_url(s):
     host = (s.get("public_host") or "").strip()
-    return f"https://{host}/telegram/webhook" if host and s.get("internet_mode") == "tunnel" else ""
+    return f"https://{host}/telegram/webhook" if host and s.get("internet_mode") in ("tunnel", "both") else ""
 
 
 def configure_webhook(con, s, path):

@@ -9,6 +9,7 @@ from . import v36 as _v36
 from . import routes_v37 as _v37
 from . import grading as _grading
 from . import origin as _origin, guard as _guard, limits as _limits, pow as _pow
+from . import tlsconf as _tls, certs as _certs
 
 BASE = config.APP_DIR
 SEED_DIR = os.path.join(BASE, "seed")
@@ -20,8 +21,40 @@ def _same_folder(a, b):
     return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
 
 
+def visitor_https(req=None):
+    """HTTPS work (D5, D6): did the visitor's browser use HTTPS? On the tunnel listener cloudflared reaches the portal on this laptop, so
+    Cloudflare's CF-Visitor header says how the visitor reached Cloudflare (only cloudflared can connect there, so it can be trusted)."""
+    req = req or request
+    if req.environ.get(_origin.LISTENER_KEY) == "tunnel":
+        try: return (json.loads(req.headers.get("CF-Visitor") or "{}") or {}).get("scheme", "https") != "http"
+        except (ValueError, AttributeError): return True
+    return req.is_secure
+
+
+from flask.sessions import SecureCookieSessionInterface
+
+
+class PerRequestCookie(SecureCookieSessionInterface):
+    """HTTPS work (D6): the sign-in cookie is marked Secure and named __Host-<name> (no Domain, Path=/) whenever the visitor uses HTTPS, so it
+    is never sent over plain HTTP and can't be set by another site. Plain HTTP (the home HTTP port, or the internet when an admin allows it)
+    keeps the old name, so nothing changes there; on HTTPS people sign in once more after the upgrade."""
+    def get_cookie_name(self, app):
+        name = app.config["SESSION_COOKIE_NAME"]
+        try: return "__Host-" + name if visitor_https() else name
+        except RuntimeError: return name
+    def get_cookie_secure(self, app):
+        try: return visitor_https()
+        except RuntimeError: return bool(app.config.get("SESSION_COOKIE_SECURE"))
+    def get_cookie_domain(self, app):
+        try:
+            if visitor_https(): return None                         # __Host- cookies must not name a domain
+        except RuntimeError: pass
+        return super().get_cookie_domain(app)
+
+
 def create_app(db_path=None):
     app = Flask(__name__, template_folder=os.path.join(BASE, "templates"), static_folder=os.path.join(BASE, "static"))
+    app.session_interface = PerRequestCookie()                    # HTTPS work (D6): Secure and __Host- on HTTPS, decided per request
     moved = None
     if config.PENDING_MOVE and (db_path is None or _same_folder(os.path.dirname(os.path.abspath(db_path)), config.PENDING_MOVE[0])):
         moved, moved_ok = config.move_data_folder()            # 38.0 R6: once, the folder from before 38.0 is copied into StudentDesk, checked, then used
@@ -73,6 +106,7 @@ def create_app(db_path=None):
     for n in notes: db.notify(boot, n, audience="admin")          # upgrades, failsafe admin, database: admins only
     from . import offsite as _off
     _off.tidy_settings(boot, db_path)                              # old single-destination setting converted; destinations that aren't set up are switched off
+    for n in _tls.tidy_settings(boot, db_path): db.notify(boot, n, "/parent/network", audience="admin")    # HTTPS work: once, older internet setups keep working
     boot.commit(); bs = db.get_settings(boot, db_path); boot.close()
     secure_cookie = bs.get("https") == "1"                       # 38.0: through the tunnel the cookie is marked Secure per request (after_request)
     app.config.update(MAX_CONTENT_LENGTH=40 * 1024 * 1024, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=secure_cookie,
@@ -291,7 +325,7 @@ def create_app(db_path=None):
     BLOCK_CODES = {"Access blocked": ("security", "SE-FIREWALL"), "Slow down": ("security", "SE-429"), "Account blocked": ("security", "SE-ACCOUNT-BLOCKED"),
                    "Home network only": ("access", "AC-HOME-ONLY"), "Available at home only": ("access", "AC-HOME-ONLY"), "Study time is over": ("access", "AC-STUDY-HOURS"),
                    "2-step sign-in needed": ("security", "SE-2STEP-NEEDED"), "View only": ("access", "AC-VIEW-ONLY"), "Not available": ("access", "AC-TEMP-ADMIN"),
-                   "Not found": ("security", "SE-TRAP"), "Unknown address": ("security", "SE-HOST")}
+                   "Not found": ("security", "SE-TRAP"), "Unknown address": ("security", "SE-HOST"), "HTTPS only": ("security", "SE-HTTPS-ONLY")}
 
     def blocked(title, text, code):
         kind, ecode = BLOCK_CODES.get(title, ("access", f"AC-{code}"))
@@ -309,6 +343,42 @@ def create_app(db_path=None):
                       "setup", "setup_restore", "recovery_console"}                                   # SD-006: sign-in and password-link pages answer as for anyone
     VIEWER_NO = {"parent_set_test", "parent_surprise", "parent_surprise_preview", "parent_upload_eval", "parent_timetables", "parent_timetable_edit", "admin_time", "undo_page", "parent_timers", "parent_marking", "parent_corrections", "parent_quick_mark", "parent_assignment_edit"}
     STUDENT_ANYTIME = {"take", "save", "summary", "status", "logout", "password", "account_2fa", "media", "static", "home"}
+
+    def safe_host(fallback=""):
+        """The host name the visitor used, when it is one of the portal's own names; otherwise the fallback (never an address someone else chose)."""
+        h = (request.host or "")
+        h = h[1:].split("]")[0] if h.startswith("[") else h.rsplit(":", 1)[0]
+        h = h.strip().lower()
+        if h and h in allowed_hosts(): return f"[{h}]" if ":" in h else h
+        return fallback
+
+    def https_rules(st):
+        g.visitor_https = secure = visitor_https()
+        if secure or request.path.startswith("/.well-known/acme-challenge/"): return None
+        path = request.full_path if request.query_string else request.path
+        if g.origin == "internet":
+            pol = _tls.http_policy(st)
+            if pol == "allow": return None
+            host = safe_host(st.get("public_host") or st.get("acme_domain") or "")
+            if pol == "redirect" and request.method in ("GET", "HEAD") and host:
+                p_ = _tls.port_of(st.get("internet_https_port"), 443)
+                return redirect(f"https://{host}{'' if g.via == 'tunnel' or p_ == 443 else ':' + str(p_)}{path}", 308)
+            audit_event("firewall", "Refused plain HTTP from the internet", f"{request.method} {request.path[:100]}", 403); g.con.commit(); g.skip_audit = True
+            return blocked("HTTPS only", "This portal is only available over HTTPS from the internet. Open it with https:// at the start of its address.", 403)
+        if g.origin == "home" and g.via == "lan" and st.get("home_redirect") == "1" and request.method in ("GET", "HEAD"):
+            hp = _tls.home_https_separate(st)
+            host = safe_host()
+            if hp and host: return redirect(f"https://{host}:{hp}{path}", 308)
+        return None
+
+    def hsts_wanted(st):
+        """HTTPS work (D6): HSTS only on HTTPS to the internet name, and only while plain HTTP from the internet isn't allowed. Never on home
+        addresses or the home name, where the HTTP port must keep working."""
+        if not g.get("visitor_https") or _tls.http_policy(st) == "allow" or not _tls.internet_on(st): return False
+        if g.get("via") in ("inet", "tunnel"): return True
+        h = (request.host or "").rsplit(":", 1)[0].strip("[]").lower()
+        names = {x.strip().lower() for x in (st.get("public_host"), st.get("acme_domain"), st.get("duckdns_domain")) if x}
+        return bool(h) and h in names and h != (st.get("portal_fqdn") or "").lower()
 
     @app.before_request
     def before():
@@ -355,6 +425,10 @@ def create_app(db_path=None):
             if host not in allowed_hosts():
                 audit_event("firewall", "Refused unknown host name", request.host[:100], 400); g.con.commit(); g.skip_audit = True
                 return blocked("Unknown address", "Open the portal using its usual address.", 400)
+        # 4a. HTTPS work (D5, D2): plain HTTP from the internet follows the admin's choice (send to HTTPS, refuse, or allow); the home
+        # network can be sent to the home HTTPS port. Let's Encrypt's checks are always answered. The laptop itself is never redirected.
+        sent = https_rules(st)
+        if sent is not None: return sent
         if request.endpoint == "static": return None
         # 5. server-side sessions with idle and absolute time-outs (god mode: only on the laptop, only while recovery is on)
         gm = session.get("god")
@@ -484,7 +558,7 @@ def create_app(db_path=None):
         resp.headers.pop("Server", None)
         # V38-B32 (SD-037): base-uri and form-action don't fall back to default-src, so they are set too: no <base> pointing elsewhere, forms post only here
         resp.headers.setdefault("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
-        if request.is_secure: resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+        if g.get("settings") is not None and hsts_wanted(g.settings): resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")    # HTTPS work (D6)
         if g.get("via") == "tunnel":                       # 38.0: through the tunnel the visitor uses HTTPS, so the cookie is sent over HTTPS only
             cookies = resp.headers.getlist("Set-Cookie")
             if cookies:
