@@ -66,8 +66,7 @@ def test_spaces_in_a_typed_code_are_ignored_but_anything_else_is_refused(monkeyp
         assert security.totp_verify(s, bad) is False, bad
 
 
-@pytest.mark.xfail(strict=True, reason="SD-042 (open for 38.0): a 2-step code typed with other digits (full-width, Arabic-Indic) makes "
-                                        "totp_verify raise TypeError in hmac.compare_digest, so the 2-step page answers 500")
+# SD-042, fixed in 38.0 with SD-028 (V38-B22, 7517c62: totp_verify takes the digits 0-9 only)
 def test_a_2_step_code_typed_with_other_digits_is_just_a_wrong_code_not_an_error(portal):
     p = portal; secret = security.totp_secret()
     p.con.execute("UPDATE users SET totp_enabled = 1, totp_secret = ? WHERE username = 'parent'", (secret,)); p.con.commit()
