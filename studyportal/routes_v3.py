@@ -161,7 +161,7 @@ def register(app, h):
         s = g.settings; online = s.get("internet_mode", "off") != "off"
         parent = g.con.execute("SELECT * FROM users WHERE role = 'parent' ORDER BY id LIMIT 1").fetchone()
         last_bk = backup.list_backups(DATA)[:1]
-        ok_log, n_log, prob = AUD.verify()
+        ok_log, n_log, prob = AUD.verify()          # V38-B51 (SD-046): only lines not checked before (the answer is the same as checking every line)
         items = [
             ("2-step sign-in for every admin and parent", not g.con.execute("SELECT 1 FROM users WHERE active = 1 AND role IN ('admin', 'parent') AND totp_enabled = 0").fetchone(), "Each admin and parent: My account > 2-step sign-in.", True),
             ("Portal clock checked against time servers", s.get("ntp_enabled") == "1" and bool(s.get("ntp_last")), "Check the time on Admin > Time.", True),
@@ -318,7 +318,7 @@ def register(app, h):
         a = request.args; d1 = a.get("from") or (timekeeper.today() - datetime.timedelta(days=2)).isoformat(); d2 = a.get("to") or timekeeper.today().isoformat()
         from . import v36 as _v36
         rows = audit_rows(a, d1, d2); page_rows, page, pages = _v36.page_of(rows, a.get("page"), 100)
-        verify = AUD.verify() if a.get("verify") else None
+        verify = AUD.verify(fresh=True) if a.get("verify") else None          # V38-B51: the 'Check the audit log' button checks every line again
         if verify: audit_event("audit", "Checked the audit log", f"{verify[1]} lines, {'intact' if verify[0] else verify[2]}")
         users = [r["username"] for r in g.con.execute("SELECT username FROM users ORDER BY role, username")]
         return render_template("parent_audit.html", rows=page_rows, total=len(rows), page=page, pages=pages, f=a, d1=d1, d2=d2, users=users, verify=verify, folder=AUD.folder,

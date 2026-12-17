@@ -1071,3 +1071,165 @@ def test_b50_the_error_logs_status_finds_the_newest_entry_reading_only_the_end_o
     problems.record(d, "system", "Newest", area="LOAD", ts=datetime.datetime(2026, 12, 12, 7, 0, 0))
     st = problems.status(d)
     assert st["newest"] == "2026-12-12 07:00:00" and reads == []                                   # Health doesn't read the whole newest file for this
+
+
+# ---------------------------------------------------------------------------------------------- V38-B51 (SD-046): the audit log check doesn't start again on every view
+def old_verify(log):
+    """AuditLog.verify() as it was before V38-B51 (every line of every day, every time), to compare answers with."""
+    import json
+    try:
+        head_seq, head_hash = json.load(open(log.head_file)); head_seq = int(head_seq); head_hash = str(head_hash)
+    except Exception: head_seq = head_hash = None
+    prev, n, at_head, last_seq = None, 0, None, None
+    for fp in log.files():
+        with open(fp, encoding="utf-8") as f:
+            for i, line in enumerate(f, 1):
+                n += 1
+                try: e = json.loads(line)
+                except ValueError: return False, n, f"{os.path.basename(fp)} line {i} is not valid"
+                if prev is not None and e.get("prev") != prev: return False, n, f"{os.path.basename(fp)} line {i}: a line before it was removed or changed"
+                if log.digest(e.get("prev", ""), e) != e.get("hash"): return False, n, f"{os.path.basename(fp)} line {i} was edited"
+                prev = e["hash"]; last_seq = e.get("seq")
+                if head_seq is not None and e.get("seq") == head_seq: at_head = e["hash"]
+    if n and head_hash:
+        if at_head is None:
+            if isinstance(last_seq, int) and last_seq < head_seq:
+                k = head_seq - last_seq
+                return False, n, (f"the newest {k} lines were removed" if k > 1 else "the newest line was removed") + f" (the log last wrote line {head_seq}; the newest left is line {last_seq})"
+            return False, n, f"line {head_seq}, the last one the log wrote, is missing: lines were removed or replaced"
+        if at_head != head_hash: return False, n, f"line {head_seq}, the last one the log wrote, was replaced"
+    return True, n, ""
+
+
+def old_read(log, d1=None, d2=None, user="", category="", ip="", text="", limit=500):
+    """AuditLog.read() as it was before V38-B51 (every line parsed), to compare answers with."""
+    import json
+    rows = []
+    for fp in reversed(log.files(d1, d2)):
+        with open(fp, encoding="utf-8") as f: lines = f.readlines()
+        for line in reversed(lines):
+            try: e = json.loads(line)
+            except ValueError: continue
+            if user and e.get("user") != user: continue
+            if category and e.get("category") != category: continue
+            if ip and not str(e.get("ip", "")).startswith(ip): continue
+            if text and text.lower() not in json.dumps(e, ensure_ascii=False).lower(): continue
+            rows.append(e)
+            if len(rows) >= limit: return rows
+    return rows
+
+
+def three_day_log(folder, n=30):
+    """An audit log of n lines over two closed days and today, chained as the portal writes it."""
+    from studyportal import audit
+    log = audit.AuditLog(folder)
+    for i in range(n):
+        log.write(category="security" if i % 7 == 0 else "firewall" if i % 11 == 0 else "request", action=f"event {i}", detail=f"{i % 10} ms",
+                  user=["admin", "student", "Zoë", "security"][i % 4], ip=f"192.0.2.{i % 3}", path="/parent/security" if i % 3 == 0 else f"/x/{i}")
+    today = log.files()[-1]; lines = open(today, "rb").read().splitlines(keepends=True); k = n // 3
+    with open(os.path.join(folder, "audit-2020-01-01.jsonl"), "wb") as f: f.write(b"".join(lines[:k]))
+    with open(os.path.join(folder, "audit-2020-01-02.jsonl"), "wb") as f: f.write(b"".join(lines[k:2 * k]))
+    with open(today, "wb") as f: f.write(b"".join(lines[2 * k:]))
+    return log
+
+
+def edit_keeping_size_and_time(fp, line_no, old, new):
+    st = os.stat(fp)
+    with open(fp, "rb") as f: lines = f.readlines()
+    assert len(old) == len(new) and old in lines[line_no]
+    lines[line_no] = lines[line_no].replace(old, new, 1)
+    with open(fp, "wb") as f: f.writelines(lines)
+    os.utime(fp, ns=(st.st_atime_ns, st.st_mtime_ns))
+    assert os.stat(fp).st_size == st.st_size and os.stat(fp).st_mtime_ns == st.st_mtime_ns
+
+
+def rewrite(fp, change):
+    with open(fp, "rb") as f: lines = f.readlines()
+    with open(fp, "wb") as f: f.writelines(change(lines))
+
+
+def head_at(log, line_no, fp, bad=False):
+    import json
+    e = json.loads(open(fp, "rb").readlines()[line_no])
+    with open(log.head_file, "w") as f: json.dump([e["seq"], "f" * 64 if bad else e["hash"]], f)
+
+
+B51_CHANGES = {
+    "nothing": (lambda log, d: None, True),
+    "more lines today": (lambda log, d: [log.write(category="request", action=f"later {i}") for i in range(3)], True),
+    "a closed day's line edited, same size and modified time": (lambda log, d: edit_keeping_size_and_time(log.files()[0], 3, b'"3 ms"', b'"4 ms"'), True),
+    "a line edited today": (lambda log, d: edit_keeping_size_and_time(log.files()[-1], 2, b'"2 ms"', b'"5 ms"'), True),
+    "the newest line removed": (lambda log, d: rewrite(log.files()[-1], lambda l: l[:-1]), True),
+    "a line removed from a closed day": (lambda log, d: rewrite(log.files()[1], lambda l: l[:4] + l[5:]), True),
+    "the last line of a closed day removed": (lambda log, d: rewrite(log.files()[1], lambda l: l[:-1]), True),
+    "a whole closed day removed": (lambda log, d: os.remove(log.files()[1]), True),
+    "the oldest day removed (as pruning does)": (lambda log, d: os.remove(log.files()[0]), True),
+    "a blank line added to a closed day": (lambda log, d: rewrite(log.files()[0], lambda l: l[:2] + [b"\r\n"] + l[2:]), True),
+    "the saved head moved into a closed day": (lambda log, d: head_at(log, 4, log.files()[0]), True),
+    "the saved head's line replaced": (lambda log, d: head_at(log, -1, log.files()[-1], bad=True), True),
+    "a half-written line at the end of today": (lambda log, d: open(log.files()[-1], "ab").write(b'{"ts": "2026-'), True),
+    "a line that isn't an object": (lambda log, d: rewrite(log.files()[1], lambda l: l[:3] + [b"[1, 2]\r\n"] + l[3:]), False),     # the old check ended in an error (500) here
+    "bytes that aren't UTF-8": (lambda log, d: rewrite(log.files()[0], lambda l: l[:1] + [b"\xff\xfe\r\n"] + l[1:]), False),       # the old check ended in an error (500) here
+}
+
+
+@pytest.mark.parametrize("change", list(B51_CHANGES))
+def test_b51_the_audit_log_check_gives_the_same_answer_as_checking_every_line(tmp_path, change):
+    do, old_ok = B51_CHANGES[change]
+    log = three_day_log(str(tmp_path))
+    assert log.verify() == (True, 30, "") == old_verify(log)                    # the first check reads every line and remembers each file
+    do(log, str(tmp_path))
+    got = log.verify()
+    assert got == log.verify(fresh=True) and got == log.verify(), (change, got)
+    if old_ok: assert got == old_verify(log), (change, got, old_verify(log))
+    if change not in ("nothing", "more lines today", "the oldest day removed (as pruning does)", "the saved head moved into a closed day"): assert got[0] is False, (change, got)
+
+
+def test_b51_a_second_check_hashes_only_the_lines_added_since_and_fresh_checks_them_all(tmp_path, monkeypatch):
+    from studyportal import audit
+    log = three_day_log(str(tmp_path), 300); assert log.verify()[0]
+    hashed = []; real = audit.AuditLog.digest
+    monkeypatch.setattr(audit.AuditLog, "digest", staticmethod(lambda prev, e: hashed.append(1) or real(prev, e)))
+    assert log.verify() == (True, 300, "") and hashed == []
+    for i in range(5): log.write(category="request", action=f"later {i}")
+    hashed.clear(); assert log.verify() == (True, 305, "") and len(hashed) == 5                    # only the new lines
+    hashed.clear(); assert log.verify(fresh=True) == (True, 305, "") and len(hashed) == 305         # the button and downloads check every line
+    os.remove(log.files()[0]); hashed.clear()
+    assert log.verify() == (True, 205, "") and hashed == [] and len(log._checked) == 2               # a pruned day is forgotten
+
+
+@pytest.mark.parametrize("kw", [dict(category="security", limit=15), dict(category="firewall", limit=60), dict(user="admin", limit=7), dict(user="security", limit=50),
+                                dict(user="Zoë", limit=50), dict(category="security", user="student"), dict(category="request", ip="192.0.2.1", limit=4),
+                                dict(category="security", d1="2020-01-02", d2="2020-01-02"), dict(text="EVENT 1", limit=5), dict(limit=8)])
+def test_b51_reading_the_latest_events_gives_the_same_entries_and_parses_only_lines_that_can_match(tmp_path, monkeypatch, kw):
+    import json
+    from studyportal import audit
+    log = three_day_log(str(tmp_path), 60)
+    with open(log.files()[0], "ab") as f: f.write(b'not json "security"\r\n')
+    want = old_read(log, **kw)
+    parsed = []
+    monkeypatch.setattr(audit, "json", type("J", (), {"loads": staticmethod(lambda s, *a, **k: parsed.append(1) or json.loads(s, *a, **k)), "dumps": staticmethod(json.dumps), "load": staticmethod(json.load), "dump": staticmethod(json.dump)}))
+    assert log.read(**kw) == want and (want or kw.get("d1"))
+    if kw.get("category") == "security" and "user" not in kw and "d1" not in kw:
+        assert len(parsed) < 30, len(parsed)                                                       # 60 lines: only those holding "security" are parsed
+
+
+def test_b51_the_security_page_finds_an_edit_that_keeps_the_size_and_time_and_the_check_button_reads_every_line(portal, monkeypatch):
+    from studyportal import audit
+    p = portal; aud = p.app.config["AUDIT"]
+    aud.write(category="security", action="Signed in from a new device", detail="B51 check", user="admin")
+    s = p.client("admin")
+    r = s.get("/parent/security"); body = text(r)
+    assert r.status_code == 200 and re.search(r'<li class="ok"><span class="pen">[^<]*</span> Audit log intact', body) and "Signed in from a new device" in body
+    lines = sum(len(open(fp, "rb").readlines()) for fp in aud.files())
+    fp = aud.files()[0]
+    edit_keeping_size_and_time(fp, 0, b'"seq": 1,', b'"seq": 7,')
+    r = s.get("/parent/security")
+    assert re.search(r'<li class="todo"><span class="pen">[^<]*</span> Audit log intact', text(r)), "an edit that keeps the size and time isn't reported"
+    hashed = []; real = audit.AuditLog.digest
+    monkeypatch.setattr(audit.AuditLog, "digest", staticmethod(lambda prev, e: hashed.append(1) or real(prev, e)))
+    r = s.get("/parent/audit?verify=1")
+    assert r.status_code == 200 and "line 1 was edited" in text(r) and len(hashed) >= 1
+    edit_keeping_size_and_time(fp, 0, b'"seq": 7,', b'"seq": 1,'); hashed.clear()
+    r = s.get("/parent/audit?verify=1")
+    assert "no edits or deletions found" in text(r) and len(hashed) >= lines                        # the button checks every line again

@@ -139,7 +139,7 @@ def audit_log_row(s, r):
     return m.group(1)
 
 
-@pytest.mark.xfail(strict=True, reason="SD-046 (open for 38.0): the Security page re-checks the whole audit log's hash chain on every view")
+# SD-046, fixed in 38.0 (V38-B51)
 def test_the_security_page_doesnt_recheck_the_whole_audit_log_on_every_view(portal, monkeypatch):
     from studyportal import audit
     p = portal; aud = p.app.config["AUDIT"]

@@ -10,6 +10,7 @@ class AuditLog:
     def __init__(self, folder):
         self.folder = folder; os.makedirs(folder, exist_ok=True); self.lock = threading.Lock()
         self.head_file = os.path.join(folder, ".chain"); self.lock_file = os.path.join(folder, ".lock")
+        self._checked, self._checked_lock = {}, threading.Lock()          # V38-B51: what verify() has already checked, file by file (memory only)
 
     def _file_lock(self):
         """A lock shared by every process (the portal, manage.py, tests), so the chain never forks."""
@@ -68,11 +69,28 @@ class AuditLog:
                 if (not d1 or day >= d1) and (not d2 or day <= d2): out.append(os.path.join(self.folder, fn))
         return out
 
+    @staticmethod
+    def _lines_with(data, needle):
+        """The lines of one day's file that contain needle, newest first."""
+        end = len(data)
+        while end > 0:
+            k = data.rfind(needle, 0, end)
+            if k < 0: return
+            s = data.rfind(b"\n", 0, k) + 1; e = data.find(b"\n", k)
+            yield data[s:len(data) if e < 0 else e]
+            end = s
+
     def read(self, d1=None, d2=None, user="", category="", ip="", text="", limit=500):
+        """Entries newest first. V38-B51 (SD-046): with a type or an account to match, only the lines holding it (as the log writes it, a JSON string)
+        are parsed, so finding the latest 15 security events doesn't parse every line of every day kept."""
         rows = []
+        needle = next((json.dumps(v, ensure_ascii=False).encode("utf-8") for v in (category, user) if v and str(v).isascii()), None)
         for fp in reversed(self.files(d1, d2)):
-            with open(fp, encoding="utf-8") as f: lines = f.readlines()
-            for line in reversed(lines):
+            if needle:
+                with open(fp, "rb") as f: lines = self._lines_with(f.read(), needle)
+            else:
+                with open(fp, encoding="utf-8") as f: lines = reversed(f.readlines())
+            for line in lines:
                 try: e = json.loads(line)
                 except ValueError: continue
                 if user and e.get("user") != user: continue
@@ -83,27 +101,33 @@ class AuditLog:
                 if len(rows) >= limit: return rows
         return rows
 
-    def verify(self):
+    def verify(self, fresh=False):
         """Re-computes the whole chain, and checks that the line the log last wrote (its number and hash are kept in logs/.chain) is still
         there, so removing the newest lines is found too (V38-B27, SD-033). Returns (ok, lines_checked, problem).
         The saved head is read first: a line written while this runs is newer than it, so it can't look like a removal. Pruning removes
-        only the oldest days, so the head is still found."""
+        only the oldest days, so the head is still found.
+        V38-B51 (SD-046): the Security page runs this on every view, and it parsed and re-hashed every line of every day kept. Now each day's
+        file is fingerprinted (SHA-256 of its bytes) and lines already checked in a file that hasn't changed by a single byte aren't checked
+        again: a file that only grew is checked from where the last check ended; any other change, even one that keeps the size and the
+        modified time, checks that file again from its first line. What was checked is kept only in this program's memory. The answer is
+        the same as checking everything. fresh=True checks every line again (the 'Check the audit log' button, downloads)."""
         try:
             head_seq, head_hash = json.load(open(self.head_file))
             head_seq = int(head_seq); head_hash = str(head_hash)
         except Exception:
             head_seq = head_hash = None                       # no head saved (an older or brand-new log): nothing to compare
         prev, n, at_head, last_seq = None, 0, None, None
+        names = set()
         for fp in self.files():
-            with open(fp, encoding="utf-8") as f:
-                for i, line in enumerate(f, 1):
-                    n += 1
-                    try: e = json.loads(line)
-                    except ValueError: return False, n, f"{os.path.basename(fp)} line {i} is not valid"
-                    if prev is not None and e.get("prev") != prev: return False, n, f"{os.path.basename(fp)} line {i}: a line before it was removed or changed"
-                    if self.digest(e.get("prev", ""), e) != e.get("hash"): return False, n, f"{os.path.basename(fp)} line {i} was edited"
-                    prev = e["hash"]; last_seq = e.get("seq")
-                    if head_seq is not None and e.get("seq") == head_seq: at_head = e["hash"]
+            names.add(os.path.basename(fp))
+            with open(fp, "rb") as f: data = f.read()
+            r = self._check_file(os.path.basename(fp), data, prev, n, head_seq, fresh)
+            n = r["n"]
+            if r["problem"]: return False, n, r["problem"]
+            if r["lines"]: prev, last_seq = r["last_hash"], r["last_seq"]
+            if r["at_head"] is not None: at_head = r["at_head"]
+        with self._checked_lock:
+            for k in [k for k in self._checked if k not in names]: del self._checked[k]          # pruned days
         if n and head_hash:
             if at_head is None:
                 if isinstance(last_seq, int) and last_seq < head_seq:
@@ -113,6 +137,47 @@ class AuditLog:
             if at_head != head_hash: return False, n, f"line {head_seq}, the last one the log wrote, was replaced"
         return True, n, ""
 
+    def _check_file(self, name, data, prev, n, head_seq, fresh):
+        """verify() for one day's file: its lines from the first one not yet checked (V38-B51). prev is the last hash before this file, n the lines
+        counted so far. Returns the new count, the problem found (if any), and what the next file and the head check need."""
+        st = {"lines": 0, "first_prev": None, "last_hash": None, "last_seq": None, "lo": None, "hi": None, "odd": False}
+        at_head = None; start = 0; view = memoryview(data); h = None
+        c = None if fresh else self._checked.get(name)
+        if c and len(data) >= c["size"]:
+            h = hashlib.sha256(view[:c["size"]])
+            cs = c["state"]
+            same = h.hexdigest() == c["sha"]
+            if same and cs["lines"] and head_seq is not None and head_seq != cs["last_seq"] and (cs["odd"] or cs["lo"] <= head_seq <= cs["hi"]):
+                same = False                                   # the line the log last wrote is inside what was checked: look for it again
+            if same:
+                if cs["lines"] and prev is not None and cs["first_prev"] != prev:
+                    return {"n": n + 1, "problem": f"{name} line 1: a line before it was removed or changed"}
+                st = dict(cs); start = c["size"]; n += cs["lines"]
+                if cs["lines"]: prev = cs["last_hash"]
+                if cs["lines"] and head_seq is not None and cs["last_seq"] == head_seq: at_head = cs["last_hash"]
+            else: h = None
+        i = st["lines"]; pos = start; end = len(data)
+        while pos < end:
+            nl = data.find(b"\n", pos); stop = end if nl < 0 else nl
+            i += 1; n += 1
+            try: e = json.loads(data[pos:stop])
+            except (ValueError, RecursionError): e = None
+            if not isinstance(e, dict): return {"n": n, "problem": f"{name} line {i} is not valid"}          # (a line that isn't an object used to end in a 500)
+            if prev is not None and e.get("prev") != prev: return {"n": n, "problem": f"{name} line {i}: a line before it was removed or changed"}
+            if self.digest(e.get("prev", ""), e) != e.get("hash"): return {"n": n, "problem": f"{name} line {i} was edited"}
+            if st["lines"] == 0: st["first_prev"] = e.get("prev")
+            prev = e["hash"]; seq = e.get("seq"); st["lines"] += 1; st["last_hash"], st["last_seq"] = prev, seq
+            if isinstance(seq, int) and not isinstance(seq, bool):
+                st["lo"] = seq if st["lo"] is None else min(st["lo"], seq); st["hi"] = seq if st["hi"] is None else max(st["hi"], seq)
+            else: st["odd"] = True
+            if head_seq is not None and seq == head_seq: at_head = prev
+            pos = stop + 1
+        if start < end and data.endswith(b"\n"):                  # remembered up to a whole line only (a line being written is checked again next time)
+            if h is None: h = hashlib.sha256(view[:start])
+            h.update(view[start:])
+            with self._checked_lock: self._checked[name] = {"size": end, "sha": h.hexdigest(), "state": st}
+        return {"n": n, "problem": "", "lines": st["lines"], "last_hash": st["last_hash"], "last_seq": st["last_seq"], "at_head": at_head}
+
     def csv_bytes(self, rows):
         b = io.StringIO(); w = csv.writer(b); w.writerow(FIELDS + ["hash"])
         from .problems import defuse_csv                      # a typed search that looks like a formula can't run in Excel
@@ -120,7 +185,7 @@ class AuditLog:
         return b.getvalue().encode("utf-8-sig")
 
     def zip_bytes(self, d1=None, d2=None):
-        ok, n, problem = self.verify()
+        ok, n, problem = self.verify(fresh=True)          # V38-B51: a downloaded copy's INTEGRITY.txt always checks every line
         b = io.BytesIO()
         with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as z:
             for fp in self.files(d1, d2): z.write(fp, os.path.basename(fp))
