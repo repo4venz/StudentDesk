@@ -1083,11 +1083,12 @@ def create_app(db_path=None):
 
     def save_times(attempt, form):
         try: qt = json.loads(form.get("qtimes") or "{}")
-        except ValueError: qt = {}
+        except (ValueError, RecursionError): qt = {}
+        if not isinstance(qt, dict): qt = {}          # V38-B36 (SD-044): times that aren't an object are ignored; the answers are still saved
         valid = {r["id"] for r in g.con.execute("SELECT id FROM questions WHERE assessment_id = ?", (attempt["assessment_id"],))}
         for k, v in qt.items():
             try: qid, secs = int(k), max(0, min(int(v), 6 * 3600))
-            except (TypeError, ValueError): continue
+            except (TypeError, ValueError, OverflowError): continue          # V38-B36: not a number (or Infinity): skipped
             if qid not in valid: continue
             g.con.execute("INSERT INTO responses(attempt_id, question_id, time_spent) VALUES (?,?,?) ON CONFLICT(attempt_id, question_id) DO UPDATE SET time_spent = MAX(COALESCE(time_spent, 0), excluded.time_spent)",
                           (attempt["id"], qid, secs))

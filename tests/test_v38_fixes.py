@@ -863,6 +863,60 @@ def test_b35_the_pages_own_signed_in_check_still_isnt_counted_as_activity(portal
     assert p.one("SELECT MAX(last_seen) FROM sessions WHERE user_id = ?", (sid,))[0] > away
 
 
+# ---------------------------------------------------------------- V38-B36 (SD-044): odd per-question times from the test page never end in a 500
+def open_test_page(p):
+    s, tid, aid = started_test(p)
+    q = p.one("SELECT id FROM questions WHERE assessment_id = ? ORDER BY pos LIMIT 1", (aid,))[0]
+    token = re.search(r'data-csrf="([0-9a-f]+)"', text(s.get(f"/attempt/{tid}"))).group(1)
+    return s, tid, q, token
+
+
+@pytest.mark.parametrize("value", ["Infinity", "-Infinity", "1e400", "NaN", '"abc"', "{}", "[1]"])
+def test_b36_a_save_with_seconds_that_arent_a_number_still_saves_the_answer(portal, value):
+    p = portal; s, tid, q, token = open_test_page(p)
+    r = s.post(f"/attempt/{tid}/save", {"csrf": token, f"q{q}": "kept", "active": "30", "qtimes": '{"%d": %s}' % (q, value)}, headers={"X-Requested-With": "XMLHttpRequest"})
+    assert r.status_code == 200 and r.get_json()["ok"], (r.status_code, text(r)[:300])
+    assert tuple(p.one("SELECT answer, COALESCE(time_spent, 0) FROM responses WHERE attempt_id = ? AND question_id = ?", (tid, q))) == ("kept", 0)
+
+
+def test_b36_a_save_with_deeply_nested_times_still_saves_the_answer(portal):
+    p = portal; s, tid, q, token = open_test_page(p)
+    r = s.post(f"/attempt/{tid}/save", {"csrf": token, f"q{q}": "kept", "active": "30", "qtimes": "[" * 50000}, headers={"X-Requested-With": "XMLHttpRequest"})
+    assert r.status_code == 200 and r.get_json()["ok"], (r.status_code, text(r)[:300])
+    assert p.one("SELECT answer FROM responses WHERE attempt_id = ? AND question_id = ?", (tid, q))[0] == "kept"
+
+
+def test_b36_a_save_still_records_real_times_including_numbers_sent_as_text(portal):
+    p = portal; s, tid, q, token = open_test_page(p)
+    r = s.post(f"/attempt/{tid}/save", {"csrf": token, f"q{q}": "kept", "active": "30", "qtimes": '{"%d": "45"}' % q}, headers={"X-Requested-With": "XMLHttpRequest"})
+    assert r.status_code == 200 and r.get_json()["ok"]
+    assert p.one("SELECT time_spent FROM responses WHERE attempt_id = ? AND question_id = ?", (tid, q))[0] == 45
+    assert p.one("SELECT active_seconds FROM attempts WHERE id = ?", (tid,))[0] >= 30
+
+
+@pytest.mark.parametrize("raw", ['{"active": Infinity}', '{"active": 10, "idle": 1e400}', '{"active": -Infinity}', '{"q": {"%(q)d": Infinity}}',
+                                 '{"qi": {"%(q)d": 1e400}}', "[" * 50000, '"text"', "5", "null"])
+def test_b36_a_heartbeat_with_odd_json_is_ignored_and_the_next_real_one_counts(portal, raw):
+    p = portal; s, tid, q, token = open_test_page(p)
+    body = raw % {"q": q} if "%(q)d" in raw else raw
+    r = s.c.post(f"/attempt/{tid}/heartbeat", data=body, content_type="application/json", headers={"X-CSRF": token}, environ_base=s.env())
+    assert r.status_code in (200, 400), (r.status_code, r.get_data(as_text=True)[:300])
+    assert p.one("SELECT COALESCE(MAX(time_spent), 0) FROM responses WHERE attempt_id = ? AND question_id = ?", (tid, q))[0] < 6 * 3600          # no row yet, or nothing counted
+    r = s.c.post(f"/attempt/{tid}/heartbeat", json={"active": 20, "idle": 5, "q": {str(q): 20}, "qi": {str(q): 5}}, headers={"X-CSRF": token}, environ_base=s.env())
+    assert r.status_code == 200 and r.get_json()["ok"]
+    assert p.one("SELECT time_spent FROM responses WHERE attempt_id = ? AND question_id = ?", (tid, q))[0] >= 20
+
+
+@pytest.mark.parametrize("data", ["5", "[1, 2]", '"text"', "[" * 50000])
+def test_b36_a_heartbeat_sent_as_a_form_that_isnt_an_object_is_ignored(portal, data):
+    p = portal; s, tid, q, token = open_test_page(p)
+    r = s.c.post(f"/attempt/{tid}/heartbeat", data={"data": data}, headers={"X-CSRF": token}, environ_base=s.env())
+    assert r.status_code in (200, 400), (r.status_code, r.get_data(as_text=True)[:300])
+    r = s.c.post(f"/attempt/{tid}/heartbeat", data={"data": '{"active": 20, "q": {"%d": 20}}' % q}, headers={"X-CSRF": token}, environ_base=s.env())
+    assert r.status_code == 200 and r.get_json()["ok"]
+    assert p.one("SELECT time_spent FROM responses WHERE attempt_id = ? AND question_id = ?", (tid, q))[0] >= 20
+
+
 def lock_while_building(app, db_path):
     """Records, for every page template rendered, whether another program could take the write lock at that moment."""
     from flask import before_render_template

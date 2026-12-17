@@ -59,14 +59,18 @@ def register(app, h):
             body = request.get_json(silent=True) or json.loads(request.form.get("data") or "{}")
             started = datetime.datetime.fromisoformat(str(a["started_at"])[:19].replace("T", " "))
             elapsed = max(0, int((db.parse_now() - started).total_seconds())) + 120 if hasattr(db, "parse_now") else 24 * 3600
-        except (ValueError, TypeError): body, elapsed = {}, 24 * 3600
-        cap = lambda v: max(0, min(int(v or 0), elapsed))
+        except (ValueError, TypeError, RecursionError): body, elapsed = {}, 24 * 3600
+        if not isinstance(body, dict): body = {}          # V38-B36 (SD-044): a body that isn't the page's shape counts nothing, never a server error
+        def cap(v):
+            try: return max(0, min(int(v or 0), elapsed))
+            except (TypeError, ValueError, OverflowError): return 0          # not a number (or Infinity): counts as 0
         valid = {r["id"] for r in g.con.execute("SELECT id FROM questions WHERE assessment_id = ?", (a["assessment_id"],))}
         act, idl = cap(body.get("active")), cap(body.get("idle"))
         if act + idl > elapsed: idl = max(0, elapsed - act)
         g.con.execute("UPDATE attempts SET active_seconds = MAX(COALESCE(active_seconds, 0), ?), idle_seconds = MAX(COALESCE(idle_seconds, 0), ?) WHERE id = ?", (act, idl, tid))
         for kind, colname in (("q", "time_spent"), ("qi", "idle_seconds")):
-            for k, v in list((body.get(kind) or {}).items())[:500]:
+            part = body.get(kind)
+            for k, v in list(part.items() if isinstance(part, dict) else [])[:500]:
                 try: qid, secs = int(k), cap(v)
                 except (TypeError, ValueError): continue
                 if qid not in valid: continue
