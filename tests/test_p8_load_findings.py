@@ -31,7 +31,7 @@ def other_program_can_write(db_path):
         other.close()
 
 
-@pytest.mark.xfail(strict=True, reason="SD-043 (open for 38.0): the last-seen update in app.before keeps the write lock until the request ends")
+# SD-043, fixed in 38.0 (V38-B35)
 def test_a_page_opened_after_a_minute_away_doesnt_hold_the_write_lock_while_it_is_built(portal, monkeypatch):
     p = portal; s = p.client("student"); sid = p.ids["student"]
     during = []

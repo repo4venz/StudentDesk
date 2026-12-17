@@ -148,6 +148,6 @@ def register(app, h):
             rows = g.con.execute("SELECT * FROM notifications WHERE seen = 0 AND (COALESCE(ref, '') != '' OR link LIKE '/parent/attempt/%' OR link LIKE '/parent/corrections%' "
                                  "OR link LIKE '/admin/health%' OR link LIKE '/admin/offsite%') ORDER BY id DESC LIMIT 200").fetchall()
             done = [n["id"] for n in rows if resolved(n)]
-            if done: g.con.execute(f"UPDATE notifications SET seen = 1 WHERE id IN ({','.join('?' * len(done))})", done)
+            if done: g.con.execute(f"UPDATE notifications SET seen = 1 WHERE id IN ({','.join('?' * len(done))})", done); g.con.commit()     # V38-B35 (SD-043): saved at once, not while the page is built
         except Exception: pass
         return None

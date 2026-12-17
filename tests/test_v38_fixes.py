@@ -798,3 +798,119 @@ def test_b34_the_uninstall_scripts_check_the_portal_really_stopped():
     done = up.index('"Student Desk has been removed from this laptop, with all its data."')
     tail = up[up.index("purge-data"):done]
     assert "$Left = @($Places | Where-Object { Test-Path $_ }" in tail and "$Kept" in tail and "if ($Left.Count)" in tail and "exit 1" in tail
+
+
+# ---------------------------------------------------------------- V38-B35 (SD-043): writes made before a page is built are saved at once,
+# so the page is never built holding the database's write lock (other requests waited behind it, then failed with 'database is locked')
+def can_write_now(db_path):
+    import sqlite3
+    other = sqlite3.connect(db_path, timeout=0.5)
+    try:
+        other.execute("BEGIN IMMEDIATE"); other.rollback(); return True
+    except sqlite3.OperationalError as e:
+        return str(e)
+    finally:
+        other.close()
+
+
+def started_test(p):
+    s = p.client("student"); aid = p.one("SELECT id FROM assessments WHERE kind = 'Activity' AND generated = 0 AND active = 1 ORDER BY id DESC LIMIT 1")[0]
+    s.post(f"/start/{aid}", {"csrf": s.csrf("/student")}); tid = p.one("SELECT MAX(id) FROM attempts")[0]
+    return s, tid, aid
+
+
+def test_b35_opening_a_test_the_first_time_doesnt_hold_the_write_lock_while_the_page_is_built(portal, monkeypatch):
+    import studyportal.app as A
+    p = portal; s, tid, aid = started_test(p)
+    p.con.execute("UPDATE attempts SET limit_minutes = NULL WHERE id = ?", (tid,)); p.con.commit()          # as before the test page was first opened
+    during = []; real = A.render_template
+    def spy(name, *a, **k):
+        if name == "take.html": during.append(can_write_now(p.db_path))
+        return real(name, *a, **k)
+    monkeypatch.setattr(A, "render_template", spy)
+    r = s.get(f"/attempt/{tid}")
+    assert r.status_code == 200 and during == [True], during
+    assert p.one("SELECT limit_minutes FROM attempts WHERE id = ?", (tid,))[0] is not None                  # the timer is still fixed when it's first opened
+    during.clear(); r = s.get(f"/attempt/{tid}")
+    assert r.status_code == 200 and during == [True], during
+
+
+def test_b35_the_last_seen_time_is_kept_even_when_the_page_then_fails(portal, monkeypatch):
+    import datetime
+    import studyportal.app as A
+    p = portal; s = p.client("student"); sid = p.ids["student"]
+    away = (timekeeper.now() - datetime.timedelta(minutes=2)).isoformat(sep=" ", timespec="seconds")
+    p.con.execute("UPDATE sessions SET last_seen = ? WHERE user_id = ?", (away, sid)); p.con.commit()
+    real = A.render_template; calls = []
+    def broken(*a, **k):
+        calls.append(a[0] if a else "")
+        if len(calls) == 1: raise RuntimeError("the page failed while it was being built")
+        return real(*a, **k)
+    monkeypatch.setattr(A, "render_template", broken)
+    r = s.get("/student")
+    assert r.status_code == 500 and calls, (r.status_code, calls)
+    assert p.one("SELECT MAX(last_seen) FROM sessions WHERE user_id = ?", (sid,))[0] > away                 # saved before the page was built, so not rolled back
+
+
+def test_b35_the_pages_own_signed_in_check_still_isnt_counted_as_activity(portal):
+    import datetime
+    p = portal; s = p.client("student"); sid = p.ids["student"]
+    away = (timekeeper.now() - datetime.timedelta(minutes=2)).isoformat(sep=" ", timespec="seconds")
+    p.con.execute("UPDATE sessions SET last_seen = ? WHERE user_id = ?", (away, sid)); p.con.commit()
+    s.c.get("/student", headers={"X-Session-Check": "1"}, environ_base=s.env())
+    assert p.one("SELECT MAX(last_seen) FROM sessions WHERE user_id = ?", (sid,))[0] == away
+    s.get("/student")
+    assert p.one("SELECT MAX(last_seen) FROM sessions WHERE user_id = ?", (sid,))[0] > away
+
+
+def lock_while_building(app, db_path):
+    """Records, for every page template rendered, whether another program could take the write lock at that moment."""
+    from flask import before_render_template
+    seen = []
+    def check(sender, template, context, **extra): seen.append((template.name, can_write_now(db_path)))
+    before_render_template.connect(check, app)
+    return seen, lambda: before_render_template.disconnect(check, app)
+
+
+def test_b35_the_result_page_doesnt_hold_the_write_lock_while_it_is_built(portal):
+    p = portal; s = p.client("student"); sid = p.ids["student"]; tid = p.ids["evaluated"]
+    db.notify(p.con, "Your work was marked", f"/attempt/{tid}/summary", student_id=sid, audience="all"); p.con.commit()
+    seen, stop = lock_while_building(p.app, p.db_path)
+    try:
+        r = s.get(f"/attempt/{tid}/summary")
+    finally:
+        stop()
+    pages = [ok for name, ok in seen if name == "summary.html"]
+    assert r.status_code == 200 and pages == [True], seen
+    assert p.one("SELECT COUNT(*) FROM notifications WHERE link LIKE ? AND seen = 0", (f"/attempt/{tid}/summary%",))[0] == 0      # still marked seen
+
+
+def test_b35_clearing_finished_notices_doesnt_hold_the_write_lock_while_the_page_is_built(portal):
+    p = portal; s = p.client("parent"); sid = p.ids["student"]; tid = p.ids["evaluated"]
+    db.notify(p.con, "Waiting for you to mark", f"/parent/attempt/{tid}", student_id=sid, audience="parents"); p.con.commit()
+    seen, stop = lock_while_building(p.app, p.db_path)
+    try:
+        r = s.get("/parent")
+    finally:
+        stop()
+    assert r.status_code == 200 and seen and all(ok is True for name, ok in seen), seen
+    assert p.one("SELECT COUNT(*) FROM notifications WHERE link = ? AND seen = 0", (f"/parent/attempt/{tid}",))[0] == 0          # an evaluated attempt's notice is still cleared
+
+
+
+@pytest.mark.parametrize("role", ["student", "parent", "admin"])
+def test_b35_no_page_linked_from_home_is_built_holding_the_write_lock(portal, role):
+    p = portal; s = p.client(role)
+    home = text(s.get("/"))
+    links = sorted({h for h in re.findall(r'href="(/[^"#?]*)', home) if not h.startswith(("/static", "/media", "/logout"))})[:60]
+    assert len(links) >= 5, links
+    seen, stop = lock_while_building(p.app, p.db_path)
+    held = []
+    try:
+        for link in links:
+            seen.clear(); r = s.get(link)
+            held += [(link, name, ok) for name, ok in seen if ok is not True]
+            assert r.status_code < 500, (link, r.status_code)
+    finally:
+        stop()
+    assert not held, held
