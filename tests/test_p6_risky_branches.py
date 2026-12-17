@@ -136,7 +136,7 @@ def activation_blocked_meanwhile(p):
     return me, r
 
 
-@pytest.mark.xfail(strict=True, reason="SD-040 (open for 38.0, with SD-032): a right activation code for an account blocked after the invite was sent shows 'None'")
+# SD-040, fixed in 38.0 with SD-032 (V38-B26, 71b267a)
 def test_activation_for_an_account_blocked_meanwhile_is_refused_with_a_reason(portal):
     p = portal; me, r = activation_blocked_meanwhile(p)
     main = re.sub(r"<[^>]+>", " ", text(r).split("<main", 1)[-1].split("</main>", 1)[0])
