@@ -157,12 +157,12 @@ def test_upgrading_a_real_36_0_portal_keeps_every_row_and_36_0_then_refuses_the_
     dbp = str(data / "portal.db"); before = rows_of(dbp)
     monkeypatch.setenv("STUDYDESK_DATA", str(data))
     create_app(dbp)
-    assert version_of(dbp) == db.LATEST == 23
+    assert version_of(dbp) == db.LATEST == 24                                  # 38.0: migration 24 (R1); 37.x was 23
     assert differences(before, rows_of(dbp), ok=documented_upgrade_change(dbp)) == []
     upgraded = rows_of(dbp)
     r = run_36(app36, data, "from studyportal.app import create_app\ntry:\n    create_app(os.path.join(DATA, 'portal.db')); print('STARTED')\nexcept RuntimeError as e: print('REFUSED', e)")
     assert "REFUSED" in r.stdout and "newer" in r.stdout, r.stdout + r.stderr[-1500:]
-    assert version_of(dbp) == 23 and differences(upgraded, rows_of(dbp)) == []
+    assert version_of(dbp) == 24 and differences(upgraded, rows_of(dbp)) == []
 
 
 def test_rolling_back_to_36_0_gives_back_the_program_and_its_data(tmp_path, monkeypatch):
@@ -173,11 +173,11 @@ def test_rolling_back_to_36_0_gives_back_the_program_and_its_data(tmp_path, monk
     monkeypatch.setenv("STUDYDESK_DATA", str(data))
     bk = backup.make_backup(str(data), "before-upgrade-from-36.0")
     snap = versions.snapshot_program(str(app36), str(data), "36.0", os.path.basename(bk))
-    shutil.rmtree(app36 / "studyportal"); shutil.copytree(os.path.join(APP, "studyportal"), app36 / "studyportal")      # the 37 program is installed over it
+    shutil.rmtree(app36 / "studyportal"); shutil.copytree(os.path.join(APP, "studyportal"), app36 / "studyportal")      # the 38 program is installed over it
     shutil.rmtree(app36 / "templates"); shutil.copytree(os.path.join(APP, "templates"), app36 / "templates")
-    up = subprocess.run([PY, "-c", "import os, sys; sys.path.insert(0, os.getcwd()); from studyportal.app import create_app; create_app(sys.argv[1])", dbp],   # the 37 portal starts once
+    up = subprocess.run([PY, "-c", "import os, sys; sys.path.insert(0, os.getcwd()); from studyportal.app import create_app; create_app(sys.argv[1])", dbp],   # the 38 portal starts once
                         cwd=APP, capture_output=True, text=True, timeout=600, env=dict(os.environ, STUDYDESK_DATA=str(data), STUDYDESK_NO_THREADS="1"))
-    assert up.returncode == 0 and version_of(dbp) == 23, up.stderr[-2000:]                        # and is stopped before the rollback, as rollback_portal.ps1 does
+    assert up.returncode == 0 and version_of(dbp) == 24, up.stderr[-2000:]                        # and is stopped before the rollback, as rollback_portal.ps1 does
     s = [x for x in versions.list_snapshots(str(data)) if x["name"] == os.path.basename(snap)]
     assert s and s[0]["version"] == "36.0" and s[0]["data_backup"] == os.path.basename(bk)
     versions.restore_program(str(data), s[0]["name"], str(app36))
