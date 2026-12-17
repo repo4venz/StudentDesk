@@ -8,7 +8,8 @@ SY-ERROR-RESOLVE-FF47 (all in app.before), and SY-TAKE-E202, SY-EXAMS-EDIT-7775 
 
 SD-044: the test page's save and heartbeat read per-question times sent by the browser as JSON and assume their shape: a number,
 a list or null instead of an object, or a word for a number of seconds, ends in a server error (500) instead of the answer being
-saved and the odd times ignored. Seen on the local copy on 17 Dec: SY-SAVE-732C POST /attempt/<id>/save, "'int' object has no
+saved and the odd times ignored. Infinity or 1e400 (int() raises OverflowError) and deeply nested JSON (RecursionError) are the
+same fault, found by the 38.0 session (V38-B49). Seen on the local copy on 17 Dec: SY-SAVE-732C POST /attempt/<id>/save, "'int' object has no
 attribute 'items'", from sqlmap's student run (the page itself always sends an object)."""
 import datetime
 import re
@@ -59,16 +60,18 @@ def started_attempt(p):
 
 
 # SD-044, fixed in 38.0 (V38-B49)
-@pytest.mark.parametrize("qtimes", ["5", "[1, 2]", "null", '"60"'])
+@pytest.mark.parametrize("qtimes", ["5", "[1, 2]", "null", '"60"', '{"QID": Infinity}', '{"QID": 1e400}', "[" * 100000 + "]" * 100000],
+                         ids=["number", "list", "null", "word", "infinity", "huge", "deeply-nested"])
 def test_a_save_with_per_question_times_of_the_wrong_shape_still_saves_the_answer(portal, qtimes):
     p = portal; s, tid, q, token = started_attempt(p)
-    r = s.post(f"/attempt/{tid}/save", {"csrf": token, f"q{q}": "kept", "active": "30", "qtimes": qtimes}, headers={"X-Requested-With": "XMLHttpRequest"})
+    r = s.post(f"/attempt/{tid}/save", {"csrf": token, f"q{q}": "kept", "active": "30", "qtimes": qtimes.replace("QID", str(q))}, headers={"X-Requested-With": "XMLHttpRequest"})
     assert r.status_code == 200 and r.get_json()["ok"], (r.status_code, s.text(r)[:300])
     assert p.one("SELECT answer FROM responses WHERE attempt_id = ? AND question_id = ?", (tid, q))[0] == "kept"
 
 
 # SD-044, fixed in 38.0 (V38-B49)
-@pytest.mark.parametrize("body", [[1], {"active": "abc"}, {"q": 5}, {"qi": [1, 2]}, {"active": 10, "idle": {"x": 1}}])
+@pytest.mark.parametrize("body", [[1], {"active": "abc"}, {"q": 5}, {"qi": [1, 2]}, {"active": 10, "idle": {"x": 1}}, {"active": float("inf")}, {"idle": 1e300 * 1e300}],
+                         ids=["list", "word", "q-number", "qi-list", "idle-object", "active-infinity", "idle-infinity"])
 def test_a_heartbeat_of_the_wrong_shape_is_refused_or_ignored_never_a_server_error(portal, body):
     p = portal; s, tid, q, token = started_attempt(p)
     r = s.c.post(f"/attempt/{tid}/heartbeat", json=body, headers={"X-CSRF": token}, environ_base=s.env())
@@ -76,3 +79,49 @@ def test_a_heartbeat_of_the_wrong_shape_is_refused_or_ignored_never_a_server_err
     r = s.c.post(f"/attempt/{tid}/heartbeat", json={"active": 20, "idle": 5, "q": {str(q): 20}, "qi": {str(q): 5}}, headers={"X-CSRF": token}, environ_base=s.env())
     assert r.status_code == 200 and r.get_json()["ok"]                                              # the next real heartbeat still counts
     assert p.one("SELECT time_spent FROM responses WHERE attempt_id = ? AND question_id = ?", (tid, q))[0] >= 20
+
+
+# SD-045: every signed-in page view (any role) runs routes_v28.clear_done_notices, which looks at up to 200 unread notices
+# portal-wide and, for each notice about an error (ref "err:<id>", one per server error), calls problems.get, which reads and
+# parses that day's whole error log until it finds the entry. On the local copy on 17 Dec, 194 unread error notices and a 5.5 MB
+# error log made every signed-in page take about 8 s with nobody else using the portal (GET / 7.7 s, /student 8.3 s, POSTs 0.2 s).
+# Under load the page holds the write lock meanwhile when last-seen is stale (SD-043), so other writes time out, each timeout is
+# another error and another notice, and pages get slower still.
+@pytest.mark.xfail(strict=True, reason="SD-045 (open for 38.0): each page view reads the error log once per unread error notice")
+@pytest.mark.parametrize("role", ["student", "parent", "admin"])
+def test_unread_error_notices_dont_make_every_page_view_read_the_error_log_again(portal, monkeypatch, role):
+    from studyportal import db, problems
+    p = portal; data = p.app.config["PATHS"]["data"]
+    for i in range(40):
+        fn = problems.write(data, f"Load test failure {i}", "OperationalError: database is locked")
+        assert fn
+        db.notify(p.con, f"Problem: Load test failure {i}. See Admin > Error log ({fn}).", "/admin/errors", audience="admin", ref=f"err:{fn}")
+    p.con.commit()
+    s = p.client(role); home = "/" + role
+    reads = []
+    real = problems.entries
+    def counting(*a, **k):
+        reads.append(a[1:]); return real(*a, **k)
+    monkeypatch.setattr(problems, "entries", counting)
+    p.con.execute("UPDATE notifications SET seen = 1 WHERE ref LIKE 'err:%'"); p.con.commit()
+    assert s.get(home).status_code == 200
+    seen_reads = len(reads); reads.clear()                     # the page's own reads (the admin home counts recent errors)
+    p.con.execute("UPDATE notifications SET seen = 0 WHERE ref LIKE 'err:%'"); p.con.commit()
+    assert s.get(home).status_code == 200
+    assert len(reads) - seen_reads <= 1, f"40 unread error notices made one page view read the error log {len(reads) - seen_reads} more times ({seen_reads} without them)"
+    assert p.one("SELECT COUNT(*) FROM notifications WHERE ref LIKE 'err:%' AND seen = 0")[0] == 40      # still unread: nobody has dealt with them yet
+
+
+# SD-045, second part: the admin home reads the last 7 days' error log in full five times per view (the task count in the menu
+# and on the page, the "errors this week" figure, and the health summary twice), so it slows down as the error log grows
+# (2.5 s on the local copy with 8.6 MB of error logs, even once the error notices were cleared).
+@pytest.mark.xfail(strict=True, reason="SD-045 (open for 38.0): the admin home reads the error log five times per view")
+def test_the_admin_home_reads_the_error_log_at_most_once_per_view(portal, monkeypatch):
+    from studyportal import problems
+    s = portal.client("admin"); reads = []
+    real = problems.entries
+    def counting(*a, **k):
+        reads.append(a[1:]); return real(*a, **k)
+    monkeypatch.setattr(problems, "entries", counting)
+    assert s.get("/admin").status_code == 200
+    assert len(reads) <= 1, f"one view of the admin home read the error log {len(reads)} times: {reads}"
