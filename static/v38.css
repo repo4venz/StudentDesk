@@ -126,3 +126,8 @@ details.ucard[open] > summary::before { content: "\25BE"; }
 details.ucard > summary > h2 { margin: 0; flex: 1; min-width: 0; }
 details.ucard[open] > summary { margin-bottom: var(--s3); }
 details.ucard > summary:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+
+/* HTTPS work: certificate details on Admin > HTTPS certificates */
+.certinfo th { width: 12em; text-align: left; vertical-align: top; }
+.certinfo code.fp { word-break: break-all; }
+ul.plain { list-style: none; padding-left: 0; }

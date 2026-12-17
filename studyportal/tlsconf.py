@@ -108,6 +108,7 @@ def context(cert_file, key_file):
 
 # ---------------------------------------------------------------------------- live certificates (hot reload)
 LIVE = {}                       # slot -> list of adapters (objects with a .context) serving that slot
+SERVING = {}                    # port -> listener name, for every listener running in this process
 STAMP = {}                      # slot -> (cert path, key path, mtimes) last loaded
 _lock = threading.Lock()
 
@@ -133,6 +134,11 @@ def register(slot, holder, cert_file, key_file):
         LIVE.setdefault(slot, []).append(holder); STAMP[slot] = _stamp(cert_file, key_file)
 
 
+def serving(port):
+    """The name of the listener this process runs on a port, or None (Let's Encrypt's web check then needs its own small server)."""
+    return SERVING.get(port_of(port))
+
+
 def forget(slot=None):
     with _lock:
         if slot is None: LIVE.clear(); STAMP.clear()
@@ -156,12 +162,15 @@ def reload(slot, cert_file, key_file, force=False):
     return "reloaded"
 
 
-def reload_from_settings(s, on_change=None):
-    """Checks both slots against the settings and reloads what changed. on_change(slot, result) is called for 'reloaded' and 'failed'."""
+def reload_from_settings(s, on_change=None, retry_wait=0):
+    """Checks both slots against the settings and reloads what changed. on_change(slot, result) is called for 'reloaded' and 'failed'.
+    A failure is tried once more after retry_wait seconds (a renewal may be between writing the key and the certificate)."""
     out = {}
     for slot in ("home", "internet"):
         cf, kf = slot_pair(s, slot)
         r = reload(slot, cf, kf)
+        if r.startswith("failed") and retry_wait:
+            time.sleep(retry_wait); r = reload(slot, cf, kf)
         out[slot] = r
         if on_change and r not in ("same", "idle"): on_change(slot, r)
     return out
@@ -184,7 +193,7 @@ def start_watcher(db_path, every=30):
             time.sleep(every)
             try:
                 con = db.connect(db_path); s = db.get_settings(con, db_path); con.close()
-                reload_from_settings(s, told)
+                reload_from_settings(s, told, retry_wait=3)
             except Exception as e:
                 from . import problems
                 problems.background(db.data_dir_of(db_path), "Reloading the HTTPS certificate", e, "HTTPS")

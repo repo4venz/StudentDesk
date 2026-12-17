@@ -18,18 +18,17 @@ def start_background(db_path):
                 problems.background(db.data_dir_of(db_path), "Checking the time against time servers", e, "TIME")
             time.sleep(6 * 3600)
     def renew():
+        """HTTPS work (D3, D4): twice a day, renews the home certificate (private CA) and Let's Encrypt certificates 30 days ahead, applies them
+        without a restart, and warns admins about certificates it can't renew (studyportal/certops.py)."""
         time.sleep(120)
         while True:
             try:
-                con = db.connect(db_path); s = db.get_settings(con, db_path)
-                if s.get("acme_auto") == "1" and s.get("acme_domain") and "letsencrypt" in (s.get("cert_file") or ""):
-                    left = acme.days_left(s["cert_file"])
-                    if left is not None and left < 30: run_issue(db_path, s)
-                con.close()
+                from . import certops
+                certops.maintenance(db_path, run_issue=run_issue)
             except Exception as e:
                 from . import problems
                 problems.background(db.data_dir_of(db_path), "Renewing the HTTPS certificate", e, "HTTPS")
-            time.sleep(24 * 3600)
+            time.sleep(12 * 3600)
     threading.Thread(target=clock, daemon=True).start(); threading.Thread(target=renew, daemon=True).start()
 
 def run_sync(con, s, db_path):
@@ -54,18 +53,28 @@ def run_issue(db_path, s):
     try:
         directory = s.get("acme_directory") or (acme.LETSENCRYPT_STAGING if s.get("acme_staging") == "1" else acme.LETSENCRYPT)
         data_dir = db.data_dir_of(db_path)
+        from . import certops, tlsconf
+        cport = int(s.get("acme_challenge_port") or s.get("internet_http_port") or 80)
+        own = s.get("acme_port80") == "1" and not tlsconf.serving(cport)      # HTTPS work (D8): the internet HTTP listener answers the check when it runs
+        if s.get("acme_method") == "http" and s.get("acme_port80") == "1" and not own: log(f"The portal's own listener on port {cport} answers the check")
         cf, kf = acme.issue(s["acme_domain"], s.get("acme_email", ""), os.path.join(data_dir, "certs"), method=s.get("acme_method", "dns"), directory=directory,
-                            duckdns_token=s.get("duckdns_token", ""), port80=s.get("acme_port80") == "1", challenge_port=int(s.get("acme_challenge_port") or 80), log=log,
-                            dns_wait=int(s.get("acme_dns_wait") or 40), poll_wait=float(s.get("acme_poll_wait") or 2))
+                            duckdns_token=s.get("duckdns_token", ""), port80=own, challenge_port=cport, log=log,
+                            dns_wait=int(s.get("acme_dns_wait") or 40), poll_wait=float(s.get("acme_poll_wait") or 2), cf_token=s.get("cf_dns_token", ""))
         ok, info = netsetup.cert_info(cf, kf)
         if not ok: raise acme.AcmeError(info)
-        db.set_setting(con, "cert_file", cf, db_path); db.set_setting(con, "key_file", kf, db_path); db.set_setting(con, "https", "1", db_path)
+        where, res = certops.after_issue(con, db_path, db.get_settings(con, db_path), cf, kf)
+        live = any(r == "reloaded" for r in res.values())
         db.set_setting(con, "acme_status", f"ok {timekeeper.now():%Y-%m-%d %H:%M}: {info}" + (" (TEST certificate: browsers won't trust it; untick 'test certificate' for a real one)" if s.get("acme_staging") == "1" else ""), db_path)
-        db.notify(con, "A new HTTPS certificate was saved. Restart the portal to use it.", "/admin/certs", audience="admin"); log("Done. Restart the portal to use it.")
+        tail = "It's in use now (no restart needed)." if live else "Restart the portal to use it."
+        db.notify(con, f"A new HTTPS certificate from Let's Encrypt was saved for {s['acme_domain']}. {tail}", "/admin/certs", audience="admin"); log("Done. " + tail)
     except Exception as e:
         from . import friendly, problems
         plain = str(e) if isinstance(e, acme.AcmeError) else friendly.why(e, "Let's Encrypt")
         db.set_setting(con, "acme_status", f"failed {timekeeper.now():%Y-%m-%d %H:%M}: {plain}", db_path); log(f"Stopped: {e}")
+        try:
+            from . import certops
+            certops.audit(db_path, "Getting a Let's Encrypt certificate failed", plain)
+        except Exception: pass
         try: rep = problems.write(db.data_dir_of(db_path), "Getting an HTTPS certificate failed", friendly.details(e), user="(admin)", told=plain, kind="operation", area="HTTPS")
         except Exception: rep = ""
         db.notify(con, "Getting an HTTPS certificate didn't work. Admin > HTTPS certificates shows the steps it got through" + (f"; the details are in Admin > Error log ({rep})." if rep else "."), "/admin/certs", audience="admin")
@@ -105,8 +114,10 @@ def register(app, h):
         since = (timekeeper.now() - datetime.timedelta(hours=24)).isoformat(sep=" ")
         fails = g.con.execute("SELECT COUNT(*) FROM login_attempts WHERE ok = 0 AND ts >= ?", (since,)).fetchone()[0]
         s = g.settings; left = acme.days_left(s.get("cert_file")) if s.get("https") == "1" and s.get("cert_file") else None
+        from . import tlsconf as _tl
+        inet_left = acme.days_left(s.get("internet_cert_file")) if _tl.direct_on(s) or (_tl.tunnel_on(s) and s.get("tunnel_https") == "1") else None
         notes = g.con.execute("SELECT * FROM notifications WHERE audience IN ('admin', 'all') AND student_id IS NULL ORDER BY id DESC LIMIT 8").fetchall()
-        return render_template("admin_home.html", counts=counts, no2fa=no2fa, unlinked=unlinked, fails=fails, bans=len(security.rules(g.con, "block")), cert_left=left,
+        return render_template("admin_home.html", counts=counts, no2fa=no2fa, unlinked=unlinked, fails=fails, bans=len(security.rules(g.con, "block")), cert_left=left, inet_left=inet_left,
                                backups=backup.list_backups(app.config["PATHS"]["data"])[:1], notes=notes, now=timekeeper.now())
 
     # ------------------------------------------------------------------ users: create, reset, switch off, rights, links
@@ -297,32 +308,117 @@ def register(app, h):
             return redirect(url_for("admin_sms"))
         return render_template("admin_sms.html", providers=sms.PROVIDERS)
 
-    # ------------------------------------------------------------------ free HTTPS certificates (Let's Encrypt)
+    # ------------------------------------------------------------------ HTTPS certificates: home (private CA) and internet (Let's Encrypt or upload)
+    def certs_post():
+        """HTTPS work (D3, D4, D7, D8). The Let's Encrypt form keeps its field names (acme_domain, acme_email, acme_method, acme_port80,
+        acme_staging, acme_auto) and its act=issue / act=save buttons."""
+        from . import certops, certs as C
+        f = request.form; act = f.get("act", "save"); who = g.user["username"] if g.user["role"] != "god" else "(god-mode)"
+        s = g.settings
+        if act in ("home_make", "home_newca", "home_selfsigned", "home_upload", "home_undo", "home_auto", "internet_upload", "internet_undo"):
+            try:
+                if act == "home_make":
+                    info, notes = certops.make_home_cert(g.con, DBP, s, user=who)
+                    flash(f"Home certificate made: covers {', '.join(info['names'])}; expires {info['not_after']:%d %b %Y}." + (" " + " ".join(notes) if notes else ""), "ok")
+                elif act == "home_newca":
+                    if not f.get("confirm_newca"):
+                        flash("Tick the box to confirm: every device that trusts the old certificate authority must install the new one.", "error")
+                    else:
+                        info, notes = certops.new_ca(g.con, DBP, s, user=who)
+                        flash("New certificate authority made, and a home certificate from it. Install the new CA certificate on every device (the steps are below)."
+                              + (" " + " ".join(notes) if notes else ""), "ok")
+                elif act == "home_selfsigned":
+                    cf, kf = netsetup.make_self_signed(app.config["PATHS"]["certs"], s.get("portal_fqdn") or s.get("public_host") or "studentdesk.local", [s.get("public_host")])
+                    for k, v in (("cert_file", cf), ("key_file", kf), ("home_cert_source", "selfsigned")): setv(k, v)
+                    certops.audit(DBP, "Made a self-signed home HTTPS certificate", "", who)
+                    flash("Made a self-signed certificate. Browsers will warn about it on every device; a home certificate from the portal's own CA avoids that.", "ok")
+                elif act == "home_auto":
+                    save("home_cert_auto", "1" if f.get("home_cert_auto") else "0", "home certificate automatic renewal"); flash("Saved.", "ok")
+                elif act in ("home_upload", "internet_upload"):
+                    slot = act.split("_")[0]
+                    cert, key = request.files.get(f"{slot}_cert"), request.files.get(f"{slot}_key")
+                    if not (cert and cert.filename and key and key.filename): flash("Choose both the certificate file and its key file.", "error")
+                    else:
+                        ok, msgs = certops.install_upload(g.con, DBP, s, slot, cert.read(C.MAX_PEM + 1), key.read(C.MAX_PEM + 1), user=who)
+                        flash(" ".join(msgs) if ok else "The certificate wasn't used: " + " ".join(msgs), "ok" if ok else "error")
+                elif act in ("home_undo", "internet_undo"):
+                    info = certops.undo_slot(g.con, DBP, s, act.split("_")[0], user=who)
+                    flash("Went back to the previous certificate" + (f" (expires {info['not_after']:%d %b %Y})." if info else "."), "ok")
+            except C.CertError as e:
+                flash(str(e), "error")
+            except Exception as e:
+                from . import friendly
+                flash("That didn't work: " + friendly.why(e) + ". Nothing was changed.", "error")
+            return redirect(url_for("admin_certs"))
+        if act == "cf_check":
+            tok = (f.get("cf_dns_token") or "").strip() or s.get("cf_dns_token", "")
+            dom = (f.get("acme_domain") or s.get("acme_domain") or "").strip().lower()
+            try:
+                zid, zname = acme.cloudflare_zone(dom, tok); flash(f"Cloudflare token works: it can see the zone {zname}.", "ok")
+            except acme.AcmeError as e: flash(str(e), "error")
+            except Exception as e:
+                from . import friendly
+                flash("Couldn't reach Cloudflare: " + friendly.why(e, "Cloudflare") + ".", "error")
+            return redirect(url_for("admin_certs"))
+        dom = f.get("acme_domain", "").strip().lower()
+        if not re.fullmatch(r"(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}", dom) or dom.endswith((".local", ".home.arpa", ".lan", ".internal")):
+            flash("Use a public domain name (for example yourname.duckdns.org). Names ending .local, .lan, .internal or .home.arpa can't get public certificates.", "error")
+            return redirect(url_for("admin_certs"))
+        method = f.get("acme_method") if f.get("acme_method") in ("http", "cloudflare") else "dns"
+        save("acme_domain", dom, "certificate domain"); save("acme_email", f.get("acme_email", "").strip()); save("acme_method", method)
+        save("acme_staging", "1" if f.get("acme_staging") else "0"); save("acme_port80", "1" if f.get("acme_port80") else "0"); save("acme_auto", "1" if f.get("acme_auto") else "0")
+        if (f.get("cf_dns_token") or "").strip(): save("cf_dns_token", f["cf_dns_token"].strip(), "Cloudflare DNS token")
+        if act == "issue":
+            s = db.get_settings(g.con, DBP)
+            if method == "dns" and not (s.get("duckdns_token") and dom.endswith(".duckdns.org")):
+                flash("The DuckDNS check needs a .duckdns.org domain and its token (Settings > Network and internet).", "error")
+            elif method == "cloudflare" and not s.get("cf_dns_token"):
+                flash("The Cloudflare check needs an API token that can edit DNS for the domain's zone.", "error")
+            elif ISSUING["busy"]: flash("A certificate request is already running.", "error")
+            else:
+                log("Requested an HTTPS certificate", dom); g.con.commit()      # save first, so the request below can write its progress
+                if request.form.get("wait") == "1": run_issue(DBP, s)
+                else: threading.Thread(target=run_issue, args=(DBP, s), daemon=True).start()
+                flash("Getting the certificate. This page updates by itself; it usually takes one to two minutes.", "ok")
+        else: flash("Saved.", "ok")
+        return redirect(url_for("admin_certs"))
+
     @app.route("/admin/certs", methods=["GET", "POST"])
     @login_required("admin")
     def admin_certs():
-        if request.method == "POST":
-            f = request.form; dom = f.get("acme_domain", "").strip().lower()
-            if not re.fullmatch(r"(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}", dom) or dom.endswith((".local", ".home.arpa", ".lan")):
-                flash("Use a public domain name (for example yourname.duckdns.org). Names ending .local, .lan or .home.arpa can't get public certificates.", "error")
-            else:
-                save("acme_domain", dom, "certificate domain"); save("acme_email", f.get("acme_email", "").strip()); save("acme_method", "http" if f.get("acme_method") == "http" else "dns")
-                save("acme_staging", "1" if f.get("acme_staging") else "0"); save("acme_port80", "1" if f.get("acme_port80") else "0"); save("acme_auto", "1" if f.get("acme_auto") else "0")
-                if f.get("act") == "issue":
-                    s = db.get_settings(g.con, DBP)
-                    if s["acme_method"] == "dns" and not (s.get("duckdns_token") and dom.endswith(".duckdns.org")):
-                        flash("The DuckDNS check needs a .duckdns.org domain and its token (Settings > Network and internet).", "error")
-                    elif ISSUING["busy"]: flash("A certificate request is already running.", "error")
-                    else:
-                        log("Requested an HTTPS certificate", dom); g.con.commit()      # save first, so the request below can write its progress
-                        if request.form.get("wait") == "1": run_issue(DBP, s)
-                        else: threading.Thread(target=run_issue, args=(DBP, s), daemon=True).start()
-                        flash("Getting the certificate. This page updates by itself; it usually takes one to two minutes.", "ok")
-                else: flash("Saved.", "ok")
-            return redirect(url_for("admin_certs"))
-        s = g.settings; ok, info = netsetup.cert_info(s.get("cert_file"), s.get("key_file"))
-        return render_template("admin_certs.html", busy=ISSUING["busy"], cert_ok=ok, cert_info=info, left=acme.days_left(s.get("cert_file")) if ok else None,
-                               suggest=s.get("acme_domain") or s.get("duckdns_domain") or s.get("public_host") or "")
+        if request.method == "POST": return certs_post()
+        from . import certops, certs as C, tlsconf
+        s = g.settings; d = app.config["PATHS"]["data"]
+        st = certops.slot_status(s, d)
+        ok, info = netsetup.cert_info(s.get("cert_file"), s.get("key_file"))       # the older one-line summary, kept for the home slot
+        ca = C.ca_cert(d)
+        ca_info = {"fingerprint": C.fingerprint(ca), "subject": ca.subject.rfc4514_string(), "not_after": C.not_after(ca), "names": C.ca_permitted(ca)} if ca is not None else None
+        dns, ips = certops.home_wanted(s)
+        home_reason = C.leaf_out_of_date(s.get("cert_file"), dns, ips, ca) if st["home"]["source"] == "ca" else None
+        try:
+            since = (timekeeper.now() - datetime.timedelta(days=90)).strftime("%Y-%m-%d")
+            events = [e for e in app.config["AUDIT"].read(d1=since, category="security", limit=400) if "certificate" in (e.get("action") or "").lower()][:12]
+        except Exception: events = []
+        listeners, _ = tlsconf.plan(s)
+        hp = tlsconf.home_https_separate(s) or (tlsconf.port_of(s.get("port"), 5000) if s.get("https") == "1" else None)
+        home_url = f"https://{s.get('portal_fqdn') or (ips[1] if len(ips) > 1 else 'localhost')}:{hp}" if hp else ""
+        return render_template("admin_certs.html", busy=ISSUING["busy"], cert_ok=ok, cert_info=info, left=st["home"]["info"]["days_left"] if st["home"]["info"] else None,
+                               suggest=s.get("acme_domain") or s.get("duckdns_domain") or s.get("public_host") or "", st=st, ca=ca_info, home_dns=dns, home_ips=ips,
+                               home_reason=home_reason, prev={sl: C.has_prev(d, sl) for sl in C.SLOTS}, events=events, listeners=listeners,
+                               home_url=home_url, cf_set=bool(s.get("cf_dns_token")))
+
+    @app.route("/admin/certs/ca.crt")
+    @login_required("admin")
+    def admin_certs_ca():
+        """D7: the home CA's public certificate, for admins to install on the family's devices. Never the key."""
+        from . import certs as C, certops
+        who = g.user["username"] if g.user["role"] != "god" else "(god-mode)"
+        if C.ca_cert(app.config["PATHS"]["data"]) is None:                   # the first download makes the CA (the home certificate is made from it later)
+            certops.ensure_ca(g.con, DBP, g.settings); g.con.commit()
+            certops.audit(DBP, "Made the home certificate authority", f"fingerprint {C.fingerprint(C.ca_cert(app.config['PATHS']['data']))}", who)
+        pem = C.ca_public_pem(app.config["PATHS"]["data"])
+        certops.audit(DBP, "Downloaded the home CA certificate", f"fingerprint {C.fingerprint(C.ca_cert(app.config['PATHS']['data']))}", who)
+        return Response(pem, mimetype="application/x-x509-ca-cert", headers={"Content-Disposition": 'attachment; filename="StudentDesk-home-CA.crt"'})
 
     @app.route("/.well-known/acme-challenge/<token>")
     def acme_challenge(token):

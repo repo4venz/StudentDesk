@@ -484,3 +484,260 @@ def test_new_secrets_are_stored_sealed(tmp_path):
     s = db.get_settings(con, p)
     assert s["home_ca_pass"] == "pass-phrase-123" and s["cf_dns_token"] == "cf-token-456"
     con.close()
+
+
+# ---------------------------------------------------------------------------------------------- Let's Encrypt (D4, D8) against the local stand-in, Cloudflare DNS
+@pytest.fixture
+def acme_mock(portal, monkeypatch):
+    from tests.mocks import MockAcme
+    from studyportal import acme, netsetup
+    cport = _free_port(); m = MockAcme(challenge_port=cport)
+    monkeypatch.setattr(netsetup, "DUCKDNS_URL", m.base + "/duckdns"); monkeypatch.setattr(acme, "CLOUDFLARE_API", m.base + "/cf")
+    _set(portal, acme_directory=m.base + "/dir", acme_dns_wait="0", acme_poll_wait="0.2", acme_challenge_port=str(cport))
+    yield m
+    m.stop()
+
+
+def _issue(a, **form):
+    return a.post("/admin/certs", dict({"csrf": a.csrf("/admin/certs"), "act": "issue", "wait": "1", "acme_email": "admin@example.com", "acme_auto": "1"}, **form))
+
+
+def test_cloudflare_dns_check_issues_into_the_internet_slot_and_removes_its_record(portal, clients, acme_mock):
+    _set(portal, internet_mode="direct", public_host="study.example.org")
+    a = clients["admin"]
+    _issue(a, acme_domain="study.example.org", acme_method="cloudflare", cf_dns_token="cf-good-token")
+    s = db.get_settings(portal.con, portal.db_path)
+    assert s["acme_status"].startswith("ok"), s["acme_status"]
+    assert s["internet_cert_source"] == "letsencrypt" and s["internet_cert_file"].endswith("internet-cert.pem")
+    i = certs.describe(s["internet_cert_file"])
+    assert i["names"] == ["study.example.org"] and 85 <= i["days_left"] <= 90 and certs.pair_ok(s["internet_cert_file"], s["internet_key_file"])
+    assert acme_mock.cf_records == {}, "the _acme-challenge TXT record is removed afterwards"
+    assert [x[0] for x in acme_mock.cf_log].count("POST") == 1 and all(x[2] == "Bearer cf-good-token" for x in acme_mock.cf_log)
+    assert s["cert_file"] == "" or "letsencrypt" not in s["cert_file"], "with direct internet access the home slot is left alone"
+    raw = portal.one("SELECT value FROM settings WHERE key = 'cf_dns_token'")[0]
+    assert "cf-good-token" not in raw, "the token is stored sealed"
+    page = text(a.get("/admin/certs"))
+    assert "cf-good-token" not in page and "study.example.org" in page
+
+
+def test_a_bad_cloudflare_token_fails_clearly_and_is_audited(portal, clients, acme_mock):
+    a = clients["admin"]
+    _issue(a, acme_domain="study.example.org", acme_method="cloudflare", cf_dns_token="wrong-token")
+    s = db.get_settings(portal.con, portal.db_path)
+    assert s["acme_status"].startswith("failed") and "Cloudflare" in s["acme_status"] and "Invalid access token" in s["acme_status"]
+    r = a.post("/admin/certs", {"csrf": a.csrf("/admin/certs"), "act": "cf_check", "acme_domain": "study.example.org", "cf_dns_token": "cf-good-token"})
+    assert "token works" in text(r) and "example.org" in text(r)
+    r = a.post("/admin/certs", {"csrf": a.csrf("/admin/certs"), "act": "cf_check", "acme_domain": "study.other.net", "cf_dns_token": "cf-good-token"})
+    assert "no zone" in text(r)
+    ev = portal.app.config["AUDIT"].read(category="security", text="Let's Encrypt certificate failed")
+    assert ev, "the failure is in the audit log"
+
+
+def test_without_a_separate_internet_listener_lets_encrypt_also_serves_the_home_port_as_before(portal, clients, acme_mock):
+    """Internet access off (or the older forwarding setup): there's only the home port, so a Let's Encrypt certificate is used there too, as before."""
+    _set(portal, duckdns_token="goodtoken", duckdns_domain="studydesk.duckdns.org")
+    _issue(clients["admin"], acme_domain="studydesk.duckdns.org", acme_method="dns")
+    s = db.get_settings(portal.con, portal.db_path)
+    assert s["acme_status"].startswith("ok") and "letsencrypt-cert.pem" in s["cert_file"] and s["https"] == "1"
+    assert s["internet_cert_source"] == "letsencrypt" and certs.describe(s["internet_cert_file"])["names"] == ["studydesk.duckdns.org"]
+
+
+def test_a_home_certificate_from_the_ca_is_never_replaced_by_lets_encrypt(portal, clients, acme_mock):
+    a = clients["admin"]
+    a.post("/admin/certs", {"csrf": a.csrf("/admin/certs"), "act": "home_make"})
+    home = db.get_settings(portal.con, portal.db_path)["cert_file"]
+    _set(portal, duckdns_token="goodtoken")
+    _issue(a, acme_domain="studydesk.duckdns.org", acme_method="dns")
+    s = db.get_settings(portal.con, portal.db_path)
+    assert s["acme_status"].startswith("ok") and s["cert_file"] == home and s["home_cert_source"] == "ca"
+
+
+def test_the_web_check_is_answered_by_the_portals_own_internet_http_listener(portal, clients, acme_mock):
+    """D8: with direct access the internet HTTP port is the portal's own listener, so it answers Let's Encrypt itself (no temporary server)."""
+    import serve
+    port = acme_mock.challenge_port
+    _set(portal, internet_mode="direct", public_host="studydesk.duckdns.org", acme_port80="1")
+    s = db.get_settings(portal.con, portal.db_path)
+    l = dict(name="internet-http", host="127.0.0.1", port=port, tls=None, tag="inet", label="Internet (HTTP)")
+    threading.Thread(target=serve.serve_one, args=(portal.app, l, s), daemon=True).start()
+    try:
+        assert _get(f"http://127.0.0.1:{port}/login")[0] in (308, 403, 200)
+        assert tlsconf.serving(port) == "internet-http"
+        _issue(clients["admin"], acme_domain="studydesk.duckdns.org", acme_method="http", acme_port80="1")
+        s = db.get_settings(portal.con, portal.db_path)
+        assert s["acme_status"].startswith("ok"), s["acme_status"] + s["acme_log"]
+        assert "answers the check" in s["acme_log"]
+    finally:
+        tlsconf.SERVING.pop(port, None)
+
+
+# ---------------------------------------------------------------------------------------------- the daily job: renewal, hot reload, warnings
+def test_daily_job_renews_a_home_certificate_with_30_days_left_and_tells_admins(portal, ca_dir):
+    from studyportal import certops
+    s = db.get_settings(portal.con, portal.db_path)
+    info, _ = certops.make_home_cert(portal.con, portal.db_path, s); portal.con.commit()
+    s = db.get_settings(portal.con, portal.db_path)
+    pw = s["home_ca_pass"]; dns, ips = certops.home_wanted(s)
+    cp, kp, _ = certs.issue_leaf(portal.dir, pw, dns, ips, days=20)
+    certs.install(portal.dir, "home", cp, kp)
+    old = certs.describe(s["cert_file"])["serial"]
+    did = certops.maintenance(portal.db_path)
+    assert did and did[0][0] == "home renewed" and "days left" in did[0][1]
+    new = certs.describe(s["cert_file"])
+    assert new["serial"] != old and new["days_left"] > 390
+    note = portal.one("SELECT text FROM notifications WHERE audience = 'admin' ORDER BY id DESC LIMIT 1")[0]
+    assert "renewed automatically" in note
+    assert portal.app.config["AUDIT"].read(category="security", text="Home HTTPS certificate made")
+    assert certops.maintenance(portal.db_path) == [], "nothing to do the next time"
+
+
+def test_daily_job_renews_lets_encrypt_under_30_days(portal):
+    from studyportal import certops
+    k = _key(); c = _cert(k, ["study.example.org"], days=20)
+    cf, kf = certs.install(portal.dir, "internet", _pem(c), _pem_key(k))
+    _set(portal, internet_cert_file=cf, internet_key_file=kf, internet_cert_source="letsencrypt", acme_auto="1", acme_domain="study.example.org", internet_mode="direct")
+    calls = []
+    did = certops.maintenance(portal.db_path, run_issue=lambda db_path, s: calls.append(s["acme_domain"]))
+    assert calls == ["study.example.org"] and ("letsencrypt renewal", 19) in did or ("letsencrypt renewal", 20) in did
+
+
+def test_uploaded_certificates_get_warnings_at_30_14_and_7_days_once_each(portal):
+    from studyportal import certops
+    k = _key(); c = _cert(k, ["study.example.org"], days=25)
+    cf, kf = certs.install(portal.dir, "internet", _pem(c), _pem_key(k))
+    _set(portal, internet_cert_file=cf, internet_key_file=kf, internet_cert_source="upload", internet_mode="direct")
+    assert ("alert", "internet", 30) in certops.maintenance(portal.db_path)
+    assert certops.maintenance(portal.db_path) == [], "the same warning isn't sent twice"
+    k2 = _key(); c2 = _cert(k2, ["study.example.org"], days=5)
+    certs.install(portal.dir, "internet", _pem(c2), _pem_key(k2))
+    assert ("alert", "internet", 7) in certops.maintenance(portal.db_path)
+    note = portal.one("SELECT text FROM notifications WHERE audience = 'admin' ORDER BY id DESC LIMIT 1")[0]
+    assert "expires in 4 days" in note or "expires in 5 days" in note
+    k3 = _key(); c3 = _cert(k3, ["study.example.org"], days=-1, start=-90)
+    certs.install(portal.dir, "internet", _pem(c3), _pem_key(k3))
+    assert ("alert", "internet", 0) in certops.maintenance(portal.db_path)
+    assert "has expired" in portal.one("SELECT text FROM notifications WHERE audience = 'admin' ORDER BY id DESC LIMIT 1")[0]
+
+
+# ---------------------------------------------------------------------------------------------- Admin pages
+def test_certificates_page_for_admins_only_and_never_shows_a_key(portal, clients):
+    a = clients["admin"]
+    r = a.get("/admin/certs")
+    assert r.status_code == 200 and "Home network certificate" in text(r) and "Internet certificate" in text(r)
+    for who in ("parent", "student", "viewer", "auditor"):
+        assert clients[who].get("/admin/certs", follow=False).status_code in (302, 403)
+        assert clients[who].get("/admin/certs/ca.crt", follow=False).status_code in (302, 403)
+    r = a.post("/admin/certs", {"csrf": a.csrf("/admin/certs"), "act": "home_make"})
+    assert "Home certificate made" in text(r)
+    s = db.get_settings(portal.con, portal.db_path)
+    assert s["home_cert_source"] == "ca" and s["cert_file"].endswith("home-cert.pem")
+    page = text(a.get("/admin/certs"))
+    ca = certs.ca_cert(portal.dir)
+    assert certs.fingerprint(ca) in page and "PRIVATE KEY" not in page and s["home_ca_pass"] not in page
+    r = a.get("/admin/certs/ca.crt")
+    assert r.status_code == 200 and r.data.startswith(b"-----BEGIN CERTIFICATE-----") and b"PRIVATE" not in r.data
+    assert x509.load_pem_x509_certificate(r.data).fingerprint(hashes.SHA256()) == ca.fingerprint(hashes.SHA256())
+    assert portal.app.config["AUDIT"].read(category="security", text="Downloaded the home CA certificate")
+
+
+def test_uploads_are_checked_installed_and_can_be_undone(portal, clients):
+    import io as _io
+    a = clients["admin"]
+    _set(portal, public_host="study.example.org")
+    k = _key(); c = _cert(k, ["study.example.org"])
+    r = a.post("/admin/certs", {"csrf": a.csrf("/admin/certs"), "act": "internet_upload", "internet_cert": (_io.BytesIO(_pem(c)), "c.pem"), "internet_key": (_io.BytesIO(_pem_key(k)), "k.pem")},
+               content_type="multipart/form-data")
+    assert "Certificate saved" in text(r)
+    s = db.get_settings(portal.con, portal.db_path)
+    assert s["internet_cert_source"] == "upload" and certs.describe(s["internet_cert_file"])["serial"] == format(c.serial_number, "X")
+    k2 = _key(); c2 = _cert(k2, ["other.example.org"])
+    r = a.post("/admin/certs", {"csrf": a.csrf("/admin/certs"), "act": "internet_upload", "internet_cert": (_io.BytesIO(_pem(c2)), "c.pem"), "internet_key": (_io.BytesIO(_pem_key(k2)), "k.pem")},
+               content_type="multipart/form-data")
+    assert "wasn't used" in text(r) and "doesn't cover study.example.org" in text(r)
+    assert certs.describe(s["internet_cert_file"])["serial"] == format(c.serial_number, "X"), "a refused upload changes nothing"
+    k3 = _key(); c3 = _cert(k3, ["study.example.org"])
+    a.post("/admin/certs", {"csrf": a.csrf("/admin/certs"), "act": "internet_upload", "internet_cert": (_io.BytesIO(_pem(c3)), "c.pem"), "internet_key": (_io.BytesIO(_pem_key(k3)), "k.pem")},
+           content_type="multipart/form-data")
+    assert certs.describe(s["internet_cert_file"])["serial"] == format(c3.serial_number, "X")
+    r = a.post("/admin/certs", {"csrf": a.csrf("/admin/certs"), "act": "internet_undo"})
+    assert "previous certificate" in text(r) and certs.describe(s["internet_cert_file"])["serial"] == format(c.serial_number, "X")
+    assert portal.app.config["AUDIT"].read(category="security", text="Refused an uploaded internet certificate")
+
+
+def test_a_new_ca_needs_confirmation(portal, clients):
+    a = clients["admin"]
+    a.post("/admin/certs", {"csrf": a.csrf("/admin/certs"), "act": "home_make"})
+    fp = certs.fingerprint(certs.ca_cert(portal.dir))
+    r = a.post("/admin/certs", {"csrf": a.csrf("/admin/certs"), "act": "home_newca"})
+    assert "Tick the box" in text(r) and certs.fingerprint(certs.ca_cert(portal.dir)) == fp
+    r = a.post("/admin/certs", {"csrf": a.csrf("/admin/certs"), "act": "home_newca", "confirm_newca": "1"})
+    assert "New certificate authority made" in text(r) and certs.fingerprint(certs.ca_cert(portal.dir)) != fp
+    s = db.get_settings(portal.con, portal.db_path)
+    assert certs.describe(s["cert_file"])["issuer"].startswith("Student Desk home CA") and certs.ca_cert(portal.dir).subject.rfc4514_string() in text(a.get("/admin/certs"))
+
+
+def test_network_page_sets_home_and_internet_ports_and_refuses_clashes(portal, clients):
+    a = clients["admin"]
+    r = a.post("/parent/network", {"csrf": a.csrf("/parent/network"), "part": "https", "home_ports": "1", "https": "1", "home_https_port": "5443", "home_redirect": "1"})
+    s = db.get_settings(portal.con, portal.db_path)
+    assert s["https"] == "1" and s["home_https_port"] == "5443" and s["home_redirect"] == "1"
+    assert s["home_cert_source"] == "ca" and "certificate authority" in text(r), "with no certificate, the portal's own CA makes one"
+    r = a.post("/parent/network", {"csrf": a.csrf("/parent/network"), "part": "https", "home_ports": "1", "https": "1", "home_https_port": s["port"]})
+    assert db.get_settings(portal.con, portal.db_path)["home_https_port"] == "", "the same port as HTTP means HTTPS on that port"
+    r = a.post("/parent/network", {"csrf": a.csrf("/parent/network"), "part": "internet", "internet_mode": "direct", "public_host": "study.example.org",
+                                   "internet_https_port": s["port"], "internet_http_port": "8080", "internet_http": "redirect"})
+    assert "already used by the home HTTP port" in text(r)
+    s = db.get_settings(portal.con, portal.db_path)
+    assert s["internet_mode"] == "direct" and s["internet_https_port"] == "443" and s["internet_http_port"] == "8080"
+    assert "needs an internet certificate" in text(r), "direct access without a certificate is explained (it fails closed)"
+    bat = a.get("/parent/firewall/windows.bat").data.decode()
+    assert "localport=443,8080" in bat and f"localport={s['port']}" in bat
+    r = a.post("/parent/network", {"csrf": a.csrf("/parent/network"), "part": "https", "home_ports": "1", "https": "1", "home_https_port": "8080"})
+    assert "already used by the internet HTTP port" in text(r)
+
+
+def test_allowing_plain_http_needs_confirmation_and_alerts_every_admin(portal, clients):
+    a = clients["admin"]
+    base = {"part": "internet", "internet_mode": "tunnel", "public_host": "study.example.org"}
+    r = a.post("/parent/network", dict(base, csrf=a.csrf("/parent/network"), internet_http="allow"))
+    assert "tick the box" in text(r) and db.get_settings(portal.con, portal.db_path)["internet_http"] == "redirect"
+    r = a.post("/parent/network", dict(base, csrf=a.csrf("/parent/network"), internet_http="allow", confirm_allow="1"))
+    assert db.get_settings(portal.con, portal.db_path)["internet_http"] == "allow"
+    assert portal.app.config["AUDIT"].read(category="security", text="Plain HTTP from the internet: allowed")
+    assert portal.one("SELECT COUNT(*) FROM notifications WHERE audience = 'admin' AND text LIKE '%allowed plain HTTP%'")[0] >= 1
+    page = text(a.get("/admin"))
+    assert "plain HTTP from the internet is allowed" in page, "a warning on Admin pages while it's on"
+    a.post("/parent/network", dict(base, csrf=a.csrf("/parent/network"), internet_http="redirect"))
+    assert db.get_settings(portal.con, portal.db_path)["internet_http"] == "redirect" and "plain HTTP from the internet is allowed" not in text(a.get("/admin"))
+
+
+def test_https_to_cloudflared_needs_the_internet_certificate(portal, clients):
+    a = clients["admin"]
+    r = a.post("/parent/network", {"csrf": a.csrf("/parent/network"), "part": "internet", "internet_mode": "tunnel", "tunnel_https_form": "1", "tunnel_https": "1"})
+    assert "needs an internet certificate first" in text(r) and db.get_settings(portal.con, portal.db_path)["tunnel_https"] == "0"
+    k = _key(); c = _cert(k, ["study.example.org"])
+    cf, kf = certs.install(portal.dir, "internet", _pem(c), _pem_key(k))
+    _set(portal, internet_cert_file=cf, internet_key_file=kf)
+    a.post("/parent/network", {"csrf": a.csrf("/parent/network"), "part": "internet", "internet_mode": "tunnel", "tunnel_https_form": "1", "tunnel_https": "1"})
+    s = db.get_settings(portal.con, portal.db_path)
+    assert s["tunnel_https"] == "1" and [l["tls"] for l in tlsconf.plan(s)[0] if l["tag"] == "tunnel"] == ["internet"]
+    assert f"https://127.0.0.1:{s['tunnel_port']}" in text(a.get("/parent/network"))
+
+
+def test_no_key_or_passphrase_ever_reaches_the_logs(portal, clients):
+    a = clients["admin"]
+    a.post("/admin/certs", {"csrf": a.csrf("/admin/certs"), "act": "home_make"})
+    a.get("/admin/certs/ca.crt")
+    s = db.get_settings(portal.con, portal.db_path)
+    key_text = open(s["key_file"]).read().split("\n")[1]
+    logs = os.path.join(portal.dir, "logs")
+    for fn in os.listdir(logs):
+        p = os.path.join(logs, fn)
+        if os.path.isfile(p):
+            body = open(p, encoding="utf-8", errors="replace").read()
+            assert "PRIVATE KEY" not in body and key_text not in body and s["home_ca_pass"] not in body, fn
+
+
+def text(resp):
+    import html
+    return html.unescape(resp.get_data(as_text=True))

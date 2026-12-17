@@ -36,6 +36,7 @@ foreach ($V in @("STUDENTDESK_DATA", "STUDENTDESK_MACHINE", "STUDYDESK_DATA", "S
 # 3. remove the firewall rule and, last, the program folder itself: everything in it now except the .bat files (Windows may still be reading the one
 #    that started this), the rest a few seconds after this window closes. If anything couldn't be deleted, say so instead of saying it all went.
 netsh advfirewall firewall delete rule name="Study portal" | Out-Null
+netsh advfirewall firewall delete rule name="Study portal (internet)" | Out-Null
 Set-Location $env:TEMP
 Get-ChildItem -LiteralPath $App -Force -ErrorAction SilentlyContinue | Where-Object { $_.Extension -ne ".bat" } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 $Kept = @(Get-ChildItem -LiteralPath $App -Force -ErrorAction SilentlyContinue | Where-Object { $_.Extension -ne ".bat" })

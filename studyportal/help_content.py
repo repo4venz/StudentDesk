@@ -768,7 +768,8 @@ _put("home-range", "The home network range", "admin", "Admin > Network > Home ne
 _put("cloudflare-tunnel", "Cloudflare Tunnel set-up", "admin", "The safest way to use the portal from outside: no open router ports, and the portal knows every visitor is on the internet.",
     "1. On Admin > Network, choose Cloudflare Tunnel and note the tunnel port (5081 unless you change it). The portal listens there on this laptop only (127.0.0.1), separately from the home-network port, and treats everything arriving there as the internet. "
     "2. In the Cloudflare dashboard (Zero Trust > Networks > Tunnels), create a tunnel, install cloudflared on this laptop with the command Cloudflare shows, and add a public hostname whose service is http://127.0.0.1:<tunnel port>, never the home-network port. "
-    "3. Keep HTTPS off on the portal: Cloudflare provides it, and the portal marks its cookies Secure on the tunnel. 4. In Cloudflare, switch on Bot Fight Mode, add a rate-limiting rule for /login (for example 20 requests a minute per address), "
+    "3. Visitors get HTTPS from Cloudflare, and the portal marks its cookies Secure on the tunnel. To encrypt the hop from cloudflared to the portal too, get the internet certificate and tick 'HTTPS to cloudflared' on Admin > Network: "
+    "the service is then https://127.0.0.1:<tunnel port>, with the origin server name set to your domain. 4. In Cloudflare, switch on Bot Fight Mode, add a rate-limiting rule for /login (for example 20 requests a minute per address), "
     "and consider Cloudflare Access for adults' accounts. 5. Give every account that should work outside the home the 'At home and from the internet' access mode and 2-step sign-in. "
     "If cloudflared still points at the home-network port, Admin > Network shows a warning and those requests are treated as the internet, not as home.")
 _put("browser-check", "The quick browser check", "student parent admin", "From the internet, sign-in, code and reset forms do a short calculation in your browser first.",
@@ -802,10 +803,29 @@ _put("security-alerts", "Who gets security alerts", "admin", "Alerts go to admin
     "Switch alerts on under Admin > Security > Alerts. Every active admin (and parent with admin rights) with an email address receives them; auditors and other parents don't. "
     "When one account is being attacked or locked, its owner is told too. The same alert isn't sent again within 10 minutes (change this on Under attack): repeats are counted in the security feed instead. "
     "Every email the portal sends starts with the subject prefix set in Shared email and Claude (normally [Student Desk]).")
-_put("admin-network", "Network, portal name and HTTPS", "admin", "Address and port, the home network range, portal name (FQDN), HTTPS certificates, Cloudflare Tunnel or DuckDNS.",
-    "Network: choose the address and port (then Restart), set the home network range (see The home network range), set a portal name such as study.home.arpa and point it at the laptop in your router's local DNS, "
-    "turn on HTTPS with a self-signed or uploaded certificate, or get a free Let's Encrypt certificate (HTTPS certificates page; DuckDNS method needs no router changes). "
-    "For internet access, a Cloudflare Tunnel is safest: the portal listens for it on its own tunnel port (see Cloudflare Tunnel set-up). Port forwarding opens your router and needs HTTPS and the firewall settings.")
+_put("admin-network", "Network, portal name and HTTPS", "admin", "Address and ports, the home network range, portal name (FQDN), HTTPS at home and from the internet, Cloudflare Tunnel or direct access.",
+    "Network: choose the address and the home HTTP port (then Restart), set the home network range (see The home network range), and set a portal name such as study.home.arpa pointed at the laptop in your router's local DNS. "
+    "HTTPS on the home network: switch it on, and give it its own HTTPS port (the HTTP port keeps working) or leave the port empty (HTTPS replaces HTTP). 'Send HTTP to HTTPS' is off unless you switch it on; the laptop itself can always use http://127.0.0.1. "
+    "Internet access: off, Cloudflare Tunnel (safest), direct (the router forwards the internet HTTPS port, usually 443, and HTTP port, usually 80, to the laptop) or both. HTTPS from the internet is always on; "
+    "plain HTTP from the internet is sent to HTTPS unless you choose otherwise (see Plain HTTP from the internet). Certificates are on Admin > HTTPS certificates (see HTTPS at home and HTTPS from the internet). "
+    "Ports must all differ; the page refuses a port another listener uses. Run the firewall file as administrator after changing ports.")
+_put("https-home", "HTTPS at home: the portal's own certificate authority", "admin", "Admin > HTTPS certificates > Home: a certificate browsers trust once each device has the portal's CA certificate.",
+    "The portal makes its own certificate authority (CA) and, from it, the home certificate. The certificate names the laptop's home addresses, 127.0.0.1, localhost and the portal name; never port numbers. "
+    "It lasts 397 days; the portal renews it 30 days before it expires, and remakes it when the laptop's address or the portal name changes, and starts using it without a restart. "
+    "Download the CA certificate (admins only; it's the public part, never the key) and install it once on each device: the page lists the steps for Windows, Mac, iPhone and iPad, Android and Chromebooks. "
+    "Check the fingerprint the device shows matches the page. The CA can only vouch for home names (.home.arpa, .local, .lan, .internal, localhost, and the portal name) and private addresses, so even a copy of it "
+    "couldn't be used to impersonate a real website. Its key is stored encrypted. You can also upload your own certificate, make a self-signed one (browsers warn), or go back to the previous certificate.")
+_put("https-internet", "HTTPS from the internet", "admin", "Admin > HTTPS certificates > Internet: Let's Encrypt (DuckDNS, Cloudflare DNS or port 80) or your own certificate, renewed and applied automatically.",
+    "The internet certificate is used on the internet HTTPS port (direct access) and, when 'HTTPS to cloudflared' is on, between cloudflared and the portal. Without one, nothing is served on the internet HTTPS port. "
+    "Let's Encrypt is free: prove the name is yours with the DuckDNS record, a Cloudflare DNS record (make an API token limited to 'Edit zone DNS' for that one zone; it's stored encrypted), or the web check on port 80 "
+    "(the portal's internet HTTP port answers it). Try a test certificate first. The portal renews it 30 days before it expires and starts using it without a restart. "
+    "You can upload your own certificate instead: it must cover the public name, with the server certificate first and then any intermediates, and a key without a password. "
+    "Certificates the portal can't renew itself get warnings 30, 14 and 7 days before they expire and on the day. Every renewal, upload, undo and failure is in the audit log and on the page.")
+_put("https-plain-http", "Plain HTTP from the internet", "admin", "Admin > Network: send it to HTTPS (recommended), refuse it, or allow it (not safe).",
+    "Send to HTTPS: a page opened with http:// from the internet is sent to the same page on https://; forms sent over plain HTTP are refused, not acted on. Off: the internet HTTP port isn't opened and plain HTTP is refused. "
+    "Allow: the portal answers plain HTTP from the internet. Passwords, sign-in codes and children's work sent that way can be read and changed on the way, so the portal asks you to confirm, tells every admin, "
+    "records it in the audit log, and shows a warning on Admin pages until it's changed back. Let's Encrypt's checks are always answered. HSTS (browsers remembering to use HTTPS) is sent only on the internet name, and not while HTTP is allowed. "
+    "Portals set up before this change that used router port forwarding without HTTPS were set to Allow so they keep working; admins are told how to move to HTTPS.")
 _put("admin-firewall", "Firewall", "admin", "Who may connect, block and allow lists, traps, study hours, the access mode for new accounts, Windows Firewall rule.",
     "Firewall modes: anyone except blocked, home network only, or allow list only. Traps block devices that probe for weaknesses; the host check refuses requests for unknown names. "
     "Student study hours are set here, and so is where new accounts can be used (home only, or home and internet); change existing accounts on Admin > Users. Rate limits and the detectors are on Under attack. "

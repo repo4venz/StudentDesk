@@ -11,6 +11,8 @@ def b64(b): return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
 class MockAcme:
     def __init__(self, challenge_port=None):
         self.challenge_port = challenge_port; self.txt = {}; self.accounts = {}; self.state = {}; self.signatures_checked = 0
+        # HTTPS work (D8): a Cloudflare DNS API stand-in at <base>/cf: one zone, one good token; records seen and removed are kept for checks
+        self.cf_zone, self.cf_token, self.cf_records, self.cf_log = "example.org", "cf-good-token", {}, []
         self.ca_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Mock Test CA")]); now = datetime.datetime.now(datetime.timezone.utc)
         self.ca = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(self.ca_key.public_key()).serial_number(1)
@@ -24,8 +26,22 @@ class MockAcme:
                 body = raw if raw is not None else (json.dumps(obj).encode() if obj is not None else b"")
                 self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
             def do_HEAD(self): self.send(200)
+            def cf(self, method):
+                u = urllib.parse.urlparse(self.path); q = dict(urllib.parse.parse_qsl(u.query)); me.cf_log.append((method, u.path, self.headers.get("Authorization", "")))
+                if self.headers.get("Authorization") != f"Bearer {me.cf_token}":
+                    return self.send(403, {"success": False, "errors": [{"code": 9109, "message": "Invalid access token"}], "result": None})
+                if method == "GET" and u.path == "/cf/zones":
+                    return self.send(200, {"success": True, "result": [{"id": "Z1", "name": me.cf_zone}] if q.get("name") == me.cf_zone else []})
+                if method == "POST" and u.path == "/cf/zones/Z1/dns_records":
+                    body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                    rid = f"R{len(me.cf_records) + 1}"; me.cf_records[rid] = body; return self.send(200, {"success": True, "result": {"id": rid}})
+                if method == "DELETE" and u.path.startswith("/cf/zones/Z1/dns_records/"):
+                    me.cf_records.pop(u.path.rsplit("/", 1)[-1], None); return self.send(200, {"success": True, "result": {}})
+                return self.send(404, {"success": False, "errors": [{"code": 7003, "message": "Could not route"}]})
+            def do_DELETE(self): return self.cf("DELETE")
             def do_GET(self):
                 u = urllib.parse.urlparse(self.path); q = dict(urllib.parse.parse_qsl(u.query))
+                if u.path.startswith("/cf/"): return self.cf("GET")
                 if u.path == "/dir": return self.send(200, {k: me.base + v for k, v in {"newNonce": "/nonce", "newAccount": "/acct", "newOrder": "/order"}.items()})
                 if u.path == "/nonce": return self.send(200)
                 if u.path == "/duckdns":
@@ -33,6 +49,7 @@ class MockAcme:
                     me.txt[q["domains"]] = "" if q.get("clear") else q.get("txt", ""); return self.send(200, raw=b"OK", ctype="text/plain")
                 self.send(404)
             def do_POST(self):
+                if self.path.startswith("/cf/"): return self.cf("POST")
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 prot = json.loads(b64d(body["protected"])); payload = json.loads(b64d(body["payload"])) if body["payload"] else None
                 jwk = prot.get("jwk") or me.accounts[prot["kid"]]
@@ -56,7 +73,8 @@ class MockAcme:
                         st["authz"] = "valid" if got == keyauth else "invalid"
                     else:
                         want = b64(hashlib.sha256(keyauth.encode()).digest()); sub = st["domain"].replace(".duckdns.org", "")
-                        st["authz"] = "valid" if me.txt.get(sub) == want else "invalid"
+                        on_cf = any(r.get("type") == "TXT" and r.get("name") == f"_acme-challenge.{st['domain']}" and r.get("content") == want for r in me.cf_records.values())
+                        st["authz"] = "valid" if me.txt.get(sub) == want or on_cf else "invalid"
                     return self.send(200, {"status": "processing"})
                 if p == "/finalize/1":
                     csr = x509.load_der_x509_csr(b64d(payload["csr"])); now = datetime.datetime.now(datetime.timezone.utc)

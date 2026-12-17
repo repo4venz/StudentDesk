@@ -40,9 +40,13 @@ $Settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGo
 Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger $Trigger -Principal $Principal -Settings $Settings -Description "Student Desk home study portal" -Force | Out-Null
 Unregister-ScheduledTask -TaskName $OldTask -Confirm:$false -ErrorAction SilentlyContinue     # the same task under its name from before 38.0
 # 5. allow devices at home to connect
-$Port = & $Py -c "from studyportal import db, config; c = db.connect(config.paths()['db']); print(db.get_settings(c).get('port', '5000'))"
+#    HTTPS work: the home HTTP and HTTPS ports for the home network; the internet ports (direct access) for everyone
+$Ports = @(& $Py -c "from studyportal import db, config, tlsconf; c = db.connect(config.paths()['db']); ls = tlsconf.plan(db.get_settings(c))[0]; print(','.join(str(l['port']) for l in ls if l['tag'] == 'lan')); print(','.join(str(l['port']) for l in ls if l['tag'] == 'inet') or '-')")
+$Port = $Ports[0]; $InetPorts = if ($Ports.Count -gt 1) { $Ports[1] } else { "-" }
 netsh advfirewall firewall delete rule name="Study portal" | Out-Null
+netsh advfirewall firewall delete rule name="Study portal (internet)" | Out-Null
 netsh advfirewall firewall add rule name="Study portal" dir=in action=allow protocol=TCP localport=$Port remoteip=LocalSubnet profile=private | Out-Null
+if ($InetPorts -and $InetPorts -ne "-") { netsh advfirewall firewall add rule name="Study portal (internet)" dir=in action=allow protocol=TCP localport=$InetPorts remoteip=any profile=private,public | Out-Null }
 Start-ScheduledTask -TaskName $TaskName
 Write-Host ""
 Write-Host "Done. The portal now starts whenever this laptop starts, for every Windows user." -ForegroundColor Green

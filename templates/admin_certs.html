@@ -2,23 +2,121 @@
 {% block content %}
 {% if busy %}<meta http-equiv="refresh" content="5">{% endif %}
 <h1>Admin</h1>{% set tab = 'certs' %}{% include "admin_nav.html" %}
+{% macro status(x, what) -%}
+  {% set i = x.info %}
+  {% if not i %}<p><span class="tag tag-wait">none</span> No {{ what }} certificate yet.</p>
+  {% else %}
+  <table class="table compact certinfo">
+    <tr><th scope="row">State</th><td>{% if i.expired %}<span class="tag lvl-tag-urgent">expired</span>{% elif not x.ok %}<span class="tag lvl-tag-urgent">can't be loaded</span>{% elif i.days_left < 30 %}<span class="tag tag-wait">{{ i.days_left }} days left</span>{% else %}<span class="tag tag-done">ready</span>{% endif %}
+      {% if x.used %} in use{% else %} <span class="muted">(not in use: {{ 'switch HTTPS on under Network' if what == 'home network' else 'internet access is off or uses plain HTTP to cloudflared' }})</span>{% endif %}</td></tr>
+    <tr><th scope="row">From</th><td>{{ {'ca': "the portal's own certificate authority", 'letsencrypt': "Let's Encrypt", 'upload': 'uploaded by an admin', 'selfsigned': 'self-signed (browsers warn)'}.get(x.source, x.source or 'unknown') }}{% if x.auto %} &middot; renews automatically{% endif %}</td></tr>
+    <tr><th scope="row">Covers</th><td>{{ i.names | join(', ') }}</td></tr>
+    <tr><th scope="row">Expires</th><td>{{ i.not_after.strftime('%d %b %Y') }} ({{ i.days_left }} days)</td></tr>
+    <tr><th scope="row">Issued by</th><td>{{ i.issuer }}</td></tr>
+    <tr><th scope="row">Fingerprint (SHA-256)</th><td><code class="small fp">{{ i.fingerprint }}</code></td></tr>
+  </table>
+  {% endif %}
+{%- endmacro %}
+
 <section class="sheet">
-  <h2>Free HTTPS certificate (optional)</h2>
-  <p>Get a free certificate from Let's Encrypt, so browsers connect securely with no warnings. It lasts 90 days, and the portal renews it automatically when 30 days are left. You need a public domain name such as <code>yourname.duckdns.org</code>.</p>
-  <p>Current certificate: {% if cert_ok %}<span class="tag tag-done">ready</span> {{ cert_info }}{% else %}<span class="tag tag-wait">none</span>{% endif %}</p>
+  <h2>HTTPS on this portal</h2>
+  <p>HTTPS encrypts everything between a browser and the portal: passwords, sign-in codes and children's work. Certificates name the portal's addresses and names only, never port numbers (ports are set on <a href="{{ url_for('parent_network') }}">Network</a>).</p>
+  <ul class="plain small">{% for l in listeners %}<li><strong>{{ l.label }}</strong>: port {{ l.port }}{% if l.tls %}, HTTPS with the {{ l.tls }} certificate{% else %}, plain HTTP{% endif %}</li>{% endfor %}</ul>
+  {% if S.internet_http == 'allow' and S.internet_mode != 'off' %}<p class="flash flash-error">Plain HTTP from the internet is allowed, so passwords and codes sent that way can be read on the way. Change it on <a href="{{ url_for('parent_network') }}">Network</a>.</p>{% endif %}
+</section>
+
+<section class="sheet" id="home">
+  <h2>Home network certificate</h2>
+  <p>Used on the home network's HTTPS port. The portal makes it with its own certificate authority (CA) and renews it by itself 30 days before it expires (it lasts {{ 397 }} days), and again whenever this laptop's address or the portal's name changes. Install the CA certificate once on each device and browsers trust the portal with no warnings. The CA can only vouch for home addresses and home names, never for a real website.</p>
+  {{ status(st.home, 'home network') }}
+  {% if home_url %}<p>Open it at <code>{{ home_url }}</code>.</p>{% endif %}
+  {% if home_reason %}<p class="flash flash-error">The home certificate needs remaking: {{ home_reason }}. {% if S.home_cert_auto == '1' %}The portal does this by itself within 12 hours, or press the button now.{% endif %}</p>{% endif %}
+  <form method="post" class="form inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="actions"><button class="btn" name="act" value="home_make">{{ 'Remake the home certificate now' if st.home.source == 'ca' else 'Make the home certificate' }}</button>
+    {% if prev.home %}<button class="btn ghost" name="act" value="home_undo">Go back to the previous certificate</button>{% endif %}</div>
+  </form>
+  <p class="muted small">It will cover {{ (home_dns + home_ips) | join(', ') }}.</p>
+  <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="home_auto">
+    <label class="check"><input type="checkbox" name="home_cert_auto" value="1" {{ 'checked' if S.home_cert_auto != '0' }}> Renew the home certificate automatically</label>
+    <div class="actions"><button class="btn ghost">Save</button></div>
+  </form>
+
+  <h3>The portal's certificate authority</h3>
+  {% if ca %}
+  <table class="table compact certinfo">
+    <tr><th scope="row">Name</th><td>{{ ca.subject }}</td></tr>
+    <tr><th scope="row">Fingerprint (SHA-256)</th><td><code class="small fp">{{ ca.fingerprint }}</code></td></tr>
+    <tr><th scope="row">Expires</th><td>{{ ca.not_after.strftime('%d %b %Y') }}</td></tr>
+    <tr><th scope="row">Can vouch for</th><td class="small">{{ ca.names[0] | join(', ') }}; private addresses {{ ca.names[1] | join(', ') }}</td></tr>
+  </table>
+  <p><a class="btn" href="{{ url_for('admin_certs_ca') }}" download>Download the CA certificate</a> <span class="muted small">Only the public certificate: the CA's key never leaves this laptop, and only admins can download it.</span></p>
+  <details><summary>How to install it on each device</summary>
+    <p class="small">Before installing, check the fingerprint the device shows matches the one above.</p>
+    <dl class="small">
+      <dt>Windows</dt><dd>Double-click the file &gt; Install Certificate &gt; Current User &gt; Place all certificates in the following store &gt; Browse &gt; Trusted Root Certification Authorities &gt; Next &gt; Finish. Chrome and Edge use it at once; in Firefox, open Settings &gt; Privacy &amp; Security &gt; Certificates &gt; View Certificates &gt; Authorities &gt; Import.</dd>
+      <dt>Mac</dt><dd>Double-click the file to add it to Keychain Access (login keychain), double-click the certificate there, open Trust and choose Always Trust for Secure Sockets Layer (SSL).</dd>
+      <dt>iPhone and iPad</dt><dd>Send the file to the device (AirDrop or email) and open it; then Settings &gt; Profile Downloaded &gt; Install. Then Settings &gt; General &gt; About &gt; Certificate Trust Settings, and switch it on.</dd>
+      <dt>Android</dt><dd>Settings &gt; Security (or Security &amp; privacy) &gt; More security settings &gt; Encryption &amp; credentials &gt; Install a certificate &gt; CA certificate, and choose the file.</dd>
+      <dt>Chromebook</dt><dd>Settings &gt; Privacy and security &gt; Security &gt; Manage certificates &gt; Authorities &gt; Import; tick "Trust this certificate for identifying websites".</dd>
+    </dl>
+  </details>
+  <details><summary>Make a new certificate authority</summary>
+    <p class="small">Only if the old one may have been copied, or the portal's name changed to one outside the home names. Every device must then install the new CA certificate.</p>
+    <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="check"><input type="checkbox" name="confirm_newca" value="1"> I understand every device must install the new CA certificate</label>
+      <div class="actions"><button class="btn danger" name="act" value="home_newca">Make a new certificate authority</button></div>
+    </form>
+  </details>
+  {% else %}<p class="muted">Not made yet: "Make the home certificate" (or the download below) makes it.</p>
+  <p><a class="btn ghost" href="{{ url_for('admin_certs_ca') }}" download>Download the CA certificate</a></p>{% endif %}
+
+  <h3>Or use your own certificate</h3>
+  <form method="post" class="form" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="home_upload">
+    <label>Certificate (PEM; the server certificate first, then any intermediates) <input type="file" name="home_cert" accept=".pem,.crt,.cer"></label>
+    <label>Private key (PEM, without a password) <input type="file" name="home_key" accept=".pem,.key"></label>
+    <div class="actions"><button class="btn ghost">Check and use it</button></div>
+  </form>
+  <form method="post" class="form inline"><input type="hidden" name="csrf" value="{{ csrf }}"><div class="actions"><button class="btn ghost" name="act" value="home_selfsigned">Make a self-signed certificate instead</button></div></form>
+</section>
+
+<section class="sheet" id="internet">
+  <h2>Internet certificate</h2>
+  <p>Used for direct access from the internet (the internet HTTPS port) and, when switched on under Network, between cloudflared and the portal. HTTPS from the internet can't be switched off. A Let's Encrypt certificate lasts 90 days; the portal renews it 30 days before it expires and starts using it without a restart.</p>
+  {{ status(st.internet, 'internet') }}
+  {% if prev.internet %}<form method="post" class="form inline"><input type="hidden" name="csrf" value="{{ csrf }}"><div class="actions"><button class="btn ghost" name="act" value="internet_undo">Go back to the previous certificate</button></div></form>{% endif %}
+
+  <h3>Free certificate from Let's Encrypt</h3>
   {% if S.acme_status %}<p class="{{ 'flash flash-ok' if S.acme_status.startswith('ok') else 'flash flash-error' }}">{{ S.acme_status }}</p>{% endif %}
   {% if busy or S.acme_log %}<pre class="small">{{ S.acme_log }}</pre>{% endif %}
   <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">
     <label>Domain name <input name="acme_domain" value="{{ S.acme_domain or suggest }}" placeholder="yourname.duckdns.org"></label>
     <label>Email for expiry reminders from Let's Encrypt (optional) <input type="email" name="acme_email" value="{{ S.acme_email }}"></label>
     <p class="lbl">How to prove the domain is yours</p>
-    <label class="check"><input type="radio" name="acme_method" value="dns" {{ 'checked' if S.acme_method != 'http' }}> DuckDNS record (easiest: no router changes; uses the DuckDNS token from Network)</label>
-    <label class="check"><input type="radio" name="acme_method" value="http" {{ 'checked' if S.acme_method == 'http' }}> Web check on port 80 (your router must forward port 80 to this laptop)</label>
-    <label class="check"><input type="checkbox" name="acme_port80" value="1" {{ 'checked' if S.acme_port80 == '1' }}> For the web check, listen on port 80 myself while checking (tick this if the router forwards port 80 to this laptop's port 80)</label>
+    <label class="check"><input type="radio" name="acme_method" value="dns" {{ 'checked' if S.acme_method not in ('http', 'cloudflare') }}> DuckDNS record (easiest: no router changes; uses the DuckDNS token from Network)</label>
+    <label class="check"><input type="radio" name="acme_method" value="cloudflare" {{ 'checked' if S.acme_method == 'cloudflare' }}> Cloudflare DNS record (for a domain on Cloudflare: no router changes)</label>
+    <label class="check"><input type="radio" name="acme_method" value="http" {{ 'checked' if S.acme_method == 'http' }}> Web check on port 80 (your router must forward port 80 to this laptop's internet HTTP port)</label>
+    <label>Cloudflare API token {% if cf_set %}<span class="muted small">(saved; leave empty to keep it)</span>{% endif %} <input type="password" name="cf_dns_token" autocomplete="off" value="" placeholder="{{ 'saved' if cf_set else 'only for the Cloudflare check' }}"></label>
+    <p class="muted small">Make the token in Cloudflare: My Profile &gt; API Tokens &gt; Create Token &gt; "Edit zone DNS", limited to this domain's zone only. It's stored encrypted and never shown again.</p>
+    <label class="check"><input type="checkbox" name="acme_port80" value="1" {{ 'checked' if S.acme_port80 == '1' }}> For the web check, listen on port 80 myself while checking (not needed when the portal's internet HTTP port is 80: it answers the check itself)</label>
     <label class="check"><input type="checkbox" name="acme_staging" value="1" {{ 'checked' if S.acme_staging == '1' }}> Test certificate first (recommended for the first try; browsers won't trust it)</label>
     <label class="check"><input type="checkbox" name="acme_auto" value="1" {{ 'checked' if S.acme_auto == '1' }}> Renew automatically</label>
-    <div class="actions"><button class="btn" name="act" value="issue" {{ 'disabled' if busy }}>Get certificate</button><button class="btn ghost" name="act" value="save">Save only</button></div>
+    <div class="actions"><button class="btn" name="act" value="issue" {{ 'disabled' if busy }}>Get certificate</button><button class="btn ghost" name="act" value="save">Save only</button><button class="btn ghost" name="act" value="cf_check">Check the Cloudflare token</button></div>
   </form>
-  <p class="muted small">When the certificate is ready, HTTPS is switched on; press Restart on the Network page to start using it. With a Cloudflare Tunnel you don't need this: Cloudflare provides HTTPS.</p>
+
+  <h3>Or use your own certificate</h3>
+  <form method="post" class="form" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="internet_upload">
+    <label>Certificate (PEM; the server certificate first, then any intermediates) <input type="file" name="internet_cert" accept=".pem,.crt,.cer"></label>
+    <label>Private key (PEM, without a password) <input type="file" name="internet_key" accept=".pem,.key"></label>
+    <div class="actions"><button class="btn ghost">Check and use it</button></div>
+  </form>
+  <p class="muted small">With a Cloudflare Tunnel, visitors see Cloudflare's own certificate; this one protects the hop from cloudflared to the portal when "HTTPS to cloudflared" is on under Network. Point cloudflared at <code>https://127.0.0.1:{{ S.tunnel_port or '5081' }}</code> with <code>originServerName</code> set to your domain.</p>
+</section>
+
+<section class="sheet">
+  <h2>Recent certificate events</h2>
+  {% if events %}<table class="table compact"><thead><tr><th scope="col">When</th><th scope="col">What</th><th scope="col">Details</th><th scope="col">Who</th></tr></thead><tbody>
+  {% for e in events %}<tr><td class="nowrap">{{ (e.ts or '')[:16] }}</td><td>{{ e.action }}</td><td class="small">{{ e.detail }}</td><td>{{ e.user }}</td></tr>{% endfor %}
+  </tbody></table>{% else %}<p class="muted">Nothing yet. Renewals, uploads, downloads of the CA certificate and failures are listed here and in the audit log.</p>{% endif %}
+  {% if S.cert_status %}<p class="muted small">Certificates were last {{ S.cert_status }}.</p>{% endif %}
 </section>
 {% endblock %}

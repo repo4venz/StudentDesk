@@ -1122,7 +1122,7 @@ def v7_groups(app, D, dbp, con, MAIL):
     PARENT = {"parent_home", "parent_activity", "parent_progress", "parent_results", "parent_set_test", "parent_students", "parent_surprise", "parent_upload_eval", "find_tests", "admin_time",
               "timetable_page", "parent_timetables", "parent_years", "undo_page", "parent_timers", "parent_marking", "parent_quick_mark", "parent_corrections", "settings_claude", "parent_set_test_preview", "parent_surprise_preview", "parent_assignments", "work_list", "parent_time", "jump",
               "parent_content", "question_search", "parent_blank_evaluation", "parent_blank_template", "parent_export_all", "parent_template"}
-    ADMIN = {"admin_general", "settings_claude", "admin_errors", "admin_errors_download", "admin_health", "admin_versions", "admin_database", "admin_certs", "admin_home", "admin_offsite", "admin_otp", "admin_time", "admin_users", "parent_audit", "parent_audit_download", "parent_backups", "parent_firewall",
+    ADMIN = {"admin_general", "settings_claude", "admin_errors", "admin_errors_download", "admin_health", "admin_versions", "admin_database", "admin_certs", "admin_certs_ca", "admin_home", "admin_offsite", "admin_otp", "admin_time", "admin_users", "parent_audit", "parent_audit_download", "parent_backups", "parent_firewall",
              "parent_firewall_bat", "parent_firewall_windows", "parent_network", "parent_security", "parent_settings", "admin_security_feed", "admin_under_attack", "admin_security_recovery"}
     HIDDEN = {"admin_sms", "settings_email"}            # 38.0 (D38-4): Paid SMS and personal mailboxes are hidden from everyone (404); their data is kept
     PUBLIC = {"login", "login_code", "login_2fa", "setup", "logout", "forgot_password", "activate_resend", "help_public"}   # version 36: password reset and activation emails; 38.0: help with signing in
@@ -1880,7 +1880,7 @@ def v13_groups():
                       "parent_content", "question_search", "parent_years", "parent_export_all", "parent_template", "parent_blank_template", "parent_blank_evaluation"}
     AUD = {"admin_home", "admin_users", "parent_security", "parent_audit", "parent_audit_download", "admin_errors_download", "admin_health", "admin_database", "admin_versions", "admin_errors",
            "admin_security_feed", "admin_under_attack", "admin_security_recovery"}              # 38.0 R2: the security pages (auditors read only)
-    ADM = AUD | {"admin_general", "settings_claude", "parent_settings", "parent_network", "admin_certs", "admin_time", "admin_otp", "parent_firewall", "parent_firewall_bat", "parent_firewall_windows", "parent_backups", "admin_offsite"}
+    ADM = AUD | {"admin_general", "settings_claude", "parent_settings", "parent_network", "admin_certs", "admin_certs_ca", "admin_time", "admin_otp", "parent_firewall", "parent_firewall_bat", "parent_firewall_windows", "parent_backups", "admin_offsite"}
     expect = {"anon": {"login", "login_code"} - set() , "student": ANY | STU, "guardian": ANY | PAR_FULL, "viewer": ANY | PAR, "admin": ANY | ADM, "auditor": ANY | AUD,
               "god": (ANY - {"account", "account_2fa", "password", "account_notifications"}) | PAR_FULL | ADM}      # 38.0: Paid SMS and personal mailboxes are gone for everyone (D38-4)
     for k, label in AG.ROLES:
@@ -4365,7 +4365,11 @@ def live_run():
         op.open(base + "/parent/network", data=urllib.parse.urlencode({"csrf": tok, "part": "https", "make_selfsigned": "1", "https": "1"}).encode())
         check("Restart button restarts the portal", "Restarting" in op.open(base + "/parent/restart", data=urllib.parse.urlencode({"csrf": tok}).encode()).read().decode())
         time.sleep(3); check("After restart the portal serves HTTPS", up(f"https://127.0.0.1:{port}"))
-        check("HTTPS responses carry HSTS", "Strict-Transport-Security" in opener().open(f"https://127.0.0.1:{port}/login").headers)
+        # HTTPS work (D6, approved 17 Dec 2026): HSTS is sent only on the internet name (tests/test_https_certs.py checks that, and that it stops while plain
+        # HTTP from the internet is allowed). On home addresses it would stop the home HTTP port working, so home HTTPS must NOT send it; the cookie is checked instead.
+        hs_ = opener().open(f"https://127.0.0.1:{port}/login").headers
+        check("Home HTTPS sends no HSTS, so the home HTTP port keeps working", "Strict-Transport-Security" not in hs_)
+        check("On HTTPS the sign-in cookie is Secure and __Host- named", any(c_.startswith("__Host-session=") and "Secure" in c_ and "HttpOnly" in c_ for c_ in hs_.get_all("Set-Cookie") or []))
         lg = audit.AuditLog(os.path.join(d, "logs")); check("Live requests reach the audit log, chain intact", any(e["category"] == "request" for e in lg.read(limit=500)) and lg.verify()[0])
     finally:
         if os.name == "nt": subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)

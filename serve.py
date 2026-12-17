@@ -93,6 +93,7 @@ def exit_with_supervisor(pid=None, on_gone=None, poll=1.0):
 def serve_one(app, l, s):
     """Runs one listener until it stops: cheroot with a reloadable certificate for HTTPS, waitress for HTTP."""
     wsgi_app = Listener(app, l["tag"])
+    tlsconf.SERVING[l["port"]] = l["name"]
     if l["tls"]:
         from cheroot import wsgi
         cf, kf = tlsconf.slot_pair(s, l["tls"])
@@ -180,7 +181,9 @@ def main():
     write_server_pid(host, port)                   # V38-B34: lets manage.py stop-server stop a portal it didn't start, once it's sure it's this one
     try:
         if main_l["tls"]: serve_one(app, main_l, s)
-        else: waitress.serve(Listener(app, "lan"), host=main_l["host"], port=main_l["port"], **LIMITS)
+        else:
+            tlsconf.SERVING[main_l["port"]] = main_l["name"]
+            waitress.serve(Listener(app, "lan"), host=main_l["host"], port=main_l["port"], **LIMITS)
     finally:
         forget_server_pid()
 

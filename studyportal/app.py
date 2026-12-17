@@ -356,13 +356,16 @@ def create_app(db_path=None):
         g.visitor_https = secure = visitor_https()
         if secure or request.path.startswith("/.well-known/acme-challenge/"): return None
         path = request.full_path if request.query_string else request.path
-        if g.origin == "internet":
+        if g.origin == "internet" and st.get("internet_mode", "off") != "off":      # internet access off: the home rules (home-only accounts, 2-step) apply as before
             pol = _tls.http_policy(st)
             if pol == "allow": return None
-            host = safe_host(st.get("public_host") or st.get("acme_domain") or "")
-            if pol == "redirect" and request.method in ("GET", "HEAD") and host:
-                p_ = _tls.port_of(st.get("internet_https_port"), 443)
-                return redirect(f"https://{host}{'' if g.via == 'tunnel' or p_ == 443 else ':' + str(p_)}{path}", 308)
+            public = (st.get("public_host") or st.get("acme_domain") or "").strip().lower()
+            host = safe_host(public) if g.via in ("inet", "tunnel") else public      # on the home port, send internet visitors to the public name
+            p_ = _tls.port_of(st.get("internet_https_port"), 443)
+            https_there = g.via == "tunnel" or _tls.direct_on(st) or (g.via == "lan" and _tls.tunnel_on(st))
+            if pol == "redirect" and request.method in ("GET", "HEAD") and host and https_there:
+                port_ = "" if g.via == "tunnel" or p_ == 443 or (g.via == "lan" and not _tls.direct_on(st)) else f":{p_}"
+                return redirect(f"https://{host}{port_}{path}", 308)
             audit_event("firewall", "Refused plain HTTP from the internet", f"{request.method} {request.path[:100]}", 403); g.con.commit(); g.skip_audit = True
             return blocked("HTTPS only", "This portal is only available over HTTPS from the internet. Open it with https:// at the start of its address.", 403)
         if g.origin == "home" and g.via == "lan" and st.get("home_redirect") == "1" and request.method in ("GET", "HEAD"):
@@ -2345,6 +2348,22 @@ def create_app(db_path=None):
         threading.Timer(1.5, lambda: os._exit(3)).start()
         return True
 
+    def port_clash(changing):
+        """HTTPS work (D2, D4): the problem when a port an admin is saving is already used by another of the portal's listeners, or None.
+        changing: {listener: port} with listener one of home, home_https, internet_https, internet_http, tunnel."""
+        st = g.settings
+        cur = {"home": st.get("port") or "5000", "home_https": st.get("home_https_port") if st.get("https") == "1" or "home_https" in changing else "",
+               "tunnel": (st.get("tunnel_port") or "5081") if _tls.tunnel_on(st) or "tunnel" in changing else "",
+               "internet_https": (st.get("internet_https_port") or "443") if _tls.direct_on(st) or "internet_https" in changing else "",
+               "internet_http": (st.get("internet_http_port") or "80") if (_tls.direct_on(st) and _tls.http_policy(st) != "off") or "internet_http" in changing else ""}
+        cur.update(changing)
+        names = {"home": "the home HTTP port", "home_https": "the home HTTPS port", "tunnel": "the tunnel port", "internet_https": "the internet HTTPS port", "internet_http": "the internet HTTP port"}
+        for k, v in changing.items():
+            for other, ov in cur.items():
+                if other != k and ov and str(ov).strip() == str(v).strip():
+                    return f"Port {v} is already used by {names[other]}."
+        return None
+
     @app.route("/parent/network", methods=["GET", "POST"])
     @login_required("admin")
     def parent_network():
@@ -2355,6 +2374,7 @@ def create_app(db_path=None):
                 host = f.get("bind_host", "0.0.0.0").strip(); port = f.get("port", "5000").strip()
                 if host not in ["0.0.0.0", "127.0.0.1"] + netsetup.local_ips(): flash("Choose one of the listed addresses.", "error")
                 elif not whole_number(port) or not (1024 <= int(port) <= 65535): flash("The port must be a number from 1024 to 65535.", "error")
+                elif clash := port_clash({"home": port}): flash(clash, "error")
                 else: setv("bind_host", host); setv("port", port); flash("Address and port saved. Press Restart to use them.", "ok")
             elif part == "https":
                 if f.get("make_selfsigned"):
@@ -2370,19 +2390,68 @@ def create_app(db_path=None):
                     if ok: setv("cert_file", cf); setv("key_file", kf); flash("Certificate saved: " + info, "ok")
                     else: flash(info, "error")
                 want = "1" if f.get("https") else "0"
-                if want == "1" and not netsetup.cert_info(g.settings.get("cert_file") if not (cert and cert.filename) else os.path.join(P["certs"], "uploaded-cert.pem"),
-                                                          g.settings.get("key_file") if not (key and key.filename) else os.path.join(P["certs"], "uploaded-key.pem"))[0] and not f.get("make_selfsigned"):
-                    flash("Add a certificate before turning HTTPS on.", "error"); want = "0"
+                if want == "1" and not netsetup.cert_info(db.get_settings(g.con, app.config["DB_PATH"]).get("cert_file"), db.get_settings(g.con, app.config["DB_PATH"]).get("key_file"))[0]:
+                    try:                                                     # HTTPS work (D3): no certificate yet, so the portal's own CA makes one
+                        from . import certops as _co
+                        info_, notes_ = _co.make_home_cert(g.con, app.config["DB_PATH"], db.get_settings(g.con, app.config["DB_PATH"]), user=g.user["username"])
+                        flash(f"Made a home certificate from the portal's own certificate authority (covers {', '.join(info_['names'])}). Install the CA certificate on your devices: Admin > HTTPS certificates.", "ok")
+                    except Exception as e:
+                        flash(failed("Making the home certificate failed", e, "Add a certificate before turning HTTPS on")[0], "error"); want = "0"
+                if "home_https_port" in f or "home_redirect" in f or "home_ports" in f:          # HTTPS work (D2): the home HTTPS port and the redirect switch
+                    hp = (f.get("home_https_port") or "").strip()
+                    if hp and (not whole_number(hp) or not (1024 <= int(hp) <= 65535)): flash("The HTTPS port must be a number from 1024 to 65535, so it wasn't changed.", "error")
+                    elif hp == str(g.settings.get("port") or "5000"): setv("home_https_port", "")          # the HTTP port: HTTPS replaces HTTP there
+                    elif hp and (clash := port_clash({"home_https": hp})): flash(clash + " The HTTPS port wasn't changed.", "error")
+                    else: setv("home_https_port", hp if hp != g.settings.get("port") else "")
+                    setv("home_redirect", "1" if f.get("home_redirect") and want == "1" else "0")
+                if want != g.settings.get("https"): audit_event("security", "Home HTTPS " + ("switched on" if want == "1" else "switched off"))
                 setv("https", want); flash("HTTPS settings saved. Press Restart to use them.", "ok")
             elif part == "internet":
-                mode = f.get("internet_mode", "off"); setv("internet_mode", mode if mode in ("off", "tunnel", "forward") else "off")
+                old_mode = g.settings.get("internet_mode", "off")
+                mode = f.get("internet_mode", "off")
+                mode = mode if mode in ("off", "tunnel", "direct", "both") or (mode == "forward" and old_mode == "forward") else "off"     # 'forward': older setups only
+                setv("internet_mode", mode)
+                if mode != old_mode: audit_event("security", "Internet access changed", f"{_tls.MODE_NAMES.get(old_mode, old_mode)} -> {_tls.MODE_NAMES.get(mode, mode)}")
                 for k in ("public_host", "public_port", "duckdns_domain"): setv(k, f.get(k, "").strip())
                 if f.get("duckdns_token"): setv("duckdns_token", f["duckdns_token"].strip())
                 tp = (f.get("tunnel_port") or "").strip()                              # 38.0: the tunnel listener (the "trust proxy" switch is retired)
                 if tp:
-                    if whole_number(tp) and 1024 <= int(tp) <= 65535 and tp != str(g.settings.get("port", "5000")): setv("tunnel_port", tp)
+                    if whole_number(tp) and 1024 <= int(tp) <= 65535 and tp != str(g.settings.get("port", "5000")) and not port_clash({"tunnel": tp}): setv("tunnel_port", tp)
                     else: flash("The tunnel port must be a number from 1024 to 65535, different from the home-network port, so it wasn't changed.", "error")
-                if f.get("public_host"): setv("portal_url", ("https://" if mode == "tunnel" or g.settings.get("https") == "1" else "http://") + f["public_host"].strip() + (f":{f['public_port']}" if f.get("public_port") and mode == "forward" else ""))
+                for key_, label_ in (("internet_https_port", "internet HTTPS port"), ("internet_http_port", "internet HTTP port")):     # HTTPS work (D4)
+                    v_ = (f.get(key_) or "").strip()
+                    if not v_ or v_ == g.settings.get(key_): continue
+                    if not whole_number(v_) or not (1 <= int(v_) <= 65535): flash(f"The {label_} must be a number from 1 to 65535, so it wasn't changed.", "error")
+                    elif clash := port_clash({key_.replace("_port", ""): v_}): flash(clash + f" The {label_} wasn't changed.", "error")
+                    else: setv(key_, v_)
+                pol = f.get("internet_http")                                           # HTTPS work (D5): plain HTTP from the internet
+                if pol in _tls.HTTP_POLICIES and pol != _tls.http_policy(g.settings):
+                    if pol == "allow" and not f.get("confirm_allow"):
+                        flash("Plain HTTP wasn't allowed: tick the box to confirm you accept that passwords and codes sent over HTTP can be read on the way.", "error")
+                    else:
+                        setv("internet_http", pol)
+                        names_ = {"redirect": "send to HTTPS", "off": "refused (HTTPS only)", "allow": "allowed"}
+                        audit_event("security", "Plain HTTP from the internet: " + names_[pol], f"was {names_[_tls.http_policy(g.settings)]}")
+                        if pol == "allow":
+                            setv("internet_http_allowed_at", db.now())
+                            alert("security_change", "plain HTTP from the internet allowed", f"{g.user['username']} allowed plain HTTP from the internet. Passwords, sign-in codes and pages sent that way can be read on the way. Change it on Admin > Network.")
+                            db.notify(g.con, f"Security: {g.user['username']} allowed plain HTTP from the internet. Passwords and codes sent that way can be read on the way.", "/parent/network", audience="admin")
+                if "tunnel_https_form" in f:
+                    want_t = "1" if f.get("tunnel_https") else "0"
+                    if want_t == "1" and not _certs.pair_ok(g.settings.get("internet_cert_file"), g.settings.get("internet_key_file")):
+                        flash("HTTPS to cloudflared needs an internet certificate first (Admin > HTTPS certificates), so it wasn't switched on.", "error")
+                    else:
+                        if want_t != g.settings.get("tunnel_https", "0"): audit_event("security", "HTTPS to cloudflared " + ("switched on" if want_t == "1" else "switched off"))
+                        setv("tunnel_https", want_t)
+                s_ = db.get_settings(g.con, app.config["DB_PATH"])
+                if _tls.direct_on(s_) and not _certs.pair_ok(s_.get("internet_cert_file"), s_.get("internet_key_file")):
+                    flash("Direct internet access needs an internet certificate: until there is one, nothing is served on the internet HTTPS port. Get one on Admin > HTTPS certificates.", "error")
+                host_ = f.get("public_host", "").strip()
+                if host_:
+                    if mode in ("tunnel", "both"): url_ = f"https://{host_}"
+                    elif mode == "direct": p_ = _tls.port_of(s_.get("internet_https_port"), 443); url_ = f"https://{host_}" + ("" if p_ == 443 else f":{p_}")
+                    else: url_ = ("https://" if g.settings.get("https") == "1" else "http://") + host_ + (f":{f['public_port']}" if f.get("public_port") and mode == "forward" else "")
+                    setv("portal_url", url_)
                 flash("Internet settings saved. Press Restart to use them.", "ok")
             elif part == "home":                                                      # 38.0: the home network range (D38-9)
                 nets, errs = _origin.check_new_home(f.get("home_cidrs", ""), [g.ip])   # the laptop itself always gets in on 127.0.0.1
@@ -2424,24 +2493,30 @@ def create_app(db_path=None):
         fw = g.con.execute("SELECT ts FROM security_events WHERE dedup_key = 'config:forwarded-to-lan' ORDER BY id DESC LIMIT 1").fetchone()   # 38.0
         fwd_warning = fw["ts"][:16] if fw and fw["ts"] >= (timekeeper.now() - datetime.timedelta(days=1)).isoformat(sep=" ") else None
         return render_template("parent_network.html", ips=netsetup.local_ips(), pub=pub, cert_ok=ok, cert_info=cinfo, supervised=config.env("SUPERVISED") == "1", resolve=resolve,
-                               running=f"{request.scheme}://{request.host}", my_ip=g.ip, my_origin=g.origin, suggested=_origin.suggested_ranges(netsetup.local_ips()), fwd_warning=fwd_warning)
+                               running=f"{request.scheme}://{request.host}", my_ip=g.ip, my_origin=g.origin, suggested=_origin.suggested_ranges(netsetup.local_ips()), fwd_warning=fwd_warning,
+                               home_scheme=_tls.home_scheme(g.settings), home_https_port=_tls.home_https_separate(g.settings))
 
     @app.route("/parent/network/firewall.bat")
     @login_required("admin")
     def parent_firewall_bat():
         port = g.settings.get("port", "5000")
+        home_ports = [port] + ([str(_tls.home_https_separate(g.settings))] if _tls.home_https_separate(g.settings) else [])     # HTTPS work (D2, D4)
+        inet = [str(l["port"]) for l in _tls.plan(g.settings)[0] if l["tag"] == "inet"]
         bat = ("@echo off\r\nrem Run as administrator: right-click > Run as administrator.\r\n"
-               f'netsh advfirewall firewall add rule name="Study portal (port {port})" dir=in action=allow protocol=TCP localport={port} profile=private\r\n'
+               + "".join(f'netsh advfirewall firewall add rule name="Study portal (port {p_})" dir=in action=allow protocol=TCP localport={p_} profile=private\r\n' for p_ in home_ports)
                + (f'netsh advfirewall firewall add rule name="Study portal internet (port {port})" dir=in action=allow protocol=TCP localport={port} profile=public\r\n' if g.settings.get("internet_mode") == "forward" else "")
+               + "".join(f'netsh advfirewall firewall add rule name="Study portal internet (port {p_})" dir=in action=allow protocol=TCP localport={p_} profile=private,public\r\n' for p_ in inet)
                + "pause\r\n")
         return send_file(io.BytesIO(bat.encode()), as_attachment=True, download_name=f"allow_port_{port}.bat", mimetype="application/octet-stream")
 
     @app.route("/parent/restart", methods=["POST"])
     @login_required("admin")
     def parent_restart():
-        s2 = g.settings; scheme = "https" if s2.get("https") == "1" else "http"
+        s2 = g.settings; hp = _tls.home_https_separate(s2)                     # HTTPS work (D2): the HTTPS port when it has its own
+        scheme = "https" if s2.get("https") == "1" else "http"
         host = s2.get("portal_fqdn") or (request.host.split(":")[0] if s2.get("bind_host") in ("0.0.0.0",) else s2.get("bind_host"))
-        new_url = f"{scheme}://{host}:{s2.get('port', '5000')}/parent/network"
+        if request.host.split(":")[0] in ("127.0.0.1", "localhost") and not hp: host = request.host.split(":")[0]
+        new_url = f"{scheme}://{host}:{hp or s2.get('port', '5000')}/parent/network"
         log("Restarted the portal")
         if restart_soon():
             return render_template("restarting.html", new_url=new_url)

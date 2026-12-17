@@ -24,6 +24,7 @@
       <tr><td>Portal time</td><td>{{ now.strftime('%a %d %b %Y, %H:%M:%S') }} {{ S.time_tz }}{% if S.ntp_last %}<br><span class="muted">checked {{ S.ntp_last|ukdatetime }}, offset {{ S.ntp_offset }} s</span>{% endif %}</td></tr>
       <tr><td>Sign-ins</td><td>{{ fails }} failed in the last 24 hours; {{ bans }} blocked addresses</td></tr>
       <tr><td>HTTPS</td><td>{% if S.https == '1' %}on{% if cert_left is not none %}, certificate has {{ cert_left|plural('day', 'days') }} left{% endif %}{% else %}off{% endif %}</td></tr>
+      {% if S.internet_mode and S.internet_mode != 'off' %}<tr><td>Internet HTTPS</td><td>{% if inet_left is not none %}certificate has {{ inet_left|plural('day', 'days') }} left{% elif S.internet_mode in ('tunnel',) %}from Cloudflare{% else %}<a href="{{ url_for('admin_certs') }}#internet">no certificate yet</a>{% endif %}{% if S.internet_http == 'allow' %}; <strong>plain HTTP allowed</strong>{% endif %}</td></tr>{% endif %}
       <tr><td>Last backup</td><td>{{ backups[0].when if backups else 'none yet' }}</td></tr>
     </table></div>
 </section>

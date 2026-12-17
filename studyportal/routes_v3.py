@@ -165,7 +165,8 @@ def register(app, h):
         items = [
             ("2-step sign-in for every admin and parent", not g.con.execute("SELECT 1 FROM users WHERE active = 1 AND role IN ('admin', 'parent') AND totp_enabled = 0").fetchone(), "Each admin and parent: My account > 2-step sign-in.", True),
             ("Portal clock checked against time servers", s.get("ntp_enabled") == "1" and bool(s.get("ntp_last")), "Check the time on Admin > Time.", True),
-            ("HTTPS", s.get("https") == "1" or s.get("internet_mode") == "tunnel", "Turn on HTTPS under Settings > Network (or use a Cloudflare Tunnel).", online),
+            ("HTTPS", s.get("https") == "1" or s.get("internet_mode") in ("tunnel", "direct", "both"), "Turn on HTTPS under Settings > Network (or use a Cloudflare Tunnel).", online),
+            ("Plain HTTP from the internet isn't allowed", s.get("internet_http") != "allow", "Choose 'Send to HTTPS' under Admin > Network: plain HTTP lets passwords and codes be read on the way.", online),
             ("Portal firewall on", s.get("fw_enabled") == "1", "Switch the firewall on.", True),
             ("Traps for hacking tools", s.get("fw_traps") == "1", "Turn on scanner traps on the Firewall page.", True),
             ("Only answers to the portal's own names", s.get("fw_host_check") == "1", "Turn on the host-name check on the Firewall page.", True),
@@ -283,10 +284,13 @@ def register(app, h):
             return redirect(url_for("parent_firewall"))
         allow = security.rules(g.con, "allow"); block = security.rules(g.con, "block")
         blocked_today = [e for e in AUD.read(d1=timekeeper.today().isoformat(), category="firewall", limit=60)]
-        port = g.settings.get("port", "5000")
-        scope = "LocalSubnet" if g.settings.get("fw_mode") == "home" or g.settings.get("internet_mode") in ("off", "tunnel") else "any"
+        from . import tlsconf
+        port = g.settings.get("port", "5000") + (f",{tlsconf.home_https_separate(g.settings)}" if tlsconf.home_https_separate(g.settings) else "")
+        scope = "LocalSubnet" if g.settings.get("fw_mode") == "home" or g.settings.get("internet_mode") in ("off", "tunnel", "direct", "both") else "any"
+        inet = ",".join(str(l["port"]) for l in tlsconf.plan(g.settings)[0] if l["tag"] == "inet")
         win_rules = [f'netsh advfirewall firewall delete rule name="Study portal"',
                      f'netsh advfirewall firewall add rule name="Study portal" dir=in action=allow protocol=TCP localport={port} remoteip={scope} profile=private' + (",public" if g.settings.get("internet_mode") == "forward" else "")]
+        if inet: win_rules.append(f'netsh advfirewall firewall add rule name="Study portal (internet)" dir=in action=allow protocol=TCP localport={inet} remoteip=any profile=private,public')
         status = windows_rule_status()
         return render_template("parent_firewall.html", allow=allow, block=block, recent=blocked_today, win_rules=win_rules, status=status, my_ip=g.ip)
 
@@ -301,13 +305,19 @@ def register(app, h):
     @app.route("/parent/firewall/windows.bat")
     @login_required("admin")
     def parent_firewall_windows():
+        from . import tlsconf
         port = g.settings.get("port", "5000")
-        scope = "LocalSubnet" if g.settings.get("fw_mode") == "home" or g.settings.get("internet_mode") in ("off", "tunnel") else "any"
+        hp = tlsconf.home_https_separate(g.settings)                           # HTTPS work (D2, D4): the home HTTPS port and the internet ports too
+        ports = port + (f",{hp}" if hp else "")
+        scope = "LocalSubnet" if g.settings.get("fw_mode") == "home" or g.settings.get("internet_mode") in ("off", "tunnel", "direct", "both") else "any"
         profiles = "private" + (",public" if g.settings.get("internet_mode") == "forward" else "")
+        inet = ",".join(str(l["port"]) for l in tlsconf.plan(g.settings)[0] if l["tag"] == "inet")
         bat = ("@echo off\r\nrem Study portal: Windows Firewall rule. Right-click this file > Run as administrator.\r\n"
                'netsh advfirewall firewall delete rule name="Study portal" >nul 2>&1\r\n'
-               f'netsh advfirewall firewall add rule name="Study portal" dir=in action=allow protocol=TCP localport={port} remoteip={scope} profile={profiles}\r\n'
-               "echo.\r\necho Done. Only the portal's port is opened" + (", and only to devices on your home network." if scope == "LocalSubnet" else ".") + "\r\npause\r\n")
+               'netsh advfirewall firewall delete rule name="Study portal (internet)" >nul 2>&1\r\n'
+               f'netsh advfirewall firewall add rule name="Study portal" dir=in action=allow protocol=TCP localport={ports} remoteip={scope} profile={profiles}\r\n'
+               + (f'netsh advfirewall firewall add rule name="Study portal (internet)" dir=in action=allow protocol=TCP localport={inet} remoteip=any profile=private,public\r\n' if inet else "")
+               + "echo.\r\necho Done. Only the portal's ports are opened" + (", and only to devices on your home network." if scope == "LocalSubnet" and not inet else ".") + "\r\npause\r\n")
         audit_event("firewall", "Downloaded Windows Firewall rule", f"port {port}, scope {scope}")
         return send_file(io.BytesIO(bat.encode()), as_attachment=True, download_name="study_portal_firewall.bat", mimetype="application/octet-stream")
 

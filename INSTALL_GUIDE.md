@@ -65,6 +65,25 @@ Every upgrade first saves the current program, along with a data backup made at 
 * **Program:** the folder you unzipped. When installed for all users, only administrators can change it.
 * **Guides:** `README.md` (what's new), `ACCESS_GUIDE.md` (who can open which page and do what), `FIRST_SIGN_IN.md` (default admin), and the private super-admin guide for god mode.
 
+## 4. HTTPS and certificates
+
+HTTPS encrypts everything between a browser and the portal. Certificates name the portal's addresses and names only, never port numbers; ports are set on Admin > Network.
+
+* **At home:** Admin > Network > HTTPS on the home network. Give HTTPS its own port (for example 5443) and the HTTP port keeps working, or leave it empty and HTTPS replaces HTTP. "Send HTTP to HTTPS" is off unless you switch it on. The certificate comes from the portal's own certificate authority (CA): download the CA certificate on Admin > HTTPS certificates (admins only) and install it once on each device (the page lists the steps for Windows, Mac, iPhone and iPad, Android and Chromebooks, and the fingerprint to check). The home certificate lasts 397 days and is renewed and applied by itself.
+* **From the internet:** choose Cloudflare Tunnel, Direct (the router forwards the internet HTTPS port, usually 443, and HTTP port, usually 80, to this computer) or both. HTTPS from the internet is always on. Get the internet certificate on Admin > HTTPS certificates: Let's Encrypt with DuckDNS, a Cloudflare DNS token (limited to "Edit zone DNS" for one zone) or the web check on port 80, or upload your own. It's renewed 30 days before it expires and applied without a restart; admins are told about every renewal and failure, and warned 30, 14 and 7 days before an uploaded certificate expires.
+* **Plain HTTP from the internet** is sent to HTTPS unless an admin chooses Off (HTTPS only) or Allow (not safe: it needs a confirmation, every admin is told and Admin pages show a warning).
+* **Cloudflare Tunnel:** the portal listens for cloudflared on 127.0.0.1 (the tunnel port). With "HTTPS to cloudflared" on, set cloudflared's service to `https://127.0.0.1:<tunnel port>` and `originServerName` to your domain.
+* **Firewall:** after changing ports, download the firewall file from Admin > Network or Admin > Firewall and run it as administrator (it opens the home ports to the home network and the internet ports to everyone). `install_autostart` opens them too.
+* **Certificates are in** the data folder's `certs` folder and in every backup. The CA's key is stored encrypted.
+
+## Upgrading: HTTPS and certificates (next release; rename to "Upgrading to X" at release)
+
+* Nothing needs doing: every existing setting keeps working. A portal already on HTTPS keeps HTTPS on its port with its certificate; a Cloudflare Tunnel keeps plain HTTP to cloudflared until you switch on "HTTPS to cloudflared".
+* **Router port forwarding without HTTPS** (the older internet setup) keeps working, but plain HTTP from the internet is set to Allow for it and admins are told: choose Direct, get an internet certificate, and set plain HTTP to "Send to HTTPS".
+* On HTTPS, the sign-in cookie has a new, stricter name (`__Host-session`), so people sign in once more after the upgrade. Plain HTTP pages keep the old cookie.
+* HSTS (browsers remembering to use HTTPS) is now sent only on the internet name, not on home addresses, so the home HTTP port keeps working.
+* **Rolling back:** the new settings are ignored by older versions and certificate files stay in the `certs` folder; nothing is deleted.
+
 ## Upgrading to 38.0
 
 Run `upgrade_portal` as administrator as usual. Student Desk now uses its name everywhere, including its data folder:

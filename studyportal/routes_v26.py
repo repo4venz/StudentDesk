@@ -325,11 +325,18 @@ def register(app, h):
             du = shutil.disk_usage(DATA); free_gb = du.free / 1024 ** 3; pct = 100.0 * du.free / du.total
             add("Disk space", "green" if free_gb >= 2 and pct >= 10 else "amber" if free_gb >= 0.5 else "red", f"{free_gb:.1f} GB free ({pct:.0f}%).", url_for("parent_backups"))
         except OSError: add("Disk space", "amber", "Couldn't read the free space.", url_for("parent_backups"))
-        if s.get("https") == "1" and s.get("cert_file"):
-            try: left = acme.days_left(s["cert_file"])
-            except Exception: left = None
-            add("HTTPS certificate", "red" if left is None or left < 7 else "amber" if left < 30 else "green", f"{left} days left." if left is not None else "The certificate can't be read.", url_for("admin_certs"))
-        else: add("HTTPS certificate", "info", "Not using HTTPS (fine on a home network only).", url_for("parent_network"))
+        from . import certops as _co, tlsconf as _tl                       # HTTPS work (D4): the home and internet certificates, each one in use
+        cst = _co.slot_status(s, DATA); shown = 0
+        for slot_, label_ in (("home", "HTTPS certificate"), ("internet", "Internet HTTPS certificate")):
+            x_ = cst[slot_]
+            if not x_["used"] and not (slot_ == "internet" and _tl.direct_on(s)): continue
+            shown += 1; i_ = x_["info"]; left = i_["days_left"] if i_ else None
+            lvl = "red" if left is None or not x_["ok"] or left < 7 else "amber" if left < (14 if x_["auto"] else 30) else "green"
+            txt = (f"{left} days left" + ("; renews by itself." if x_["auto"] else "; replace it before then.")) if i_ and x_["ok"] else "The certificate can't be read or has expired."
+            add(label_, lvl, txt, url_for("admin_certs") + "#" + slot_)
+        if s.get("internet_http") == "allow" and s.get("internet_mode", "off") != "off":
+            add("Plain HTTP from the internet", "red", "Allowed: passwords and codes sent over HTTP can be read on the way.", url_for("parent_network")); shown += 1
+        if not shown: add("HTTPS certificate", "info", "Not using HTTPS (fine on a home network only).", url_for("parent_network"))
         st = timekeeper.STATE
         add("Time", "info" if s.get("ntp_enabled") != "1" else "green" if st.get("ok") else "amber", "Checked against time servers." if st.get("ok") else "Not checked against time servers yet." if s.get("ntp_enabled") == "1" else "Time servers aren't used.", url_for("admin_time"))
         ms = mailer.STATUS

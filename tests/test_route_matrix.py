@@ -64,6 +64,7 @@ EXPECTED = {
     ('/admin/certs', 'GET'):                                     "LFF2F2F2FF",
     ('/admin/confidence', 'POST'):                               "LFF3F3F3FF",   # 38.0 R1: the confidence choices (admins; auditors read only)
     ('/admin/certs', 'POST'):                                    "LFF3F3F3FF",
+    ('/admin/certs/ca.crt', 'GET'):                              "LFF2F2F2FF",   # HTTPS work (D7): the home CA's public certificate, admins only
     ('/admin/database', 'GET'):                                  "LFF2F222FF",
     ('/admin/errors', 'GET'):                                    "LFF2F222FF",
     ('/admin/errors/<eid>/resolve', 'POST'):                     "LFFNFNFNFF",

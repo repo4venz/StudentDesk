@@ -11,10 +11,10 @@
     <label class="check"><input type="radio" name="bind_host" value="0.0.0.0" {{ 'checked' if S.bind_host == '0.0.0.0' }}> All of this laptop's connections (recommended)</label>
     {% for ip in ips %}<label class="check"><input type="radio" name="bind_host" value="{{ ip }}" {{ 'checked' if S.bind_host == ip }}> Only {{ ip }}</label>{% endfor %}
     <label class="check"><input type="radio" name="bind_host" value="127.0.0.1" {{ 'checked' if S.bind_host == '127.0.0.1' }}> This laptop only (other devices can't connect, except through a Cloudflare Tunnel)</label>
-    <label>Port (1024 to 65535) <input name="port" value="{{ S.port }}" inputmode="numeric" style="max-width: 9em"></label>
+    <label>HTTP port (1024 to 65535) <input name="port" value="{{ S.port }}" inputmode="numeric" style="max-width: 9em"></label>
     <button class="btn">Save address and port</button>
   </form>
-  <p class="muted small">Addresses for phones and tablets at home: {% for ip in ips %}<code>{{ 'https' if S.https == '1' else 'http' }}://{{ ip }}:{{ S.port }}</code>{{ ', ' if not loop.last }}{% else %}not found{% endfor %}.
+  <p class="muted small">Addresses for phones and tablets at home: {% for ip in ips %}<code>{{ home_scheme }}://{{ ip }}:{{ S.port }}</code>{% if home_https_port %} or <code>https://{{ ip }}:{{ home_https_port }}</code>{% endif %}{{ ', ' if not loop.last }}{% else %}not found{% endfor %}.
     If you change the port, run the firewall file once as administrator: <a href="{{ url_for('parent_firewall_bat') }}">download allow_port_{{ S.port }}.bat</a>.
     To keep the same address every day, give the laptop a fixed address (a "DHCP reservation") in your router.</p>
 </section>
@@ -31,23 +31,26 @@
       <li><strong>Best:</strong> in your router's settings, find "Local DNS", "DNS host names" or "Static DNS" and add <code>{{ S.portal_fqdn }}</code> pointing to {{ ips[0] if ips else "this laptop's address" }}. Every device at home then uses the name.</li>
       <li><strong>Or, on each Windows PC:</strong> add this line to <code>C:\Windows\System32\drivers\etc\hosts</code> (open Notepad as administrator):<pre>{{ ips[0] if ips else '192.168.1.20' }}    {{ S.portal_fqdn }}</pre></li>
       <li><strong>For your own domain:</strong> add an A record for <code>{{ S.portal_fqdn }}</code> at your DNS provider pointing to the laptop's home address (some routers block this; the router option above always works).</li>
-      <li>Then open <code>{{ 'https' if S.https == '1' else 'http' }}://{{ S.portal_fqdn }}:{{ S.port }}</code>. If HTTPS uses a self-signed certificate, make a new one after setting the name so it includes it.</li></ol></details>
+      <li>Then open <code>{{ 'https' if S.https == '1' else 'http' }}://{{ S.portal_fqdn }}:{{ home_https_port or S.port }}</code>. The home certificate from the portal's own certificate authority is remade with the new name by itself; a self-signed or uploaded certificate must be replaced.</li></ol></details>
   {% endif %}
 </section>
 
-<section class="sheet">
-  <h2>HTTPS (optional)</h2>
-  <p>HTTPS encrypts everything between the browser and the portal. It matters most if the portal is used over the internet.</p>
+<section class="sheet" id="home-https">
+  <h2>HTTPS on the home network</h2>
+  <p>HTTPS encrypts everything between a browser and the portal. Give it its own port and the HTTP port keeps working; leave the HTTPS port empty and HTTPS replaces HTTP on port {{ S.port }}. The certificate comes from the portal's own certificate authority (install its certificate once on each device: <a href="{{ url_for('admin_certs') }}#home">Admin &gt; HTTPS certificates</a>).</p>
   <p>Certificate: {% if cert_ok %}<span class="tag tag-done">ready</span>{% else %}<span class="tag tag-wait">none</span>{% endif %} <span class="muted small">{{ cert_info }}</span></p>
   <form method="post" enctype="multipart/form-data" class="form">
-    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="part" value="https">
-    <label class="check"><input type="checkbox" name="make_selfsigned" value="1"> Make a self-signed certificate (quick; browsers warn the first time, and you choose to continue)</label>
-    <p class="lbl">Or upload a certificate and its private key (PEM files, e.g. from Let's Encrypt using win-acme)</p>
-    <div class="grid2"><label>Certificate (.pem or .crt) <input type="file" name="cert" accept=".pem,.crt,.cer"></label><label>Private key (.pem or .key) <input type="file" name="key" accept=".pem,.key"></label></div>
-    <label class="check"><input type="checkbox" name="https" value="1" {{ 'checked' if S.https == '1' }}> Use HTTPS (addresses then start with https://)</label>
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="part" value="https"><input type="hidden" name="home_ports" value="1">
+    <label class="check"><input type="checkbox" name="https" value="1" {{ 'checked' if S.https == '1' }}> Use HTTPS on the home network (with no certificate yet, the portal makes one from its own certificate authority)</label>
+    <label>HTTPS port (1024 to 65535; empty: HTTPS on port {{ S.port }} instead of HTTP) <input name="home_https_port" value="{{ S.home_https_port }}" inputmode="numeric" maxlength="5" style="max-width: 8em" placeholder="e.g. 5443"></label>
+    <label class="check"><input type="checkbox" name="home_redirect" value="1" {{ 'checked' if S.home_redirect == '1' }}> Send HTTP to HTTPS: devices at home that open the HTTP port are sent to the HTTPS port (needs its own HTTPS port; this laptop itself can always use http://127.0.0.1:{{ S.port }})</label>
+    <details><summary>Other certificates</summary>
+      <label class="check"><input type="checkbox" name="make_selfsigned" value="1"> Make a self-signed certificate instead (browsers warn on every device)</label>
+      <p class="lbl">Or upload a certificate and its private key (PEM files). Admin &gt; HTTPS certificates checks uploads more fully.</p>
+      <div class="grid2"><label>Certificate (.pem or .crt) <input type="file" name="cert" accept=".pem,.crt,.cer"></label><label>Private key (.pem or .key) <input type="file" name="key" accept=".pem,.key"></label></div>
+    </details>
     <button class="btn">Save HTTPS settings</button>
   </form>
-  <p class="muted small">With a Cloudflare Tunnel you don't need a certificate here: Cloudflare provides HTTPS for you.</p>
 </section>
 
 <section class="sheet" id="home-range">
@@ -64,22 +67,35 @@
 <section class="sheet">
   <h2>Use the portal over the internet (optional)</h2>
   {% if fwd_warning %}<p class="flash flash-error" role="alert">Requests with forwarding headers are reaching the home-network port{% if fwd_warning != True %} ({{ fwd_warning }}){% endif %}: cloudflared (or another proxy) still points at port {{ S.port }}. They're treated as internet traffic, but point cloudflared's service at <code>http://127.0.0.1:{{ S.tunnel_port }}</code> as shown below.</p>{% endif %}
+  {% if S.internet_http == 'allow' and S.internet_mode != 'off' %}<p class="flash flash-error" role="alert">Plain HTTP from the internet is allowed{% if S.internet_http_allowed_at %} (since {{ S.internet_http_allowed_at[:16] }}){% endif %}: passwords, sign-in codes and pages sent over HTTP can be read on the way. Choose "Send to HTTPS" below.</p>{% endif %}
   <form method="post" class="form">
-    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="part" value="internet">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="part" value="internet"><input type="hidden" name="tunnel_https_form" value="1">
+    <p class="lbl">Internet access</p>
     <label class="check"><input type="radio" name="internet_mode" value="off" {{ 'checked' if S.internet_mode == 'off' }}> Off: home network only (safest)</label>
-    <label class="check"><input type="radio" name="internet_mode" value="tunnel" {{ 'checked' if S.internet_mode == 'tunnel' }}> Cloudflare Tunnel (recommended for internet use): no router changes, no open ports, HTTPS included</label>
-    <label class="check"><input type="radio" name="internet_mode" value="forward" {{ 'checked' if S.internet_mode == 'forward' }}> Router port forwarding with a DuckDNS address (not recommended: it opens a port on your router; needs HTTPS above)</label>
+    <label class="check"><input type="radio" name="internet_mode" value="tunnel" {{ 'checked' if S.internet_mode == 'tunnel' }}> Cloudflare Tunnel (recommended): no router changes, no open ports; Cloudflare gives visitors HTTPS</label>
+    <label class="check"><input type="radio" name="internet_mode" value="direct" {{ 'checked' if S.internet_mode == 'direct' }}> Direct: the router forwards the internet ports below to this laptop (DuckDNS or your own domain; needs an internet certificate)</label>
+    <label class="check"><input type="radio" name="internet_mode" value="both" {{ 'checked' if S.internet_mode == 'both' }}> Both: Cloudflare Tunnel and direct</label>
+    {% if S.internet_mode == 'forward' %}<label class="check"><input type="radio" name="internet_mode" value="forward" checked> Router to the home port {{ S.port }} (the older setup, kept working; choose Direct to get the internet's own HTTPS port)</label>{% endif %}
     <div class="grid2">
       <label>Public address (domain name) <input name="public_host" value="{{ S.public_host }}" placeholder="study.yourdomain.co.uk or name.duckdns.org"></label>
-      <label>Public port (port forwarding only) <input name="public_port" value="{{ S.public_port }}" inputmode="numeric" placeholder="e.g. 8443"></label>
-      <label>DuckDNS domain (port forwarding only) <input name="duckdns_domain" value="{{ S.duckdns_domain }}" placeholder="yourname.duckdns.org"></label>
+      <label>DuckDNS domain (direct only) <input name="duckdns_domain" value="{{ S.duckdns_domain }}" placeholder="yourname.duckdns.org"></label>
+      <label>Internet HTTPS port (direct; usually 443) <input name="internet_https_port" value="{{ S.internet_https_port }}" inputmode="numeric" maxlength="5" style="max-width: 8em"></label>
+      <label>Internet HTTP port (direct; usually 80) <input name="internet_http_port" value="{{ S.internet_http_port }}" inputmode="numeric" maxlength="5" style="max-width: 8em"></label>
       <label>DuckDNS token {% if S.duckdns_token %}(saved; type a new one to change it){% endif %} <input type="password" name="duckdns_token" autocomplete="off"></label>
+      {% if S.internet_mode == 'forward' %}<label>Public port (older setup) <input name="public_port" value="{{ S.public_port }}" inputmode="numeric" placeholder="e.g. 8443"></label>{% else %}<input type="hidden" name="public_port" value="{{ S.public_port }}">{% endif %}
     </div>
+    <p class="lbl">Plain HTTP from the internet</p>
+    <label class="check"><input type="radio" name="internet_http" value="redirect" {{ 'checked' if S.internet_http not in ('off', 'allow') }}> Send to HTTPS (recommended)</label>
+    <label class="check"><input type="radio" name="internet_http" value="off" {{ 'checked' if S.internet_http == 'off' }}> Off: HTTPS only (the internet HTTP port isn't opened; Let's Encrypt's web check then can't be used)</label>
+    <label class="check"><input type="radio" name="internet_http" value="allow" {{ 'checked' if S.internet_http == 'allow' }}> Allow plain HTTP (not safe: passwords and codes can be read on the way)</label>
+    <label class="check"><input type="checkbox" name="confirm_allow" value="1"> I understand plain HTTP isn't safe (needed to choose Allow; every admin is told)</label>
+    <p class="muted small">HTTPS from the internet is always on. Let's Encrypt's checks are always answered on the HTTP port.</p>
     <label>Tunnel port (Cloudflare Tunnel only) <input name="tunnel_port" value="{{ S.tunnel_port }}" inputmode="numeric" maxlength="5" style="max-width: 8em">
-      <span class="hint">The portal listens for cloudflared on <code>http://127.0.0.1:{{ S.tunnel_port }}</code>, on this laptop only. Everything arriving there counts as the internet.</span></label>
+      <span class="hint">The portal listens for cloudflared on <code>{{ 'https' if S.tunnel_https == '1' else 'http' }}://127.0.0.1:{{ S.tunnel_port }}</code>, on this laptop only. Everything arriving there counts as the internet.</span></label>
+    <label class="check"><input type="checkbox" name="tunnel_https" value="1" {{ 'checked' if S.tunnel_https == '1' }}> HTTPS to cloudflared too (recommended; needs the internet certificate): cloudflared's service becomes <code>https://127.0.0.1:{{ S.tunnel_port }}</code> with <code>originServerName: {{ S.public_host or 'your domain' }}</code></label>
     <button class="btn">Save internet settings</button>
   </form>
-  {% if S.internet_mode == 'forward' and S.duckdns_domain %}<p class="muted small">DuckDNS: {{ S.duckdns_status or 'not updated yet' }}. The portal updates it every 5 minutes.
+  {% if S.internet_mode in ('forward', 'direct', 'both') and S.duckdns_domain %}<p class="muted small">DuckDNS: {{ S.duckdns_status or 'not updated yet' }}. The portal updates it every 5 minutes.
     <form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="part" value="duckdns_now"><button class="linkbtn">Update now</button></form></p>{% endif %}
   <p class="muted small">{% if pub %}Your home's public IP address is <strong>{{ pub }}</strong>.{% else %}<a href="{{ url_for('parent_network', check='ip') }}">Check this home's public IP address</a>{% endif %}</p>
 
@@ -87,25 +103,27 @@
     <ol class="steps">
       <li>You need a free Cloudflare account and a domain name that uses Cloudflare for its DNS.</li>
       <li>Simplest way: in the Cloudflare dashboard, open Zero Trust > Networks > Tunnels, create a tunnel, choose Windows, and run the install command it shows (as administrator) on this laptop.</li>
-      <li>Add a public hostname, e.g. <code>{{ S.public_host or 'study.yourdomain.co.uk' }}</code>, with service <code>http://127.0.0.1:{{ S.tunnel_port }}</code> (the tunnel port above, not the home-network port {{ S.port }}).</li>
+      <li>Add a public hostname, e.g. <code>{{ S.public_host or 'study.yourdomain.co.uk' }}</code>, with service <code>{{ 'https' if S.tunnel_https == '1' else 'http' }}://127.0.0.1:{{ S.tunnel_port }}</code> (the tunnel port above, not the home-network port {{ S.port }}){% if S.tunnel_https == '1' %}, and under TLS set Origin Server Name to <code>{{ S.public_host or 'your domain' }}</code>{% endif %}.</li>
       <li>Or with the command line: <code>cloudflared tunnel login</code>, then <code>cloudflared tunnel create studentdesk</code>, then <code>cloudflared tunnel route dns studentdesk {{ S.public_host or 'study.yourdomain.co.uk' }}</code>, and a <code>config.yml</code> in your .cloudflared folder:
 <pre>tunnel: &lt;tunnel ID&gt;
 credentials-file: C:\Users\&lt;you&gt;\.cloudflared\&lt;tunnel ID&gt;.json
 ingress:
   - hostname: {{ S.public_host or 'study.yourdomain.co.uk' }}
-    service: http://127.0.0.1:{{ S.tunnel_port }}
+    service: {{ 'https' if S.tunnel_https == '1' else 'http' }}://127.0.0.1:{{ S.tunnel_port }}{% if S.tunnel_https == '1' %}
+    originRequest:
+      originServerName: {{ S.public_host or 'study.yourdomain.co.uk' }}{% endif %}
   - service: http_status:404</pre>
         Then run <code>cloudflared tunnel run studentdesk</code>. A tunnel made before version 38 may be called studydesk: keep using the name it has. Cloudflare's guide explains running it as a Windows service: developers.cloudflare.com, section Tunnel.</li>
-      <li>Keep this portal on HTTP (HTTPS off above); "Listen on: This laptop only" is the most private choice with a tunnel.</li>
+      <li>Visitors get HTTPS from Cloudflare. To encrypt the last hop too, get the internet certificate (Admin &gt; HTTPS certificates) and tick "HTTPS to cloudflared". "Listen on: This laptop only" is the most private choice with a tunnel.</li>
       <li>In Cloudflare, also switch on Bot Fight Mode and add a rate-limiting rule for <code>/login</code>; the full checklist is in Help: Cloudflare Tunnel set-up.</li>
     </ol>
   </details>
-  <details {{ 'open' if S.internet_mode == 'forward' }}><summary>How to set up port forwarding with DuckDNS</summary>
+  <details {{ 'open' if S.internet_mode in ('direct', 'forward') }}><summary>How to set up direct access with DuckDNS or your own domain</summary>
     <ol class="steps">
-      <li>Create a free address at duckdns.org (e.g. <code>yourname.duckdns.org</code>) and copy the token into the boxes above. The portal keeps the address pointing at your home.</li>
-      <li>Turn on HTTPS above. A self-signed certificate works, but browsers warn; a free Let's Encrypt certificate (for example using win-acme) avoids the warning.</li>
-      <li>In your router, forward an outside port (e.g. 8443) to this laptop's address and port {{ S.port }}. Router menus call this "port forwarding" or "virtual server".</li>
-      <li>Open <code>https://{{ S.public_host or 'yourname.duckdns.org' }}{{ ':' ~ S.public_port if S.public_port }}</code> from a phone using mobile data to test.</li>
+      <li>Create a free address at duckdns.org (e.g. <code>yourname.duckdns.org</code>) and copy the token into the boxes above (the portal keeps the address pointing at your home), or point your own domain's A record at your home's public IP address.</li>
+      <li>Choose Direct above and save. Then get the internet certificate on <a href="{{ url_for('admin_certs') }}#internet">Admin &gt; HTTPS certificates</a> (Let's Encrypt: free, renewed by itself) or upload your own.</li>
+      <li>In your router, forward outside port 443 to this laptop's address and port {{ S.internet_https_port or 443 }}, and outside port 80 to port {{ S.internet_http_port or 80 }} (port 80 is only needed for Let's Encrypt's web check and to send HTTP visitors to HTTPS). Router menus call this "port forwarding" or "virtual server".</li>
+      <li>Run the firewall file once as administrator (it opens these ports too), press Restart, and open <code>https://{{ S.public_host or 'yourname.duckdns.org' }}{{ ':' ~ S.internet_https_port if S.internet_https_port and S.internet_https_port != '443' }}</code> from a phone using mobile data to test.</li>
     </ol>
   </details>
   <div class="note"><p><strong>Before going online:</strong> both accounts need strong passwords (at least 10 characters is required once internet access is on); use HTTPS; keep Windows updated; and switch internet access off when you don't need it.</p></div>
