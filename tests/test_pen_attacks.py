@@ -259,8 +259,7 @@ def test_the_content_security_policy_also_limits_base_addresses_and_form_targets
         assert d.get("form-action") == "form-action 'self'", (who, csp)
 
 
-@pytest.mark.xfail(strict=True, reason="SD-039 (open for 38.0): two 'Show me the answer' or 'Fix it' requests for the same question at the same moment: "
-                                       "the second is a 500 error page (UNIQUE constraint on corrections)")
+# SD-039, fixed in 38.0 (V38-B33)
 def test_a_second_fix_it_request_at_the_same_moment_gets_the_plain_message(portal, monkeypatch):
     """Found by ZAP (student scan of the local copy): its spider posted 'Show me the answer' on several threads at once and 12 requests
     got 500. Here the other request is made to arrive between the page's check and its insert, every time."""

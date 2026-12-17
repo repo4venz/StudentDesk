@@ -619,3 +619,29 @@ def test_b32_pictures_also_forbid_base_addresses_and_forms(portal):
     import studyportal.app as A
     src = open(A.__file__, encoding="utf-8").read()
     assert "sandbox; base-uri 'none'; form-action 'none'" in src                 # the picture responses' own policy
+
+
+def test_b33_a_second_written_fix_at_the_same_moment_gets_the_plain_message_and_one_notice(portal, monkeypatch):
+    import sqlite3, sys
+    from studyportal import db as DB
+    p = portal; tid = p.ids["evaluated"]
+    p.con.execute("INSERT OR REPLACE INTO settings(key, value) VALUES ('show_results', '1')"); p.con.commit()
+    qid = p.one("SELECT r.question_id FROM responses r JOIN questions q ON q.id = r.question_id WHERE r.attempt_id = ? AND r.marks < q.marks "
+                "ORDER BY r.question_id LIMIT 1", (tid,))[0]
+    s = p.client("student"); token = s.csrf(f"/attempt/{tid}/fix/{qid}")
+    notices = p.one("SELECT COUNT(*) FROM notifications")[0]
+    real = DB.now; fired = []
+    def now_with_a_second_request(*a, **k):
+        if not fired and sys._getframe(1).f_code.co_name == "fix_it":
+            fired.append(1); c = sqlite3.connect(p.db_path, timeout=10)
+            c.execute("INSERT INTO corrections(attempt_id, question_id, student_id, answer, state, lost, created_at) VALUES (?,?,?,?,?,?,?)",
+                      (tid, qid, p.ids["student"], "B", "waiting", 1, real()))
+            c.commit(); c.close()
+        return real(*a, **k)
+    monkeypatch.setattr(DB, "now", now_with_a_second_request)
+    r = s.post(f"/attempt/{tid}/fix/{qid}", {"csrf": token, "answer": "B"}, follow=False)
+    assert fired and r.status_code in (302, 303)
+    monkeypatch.setattr(DB, "now", real)
+    assert "already been fixed or its answer shown" in text(s.get(r.headers["Location"]))
+    assert p.one("SELECT COUNT(*) FROM corrections WHERE attempt_id = ? AND question_id = ?", (tid, qid))[0] == 1
+    assert p.one("SELECT COUNT(*) FROM notifications")[0] == notices                # no second 'fixed an answer' notice from the lost request

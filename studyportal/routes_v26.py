@@ -2,7 +2,7 @@
 Students: review of mistakes when due, flashcards, revision sessions, exam dates, "Fix it" after marking, display choices.
 Parents: practice from weak topics in one click, marking one answer at a time (phone friendly), checking corrections,
 Claude's monthly limit per family, a calendar feed. Admins: Health, restore test, grouped errors, off-site connection test."""
-import datetime, hashlib, json, os, re, secrets, shutil
+import datetime, hashlib, json, os, re, secrets, shutil, sqlite3
 from flask import g, request, redirect, url_for, render_template, flash, abort, Response, jsonify
 from . import db, learning, timekeeper, problems, offsite, backup, mailer
 from .fieldrules import whole_number
@@ -106,21 +106,24 @@ def register(app, h):
         if request.method == "POST":
             if cur: flash("This question has already been fixed or its answer shown.", "error"); return redirect(url_for("summary", tid=tid) + f"#q{qid}")
             back_marks = round(((r["max"] or 0) - (r["marks"] or 0)) / 2 * 2) / 2      # half the marks lost, to the nearest half mark
-            if request.form.get("act") == "reveal":
-                g.con.execute("INSERT INTO corrections(attempt_id, question_id, student_id, state, lost, created_at) VALUES (?,?,?,?,?,?)", (tid, qid, g.user["id"], "revealed", r["max"] - r["marks"], db.now()))
-                return redirect(url_for("summary", tid=tid) + f"#q{qid}")
-            ans = (request.form.get("answer") or "").strip()[:4000]
-            if not ans: flash("Write your corrected answer first (or press 'Show me the answer').", "error"); return redirect(url_for("fix_it", tid=tid, qid=qid))
-            if r["qtype"] == "MCQ":
-                right = ans[:1].upper() == (r["answer"] or "?")[:1].upper()
-                g.con.execute("INSERT INTO corrections(attempt_id, question_id, student_id, answer, state, marks_back, lost, created_at, checked_at) VALUES (?,?,?,?,?,?,?,?,?)",
-                              (tid, qid, g.user["id"], ans[:1].upper(), "right" if right else "wrong", back_marks if right else 0, r["max"] - r["marks"], db.now(), db.now()))
-                flash(f"Right this time: {back_marks:g} mark{'s' if back_marks != 1 else ''} won back." if right else "Not quite. Have a look at the full-mark answer now.", "ok" if right else "error")
-            else:
-                g.con.execute("INSERT INTO corrections(attempt_id, question_id, student_id, answer, state, lost, created_at) VALUES (?,?,?,?,?,?,?)", (tid, qid, g.user["id"], ans, "waiting", r["max"] - r["marks"], db.now()))
-                db.notify(g.con, f"{g.user['name']} fixed an answer in {a['code']}: check it to give back up to {back_marks:g} mark{'s' if back_marks != 1 else ''}.", url_for("parent_corrections"), ref=f"corrfor:{g.user['id']}", student_id=g.user["id"], audience="parents")
-                flash("Sent to your parent to check. The full-mark answer is below now.", "ok")
-            log("Fixed an answer", f"{a['code']} {qid}"); return redirect(url_for("summary", tid=tid) + f"#q{qid}")
+            try:                                                       # V38-B33 (SD-039): a second request at the same moment
+                if request.form.get("act") == "reveal":
+                    g.con.execute("INSERT INTO corrections(attempt_id, question_id, student_id, state, lost, created_at) VALUES (?,?,?,?,?,?)", (tid, qid, g.user["id"], "revealed", r["max"] - r["marks"], db.now()))
+                    return redirect(url_for("summary", tid=tid) + f"#q{qid}")
+                ans = (request.form.get("answer") or "").strip()[:4000]
+                if not ans: flash("Write your corrected answer first (or press 'Show me the answer').", "error"); return redirect(url_for("fix_it", tid=tid, qid=qid))
+                if r["qtype"] == "MCQ":
+                    right = ans[:1].upper() == (r["answer"] or "?")[:1].upper()
+                    g.con.execute("INSERT INTO corrections(attempt_id, question_id, student_id, answer, state, marks_back, lost, created_at, checked_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                                  (tid, qid, g.user["id"], ans[:1].upper(), "right" if right else "wrong", back_marks if right else 0, r["max"] - r["marks"], db.now(), db.now()))
+                    flash(f"Right this time: {back_marks:g} mark{'s' if back_marks != 1 else ''} won back." if right else "Not quite. Have a look at the full-mark answer now.", "ok" if right else "error")
+                else:
+                    g.con.execute("INSERT INTO corrections(attempt_id, question_id, student_id, answer, state, lost, created_at) VALUES (?,?,?,?,?,?,?)", (tid, qid, g.user["id"], ans, "waiting", r["max"] - r["marks"], db.now()))
+                    db.notify(g.con, f"{g.user['name']} fixed an answer in {a['code']}: check it to give back up to {back_marks:g} mark{'s' if back_marks != 1 else ''}.", url_for("parent_corrections"), ref=f"corrfor:{g.user['id']}", student_id=g.user["id"], audience="parents")
+                    flash("Sent to your parent to check. The full-mark answer is below now.", "ok")
+                log("Fixed an answer", f"{a['code']} {qid}"); return redirect(url_for("summary", tid=tid) + f"#q{qid}")
+            except sqlite3.IntegrityError:                             # (a double click) got in first: the plain message, not an error page
+                flash("This question has already been fixed or its answer shown.", "error"); return redirect(url_for("summary", tid=tid) + f"#q{qid}")
         q = next((d for d in questions_for(a["assessment_id"], tid) if d["id"] == qid), None)
         return render_template("fix_it.html", a=a, q=q, r=r, cur=cur)
 
