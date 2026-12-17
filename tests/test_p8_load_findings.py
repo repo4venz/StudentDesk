@@ -31,7 +31,7 @@ def other_program_can_write(db_path):
         other.close()
 
 
-# SD-043, fixed in 38.0 (V38-B35)
+# SD-043, fixed in 38.0 (V38-B48)
 def test_a_page_opened_after_a_minute_away_doesnt_hold_the_write_lock_while_it_is_built(portal, monkeypatch):
     p = portal; s = p.client("student"); sid = p.ids["student"]
     during = []
@@ -58,7 +58,7 @@ def started_attempt(p):
     return s, tid, q, token
 
 
-# SD-044, fixed in 38.0 (V38-B36)
+# SD-044, fixed in 38.0 (V38-B49)
 @pytest.mark.parametrize("qtimes", ["5", "[1, 2]", "null", '"60"'])
 def test_a_save_with_per_question_times_of_the_wrong_shape_still_saves_the_answer(portal, qtimes):
     p = portal; s, tid, q, token = started_attempt(p)
@@ -67,7 +67,7 @@ def test_a_save_with_per_question_times_of_the_wrong_shape_still_saves_the_answe
     assert p.one("SELECT answer FROM responses WHERE attempt_id = ? AND question_id = ?", (tid, q))[0] == "kept"
 
 
-# SD-044, fixed in 38.0 (V38-B36)
+# SD-044, fixed in 38.0 (V38-B49)
 @pytest.mark.parametrize("body", [[1], {"active": "abc"}, {"q": 5}, {"qi": [1, 2]}, {"active": 10, "idle": {"x": 1}}])
 def test_a_heartbeat_of_the_wrong_shape_is_refused_or_ignored_never_a_server_error(portal, body):
     p = portal; s, tid, q, token = started_attempt(p)

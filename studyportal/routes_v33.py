@@ -60,7 +60,7 @@ def register(app, h):
             started = datetime.datetime.fromisoformat(str(a["started_at"])[:19].replace("T", " "))
             elapsed = max(0, int((db.parse_now() - started).total_seconds())) + 120 if hasattr(db, "parse_now") else 24 * 3600
         except (ValueError, TypeError, RecursionError): body, elapsed = {}, 24 * 3600
-        if not isinstance(body, dict): body = {}          # V38-B36 (SD-044): a body that isn't the page's shape counts nothing, never a server error
+        if not isinstance(body, dict): body = {}          # V38-B49 (SD-044): a body that isn't the page's shape counts nothing, never a server error
         def cap(v):
             try: return max(0, min(int(v or 0), elapsed))
             except (TypeError, ValueError, OverflowError): return 0          # not a number (or Infinity): counts as 0

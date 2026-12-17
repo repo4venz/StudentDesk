@@ -800,7 +800,7 @@ def test_b34_the_uninstall_scripts_check_the_portal_really_stopped():
     assert "$Left = @($Places | Where-Object { Test-Path $_ }" in tail and "$Kept" in tail and "if ($Left.Count)" in tail and "exit 1" in tail
 
 
-# ---------------------------------------------------------------- V38-B35 (SD-043): writes made before a page is built are saved at once,
+# ---------------------------------------------------------------- V38-B48 (SD-043): writes made before a page is built are saved at once,
 # so the page is never built holding the database's write lock (other requests waited behind it, then failed with 'database is locked')
 def can_write_now(db_path):
     import sqlite3
@@ -819,7 +819,7 @@ def started_test(p):
     return s, tid, aid
 
 
-def test_b35_opening_a_test_the_first_time_doesnt_hold_the_write_lock_while_the_page_is_built(portal, monkeypatch):
+def test_b48_opening_a_test_the_first_time_doesnt_hold_the_write_lock_while_the_page_is_built(portal, monkeypatch):
     import studyportal.app as A
     p = portal; s, tid, aid = started_test(p)
     p.con.execute("UPDATE attempts SET limit_minutes = NULL WHERE id = ?", (tid,)); p.con.commit()          # as before the test page was first opened
@@ -835,7 +835,7 @@ def test_b35_opening_a_test_the_first_time_doesnt_hold_the_write_lock_while_the_
     assert r.status_code == 200 and during == [True], during
 
 
-def test_b35_the_last_seen_time_is_kept_even_when_the_page_then_fails(portal, monkeypatch):
+def test_b48_the_last_seen_time_is_kept_even_when_the_page_then_fails(portal, monkeypatch):
     import datetime
     import studyportal.app as A
     p = portal; s = p.client("student"); sid = p.ids["student"]
@@ -852,7 +852,7 @@ def test_b35_the_last_seen_time_is_kept_even_when_the_page_then_fails(portal, mo
     assert p.one("SELECT MAX(last_seen) FROM sessions WHERE user_id = ?", (sid,))[0] > away                 # saved before the page was built, so not rolled back
 
 
-def test_b35_the_pages_own_signed_in_check_still_isnt_counted_as_activity(portal):
+def test_b48_the_pages_own_signed_in_check_still_isnt_counted_as_activity(portal):
     import datetime
     p = portal; s = p.client("student"); sid = p.ids["student"]
     away = (timekeeper.now() - datetime.timedelta(minutes=2)).isoformat(sep=" ", timespec="seconds")
@@ -863,7 +863,7 @@ def test_b35_the_pages_own_signed_in_check_still_isnt_counted_as_activity(portal
     assert p.one("SELECT MAX(last_seen) FROM sessions WHERE user_id = ?", (sid,))[0] > away
 
 
-# ---------------------------------------------------------------- V38-B36 (SD-044): odd per-question times from the test page never end in a 500
+# ---------------------------------------------------------------- V38-B49 (SD-044): odd per-question times from the test page never end in a 500
 def open_test_page(p):
     s, tid, aid = started_test(p)
     q = p.one("SELECT id FROM questions WHERE assessment_id = ? ORDER BY pos LIMIT 1", (aid,))[0]
@@ -872,21 +872,21 @@ def open_test_page(p):
 
 
 @pytest.mark.parametrize("value", ["Infinity", "-Infinity", "1e400", "NaN", '"abc"', "{}", "[1]"])
-def test_b36_a_save_with_seconds_that_arent_a_number_still_saves_the_answer(portal, value):
+def test_b49_a_save_with_seconds_that_arent_a_number_still_saves_the_answer(portal, value):
     p = portal; s, tid, q, token = open_test_page(p)
     r = s.post(f"/attempt/{tid}/save", {"csrf": token, f"q{q}": "kept", "active": "30", "qtimes": '{"%d": %s}' % (q, value)}, headers={"X-Requested-With": "XMLHttpRequest"})
     assert r.status_code == 200 and r.get_json()["ok"], (r.status_code, text(r)[:300])
     assert tuple(p.one("SELECT answer, COALESCE(time_spent, 0) FROM responses WHERE attempt_id = ? AND question_id = ?", (tid, q))) == ("kept", 0)
 
 
-def test_b36_a_save_with_deeply_nested_times_still_saves_the_answer(portal):
+def test_b49_a_save_with_deeply_nested_times_still_saves_the_answer(portal):
     p = portal; s, tid, q, token = open_test_page(p)
     r = s.post(f"/attempt/{tid}/save", {"csrf": token, f"q{q}": "kept", "active": "30", "qtimes": "[" * 50000}, headers={"X-Requested-With": "XMLHttpRequest"})
     assert r.status_code == 200 and r.get_json()["ok"], (r.status_code, text(r)[:300])
     assert p.one("SELECT answer FROM responses WHERE attempt_id = ? AND question_id = ?", (tid, q))[0] == "kept"
 
 
-def test_b36_a_save_still_records_real_times_including_numbers_sent_as_text(portal):
+def test_b49_a_save_still_records_real_times_including_numbers_sent_as_text(portal):
     p = portal; s, tid, q, token = open_test_page(p)
     r = s.post(f"/attempt/{tid}/save", {"csrf": token, f"q{q}": "kept", "active": "30", "qtimes": '{"%d": "45"}' % q}, headers={"X-Requested-With": "XMLHttpRequest"})
     assert r.status_code == 200 and r.get_json()["ok"]
@@ -896,7 +896,7 @@ def test_b36_a_save_still_records_real_times_including_numbers_sent_as_text(port
 
 @pytest.mark.parametrize("raw", ['{"active": Infinity}', '{"active": 10, "idle": 1e400}', '{"active": -Infinity}', '{"q": {"%(q)d": Infinity}}',
                                  '{"qi": {"%(q)d": 1e400}}', "[" * 50000, '"text"', "5", "null"])
-def test_b36_a_heartbeat_with_odd_json_is_ignored_and_the_next_real_one_counts(portal, raw):
+def test_b49_a_heartbeat_with_odd_json_is_ignored_and_the_next_real_one_counts(portal, raw):
     p = portal; s, tid, q, token = open_test_page(p)
     body = raw % {"q": q} if "%(q)d" in raw else raw
     r = s.c.post(f"/attempt/{tid}/heartbeat", data=body, content_type="application/json", headers={"X-CSRF": token}, environ_base=s.env())
@@ -908,7 +908,7 @@ def test_b36_a_heartbeat_with_odd_json_is_ignored_and_the_next_real_one_counts(p
 
 
 @pytest.mark.parametrize("data", ["5", "[1, 2]", '"text"', "[" * 50000])
-def test_b36_a_heartbeat_sent_as_a_form_that_isnt_an_object_is_ignored(portal, data):
+def test_b49_a_heartbeat_sent_as_a_form_that_isnt_an_object_is_ignored(portal, data):
     p = portal; s, tid, q, token = open_test_page(p)
     r = s.c.post(f"/attempt/{tid}/heartbeat", data={"data": data}, headers={"X-CSRF": token}, environ_base=s.env())
     assert r.status_code in (200, 400), (r.status_code, r.get_data(as_text=True)[:300])
@@ -926,7 +926,7 @@ def lock_while_building(app, db_path):
     return seen, lambda: before_render_template.disconnect(check, app)
 
 
-def test_b35_the_result_page_doesnt_hold_the_write_lock_while_it_is_built(portal):
+def test_b48_the_result_page_doesnt_hold_the_write_lock_while_it_is_built(portal):
     p = portal; s = p.client("student"); sid = p.ids["student"]; tid = p.ids["evaluated"]
     db.notify(p.con, "Your work was marked", f"/attempt/{tid}/summary", student_id=sid, audience="all"); p.con.commit()
     seen, stop = lock_while_building(p.app, p.db_path)
@@ -939,7 +939,7 @@ def test_b35_the_result_page_doesnt_hold_the_write_lock_while_it_is_built(portal
     assert p.one("SELECT COUNT(*) FROM notifications WHERE link LIKE ? AND seen = 0", (f"/attempt/{tid}/summary%",))[0] == 0      # still marked seen
 
 
-def test_b35_clearing_finished_notices_doesnt_hold_the_write_lock_while_the_page_is_built(portal):
+def test_b48_clearing_finished_notices_doesnt_hold_the_write_lock_while_the_page_is_built(portal):
     p = portal; s = p.client("parent"); sid = p.ids["student"]; tid = p.ids["evaluated"]
     db.notify(p.con, "Waiting for you to mark", f"/parent/attempt/{tid}", student_id=sid, audience="parents"); p.con.commit()
     seen, stop = lock_while_building(p.app, p.db_path)
@@ -953,7 +953,7 @@ def test_b35_clearing_finished_notices_doesnt_hold_the_write_lock_while_the_page
 
 
 @pytest.mark.parametrize("role", ["student", "parent", "admin"])
-def test_b35_no_page_linked_from_home_is_built_holding_the_write_lock(portal, role):
+def test_b48_no_page_linked_from_home_is_built_holding_the_write_lock(portal, role):
     p = portal; s = p.client(role)
     home = text(s.get("/"))
     links = sorted({h for h in re.findall(r'href="(/[^"#?]*)', home) if not h.startswith(("/static", "/media", "/logout"))})[:60]

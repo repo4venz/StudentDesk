@@ -385,7 +385,7 @@ def create_app(db_path=None):
                 if idle_s > 60:
                     if not request.headers.get("X-Session-Check"):          # the page's own "still signed in?" check isn't activity
                         g.con.execute("UPDATE sessions SET last_seen = ?, seen_tzoff = ?, ip = ? WHERE id = ?", (db.now(), timekeeper.offset_minutes(), g.ip, row["id"]))
-                        g.con.commit()          # V38-B35 (SD-043): saved at once, so the page isn't built holding the database's write lock (other writers waited, then failed)
+                        g.con.commit()          # V38-B48 (SD-043): saved at once, so the page isn't built holding the database's write lock (other writers waited, then failed)
         # 6. forms must come from the portal itself (CSRF). Telegram's webhook has its own secret token instead (routes_v38_channels, D38-7).
         if request.method == "POST" and request.endpoint != "telegram_webhook":
             token = request.form.get("csrf") or request.headers.get("X-CSRF")
@@ -602,7 +602,7 @@ def create_app(db_path=None):
 
     def log(action, detail=""):
         db.log(g.con, g.user["id"] if g.user else None, action, detail); audit_event("activity", action, detail)
-        if request.method in ("GET", "HEAD"): g.con.commit()          # V38-B35 (SD-043): on a page view it's saved at once, not while the page is built (a form's change and its row stay together)
+        if request.method in ("GET", "HEAD"): g.con.commit()          # V38-B48 (SD-043): on a page view it's saved at once, not while the page is built (a form's change and its row stay together)
     def setv(k, v): db.set_setting(g.con, k, v, app.config["DB_PATH"])
     # ---------------- each person's own email account, and each family's own Claude key
     from flask import has_request_context
@@ -1084,11 +1084,11 @@ def create_app(db_path=None):
     def save_times(attempt, form):
         try: qt = json.loads(form.get("qtimes") or "{}")
         except (ValueError, RecursionError): qt = {}
-        if not isinstance(qt, dict): qt = {}          # V38-B36 (SD-044): times that aren't an object are ignored; the answers are still saved
+        if not isinstance(qt, dict): qt = {}          # V38-B49 (SD-044): times that aren't an object are ignored; the answers are still saved
         valid = {r["id"] for r in g.con.execute("SELECT id FROM questions WHERE assessment_id = ?", (attempt["assessment_id"],))}
         for k, v in qt.items():
             try: qid, secs = int(k), max(0, min(int(v), 6 * 3600))
-            except (TypeError, ValueError, OverflowError): continue          # V38-B36: not a number (or Infinity): skipped
+            except (TypeError, ValueError, OverflowError): continue          # V38-B49: not a number (or Infinity): skipped
             if qid not in valid: continue
             g.con.execute("INSERT INTO responses(attempt_id, question_id, time_spent) VALUES (?,?,?) ON CONFLICT(attempt_id, question_id) DO UPDATE SET time_spent = MAX(COALESCE(time_spent, 0), excluded.time_spent)",
                           (attempt["id"], qid, secs))
@@ -1469,7 +1469,7 @@ def create_app(db_path=None):
         if a["limit_minutes"] is None:          # the timer is fixed when the test starts: later changes to defaults don't touch it
             x0 = g.con.execute("SELECT time_limit, kind, total_marks FROM assessments WHERE id = ?", (a["assessment_id"],)).fetchone()
             lm = x0["time_limit"] if x0["time_limit"] is not None else default_minutes(x0["kind"], x0["total_marks"], g.con.execute("SELECT COUNT(*) FROM questions WHERE assessment_id = ?", (a["assessment_id"],)).fetchone()[0])
-            g.con.execute("UPDATE attempts SET limit_minutes = ? WHERE id = ?", (lm or 0, tid)); g.con.commit(); a = attempt_row(tid)     # V38-B35: saved before the page is built
+            g.con.execute("UPDATE attempts SET limit_minutes = ? WHERE id = ?", (lm or 0, tid)); g.con.commit(); a = attempt_row(tid)     # V38-B48: saved before the page is built
         if exam_overdue(a):
             finish_attempt(a); flash("Time's up: your paper was handed in, just like in a real exam.", "ok"); return redirect(url_for("summary", tid=tid))
         qs = questions_for(a["assessment_id"], tid)
@@ -1527,7 +1527,7 @@ def create_app(db_path=None):
                     if not c_ and can_fix: d["model_answer"] = ""; d["fix_url"] = url_for("fix_it", tid=tid, qid=d["id"])     # try to fix it first; the answer comes after
                     elif c_: d["correction"] = dict(c_)
         if g.user["role"] == "student":
-            g.con.execute("UPDATE notifications SET seen = 1 WHERE seen = 0 AND student_id = ? AND link LIKE ?", (g.user["id"], f"/attempt/{tid}/summary%")); g.con.commit()     # V38-B35: saved before the page is built
+            g.con.execute("UPDATE notifications SET seen = 1 WHERE seen = 0 AND student_id = ? AND link LIKE ?", (g.user["id"], f"/attempt/{tid}/summary%")); g.con.commit()     # V38-B48: saved before the page is built
         from . import learning as _lrn
         log("Viewed summary", f"{a['subject']}: {a['code']} (attempt {a['attempt_no']})")
         pos = _grading.position(g.con, a)
