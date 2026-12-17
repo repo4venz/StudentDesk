@@ -8,9 +8,9 @@
   <form method="post" class="form">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="part" value="local">
     <p class="lbl">Listen on</p>
-    <label class="check"><input type="radio" name="bind_host" value="0.0.0.0" {{ 'checked' if S.bind_host == '0.0.0.0' }}> All of this laptop's connections (recommended)</label>
+    <label class="check"><input type="radio" name="bind_host" value="0.0.0.0" {{ 'checked' if S.bind_host == '0.0.0.0' }}> <span class="ctext">All of this laptop's connections (recommended)</span></label>
     {% for ip in ips %}<label class="check"><input type="radio" name="bind_host" value="{{ ip }}" {{ 'checked' if S.bind_host == ip }}> Only {{ ip }}</label>{% endfor %}
-    <label class="check"><input type="radio" name="bind_host" value="127.0.0.1" {{ 'checked' if S.bind_host == '127.0.0.1' }}> This laptop only (other devices can't connect, except through a Cloudflare Tunnel)</label>
+    <label class="check"><input type="radio" name="bind_host" value="127.0.0.1" {{ 'checked' if S.bind_host == '127.0.0.1' }}> <span class="ctext">This laptop only (other devices can't connect, except through a Cloudflare Tunnel)</span></label>
     <label>HTTP port (1024 to 65535) <input name="port" value="{{ S.port }}" inputmode="numeric" style="max-width: 9em"></label>
     <button class="btn">Save address and port</button>
   </form>
@@ -41,11 +41,11 @@
   <p>Certificate: {% if cert_ok %}<span class="tag tag-done">ready</span>{% else %}<span class="tag tag-wait">none</span>{% endif %} <span class="muted small">{{ cert_info }}</span></p>
   <form method="post" enctype="multipart/form-data" class="form">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="part" value="https"><input type="hidden" name="home_ports" value="1">
-    <label class="check"><input type="checkbox" name="https" value="1" {{ 'checked' if S.https == '1' }}> Use HTTPS on the home network (with no certificate yet, the portal makes one from its own certificate authority)</label>
+    <label class="check"><input type="checkbox" name="https" value="1" {{ 'checked' if S.https == '1' }}> <span class="ctext">Use HTTPS on the home network (with no certificate yet, the portal makes one from its own certificate authority)</span></label>
     <label>HTTPS port (1024 to 65535; empty: HTTPS on port {{ S.port }} instead of HTTP) <input name="home_https_port" value="{{ S.home_https_port }}" inputmode="numeric" maxlength="5" style="max-width: 8em" placeholder="e.g. 5443"></label>
-    <label class="check"><input type="checkbox" name="home_redirect" value="1" {{ 'checked' if S.home_redirect == '1' }}> Send HTTP to HTTPS: devices at home that open the HTTP port are sent to the HTTPS port (needs its own HTTPS port; this laptop itself can always use http://127.0.0.1:{{ S.port }})</label>
+    <label class="check"><input type="checkbox" name="home_redirect" value="1" {{ 'checked' if S.home_redirect == '1' }}> <span class="ctext">Send HTTP to HTTPS: devices at home that open the HTTP port are sent to the HTTPS port (needs its own HTTPS port; this laptop itself can always use http://127.0.0.1:{{ S.port }})</span></label>
     <details><summary>Other certificates</summary>
-      <label class="check"><input type="checkbox" name="make_selfsigned" value="1"> Make a self-signed certificate instead (browsers warn on every device)</label>
+      <label class="check"><input type="checkbox" name="make_selfsigned" value="1"> <span class="ctext">Make a self-signed certificate instead (browsers warn on every device)</span></label>
       <p class="lbl">Or upload a certificate and its private key (PEM files). Admin &gt; HTTPS certificates checks uploads more fully.</p>
       <div class="grid2"><label>Certificate (.pem or .crt) <input type="file" name="cert" accept=".pem,.crt,.cer"></label><label>Private key (.pem or .key) <input type="file" name="key" accept=".pem,.key"></label></div>
     </details>
@@ -72,10 +72,10 @@
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="part" value="internet"><input type="hidden" name="tunnel_https_form" value="1">
     <p class="lbl">Internet access</p>
     <label class="check"><input type="radio" name="internet_mode" value="off" {{ 'checked' if S.internet_mode == 'off' }}> Off: home network only (safest)</label>
-    <label class="check"><input type="radio" name="internet_mode" value="tunnel" {{ 'checked' if S.internet_mode == 'tunnel' }}> Cloudflare Tunnel (recommended): no router changes, no open ports; Cloudflare gives visitors HTTPS</label>
-    <label class="check"><input type="radio" name="internet_mode" value="direct" {{ 'checked' if S.internet_mode == 'direct' }}> Direct: the router forwards the internet ports below to this laptop (DuckDNS or your own domain; needs an internet certificate)</label>
-    <label class="check"><input type="radio" name="internet_mode" value="both" {{ 'checked' if S.internet_mode == 'both' }}> Both: Cloudflare Tunnel and direct</label>
-    {% if S.internet_mode == 'forward' %}<label class="check"><input type="radio" name="internet_mode" value="forward" checked> Router to the home port {{ S.port }} (the older setup, kept working; choose Direct to get the internet's own HTTPS port)</label>{% endif %}
+    <label class="check"><input type="radio" name="internet_mode" value="tunnel" {{ 'checked' if S.internet_mode == 'tunnel' }}> <span class="ctext">Cloudflare Tunnel (recommended): no router changes, no open ports; Cloudflare gives visitors HTTPS</span></label>
+    <label class="check"><input type="radio" name="internet_mode" value="direct" {{ 'checked' if S.internet_mode == 'direct' }}> <span class="ctext">Direct: the router forwards the internet ports below to this laptop (DuckDNS or your own domain; needs an internet certificate)</span></label>
+    <label class="check"><input type="radio" name="internet_mode" value="both" {{ 'checked' if S.internet_mode == 'both' }}> <span class="ctext">Both: Cloudflare Tunnel and direct</span></label>
+    {% if S.internet_mode == 'forward' %}<label class="check"><input type="radio" name="internet_mode" value="forward" checked> <span class="ctext">Router to the home port {{ S.port }} (the older setup, kept working; choose Direct to get the internet's own HTTPS port)</span></label>{% endif %}
     <div class="grid2">
       <label>Public address (domain name) <input name="public_host" value="{{ S.public_host }}" placeholder="study.yourdomain.co.uk or name.duckdns.org"></label>
       <label>DuckDNS domain (direct only) <input name="duckdns_domain" value="{{ S.duckdns_domain }}" placeholder="yourname.duckdns.org"></label>
@@ -85,14 +85,14 @@
       {% if S.internet_mode == 'forward' %}<label>Public port (older setup) <input name="public_port" value="{{ S.public_port }}" inputmode="numeric" placeholder="e.g. 8443"></label>{% else %}<input type="hidden" name="public_port" value="{{ S.public_port }}">{% endif %}
     </div>
     <p class="lbl">Plain HTTP from the internet</p>
-    <label class="check"><input type="radio" name="internet_http" value="redirect" {{ 'checked' if S.internet_http not in ('off', 'allow') }}> Send to HTTPS (recommended)</label>
-    <label class="check"><input type="radio" name="internet_http" value="off" {{ 'checked' if S.internet_http == 'off' }}> Off: HTTPS only (the internet HTTP port isn't opened; Let's Encrypt's web check then can't be used)</label>
-    <label class="check"><input type="radio" name="internet_http" value="allow" {{ 'checked' if S.internet_http == 'allow' }}> Allow plain HTTP (not safe: passwords and codes can be read on the way)</label>
-    <label class="check"><input type="checkbox" name="confirm_allow" value="1"> I understand plain HTTP isn't safe (needed to choose Allow; every admin is told)</label>
+    <label class="check"><input type="radio" name="internet_http" value="redirect" {{ 'checked' if S.internet_http not in ('off', 'allow') }}> <span class="ctext">Send to HTTPS (recommended)</span></label>
+    <label class="check"><input type="radio" name="internet_http" value="off" {{ 'checked' if S.internet_http == 'off' }}> <span class="ctext">Off: HTTPS only (the internet HTTP port isn't opened; Let's Encrypt's web check then can't be used)</span></label>
+    <label class="check"><input type="radio" name="internet_http" value="allow" {{ 'checked' if S.internet_http == 'allow' }}> <span class="ctext">Allow plain HTTP (not safe: passwords and codes can be read on the way)</span></label>
+    <label class="check"><input type="checkbox" name="confirm_allow" value="1"> <span class="ctext">I understand plain HTTP isn't safe (needed to choose Allow; every admin is told)</span></label>
     <p class="muted small">HTTPS from the internet is always on. Let's Encrypt's checks are always answered on the HTTP port.</p>
     <label>Tunnel port (Cloudflare Tunnel only) <input name="tunnel_port" value="{{ S.tunnel_port }}" inputmode="numeric" maxlength="5" style="max-width: 8em">
       <span class="hint">The portal listens for cloudflared on <code>{{ 'https' if S.tunnel_https == '1' else 'http' }}://127.0.0.1:{{ S.tunnel_port }}</code>, on this laptop only. Everything arriving there counts as the internet.</span></label>
-    <label class="check"><input type="checkbox" name="tunnel_https" value="1" {{ 'checked' if S.tunnel_https == '1' }}> HTTPS to cloudflared too (recommended; needs the internet certificate): cloudflared's service becomes <code>https://127.0.0.1:{{ S.tunnel_port }}</code> with <code>originServerName: {{ S.public_host or 'your domain' }}</code></label>
+    <label class="check"><input type="checkbox" name="tunnel_https" value="1" {{ 'checked' if S.tunnel_https == '1' }}> <span class="ctext">HTTPS to cloudflared too (recommended; needs the internet certificate): cloudflared's service becomes <code>https://127.0.0.1:{{ S.tunnel_port }}</code> with <code>originServerName: {{ S.public_host or 'your domain' }}</code></span></label>
     <button class="btn">Save internet settings</button>
   </form>
   {% if S.internet_mode in ('forward', 'direct', 'both') and S.duckdns_domain %}<p class="muted small">DuckDNS: {{ S.duckdns_status or 'not updated yet' }}. The portal updates it every 5 minutes.

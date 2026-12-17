@@ -130,4 +130,12 @@ details.ucard > summary:focus-visible { outline: 3px solid var(--focus-ring); ou
 /* HTTPS work: certificate details on Admin > HTTPS certificates */
 .certinfo th { width: 12em; text-align: left; vertical-align: top; }
 .certinfo code.fp { word-break: break-all; }
+/* HTTPS work: the events list fits a phone; fingerprints and long name lists wrap instead of widening the page */
+table.certevents td.small { min-width: 14em; overflow-wrap: anywhere; }
+table.certinfo { width: 100%; border-collapse: collapse; margin: 0 0 12px; font-size: 14px; }
+table.certinfo th, table.certinfo td { padding: 7px 10px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+@media (max-width: 720px) { table.certinfo th { width: 7.5em; padding-left: 0; } }
+/* HTTPS work: a long choice stays beside its box on a phone (v37.css SD-022 lets a label wrap, which put the words under the box);
+   a badge after the words still wraps under them */
+label.check > .ctext { flex: 1 1 12em; min-width: 0; }
 ul.plain { list-style: none; padding-left: 0; }

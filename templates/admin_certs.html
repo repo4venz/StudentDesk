@@ -6,7 +6,7 @@
   {% set i = x.info %}
   {% if not i %}<p><span class="tag tag-wait">none</span> No {{ what }} certificate yet.</p>
   {% else %}
-  <table class="table compact certinfo">
+  <table class="certinfo">
     <tr><th scope="row">State</th><td>{% if i.expired %}<span class="tag lvl-tag-urgent">expired</span>{% elif not x.ok %}<span class="tag lvl-tag-urgent">can't be loaded</span>{% elif i.days_left < 30 %}<span class="tag tag-wait">{{ i.days_left }} days left</span>{% else %}<span class="tag tag-done">ready</span>{% endif %}
       {% if x.used %} in use{% else %} <span class="muted">(not in use: {{ 'switch HTTPS on under Network' if what == 'home network' else 'internet access is off or uses plain HTTP to cloudflared' }})</span>{% endif %}</td></tr>
     <tr><th scope="row">From</th><td>{{ {'ca': "the portal's own certificate authority", 'letsencrypt': "Let's Encrypt", 'upload': 'uploaded by an admin', 'selfsigned': 'self-signed (browsers warn)'}.get(x.source, x.source or 'unknown') }}{% if x.auto %} &middot; renews automatically{% endif %}</td></tr>
@@ -37,13 +37,13 @@
   </form>
   <p class="muted small">It will cover {{ (home_dns + home_ips) | join(', ') }}.</p>
   <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="act" value="home_auto">
-    <label class="check"><input type="checkbox" name="home_cert_auto" value="1" {{ 'checked' if S.home_cert_auto != '0' }}> Renew the home certificate automatically</label>
+    <label class="check"><input type="checkbox" name="home_cert_auto" value="1" {{ 'checked' if S.home_cert_auto != '0' }}> <span class="ctext">Renew the home certificate automatically</span></label>
     <div class="actions"><button class="btn ghost">Save</button></div>
   </form>
 
   <h3>The portal's certificate authority</h3>
   {% if ca %}
-  <table class="table compact certinfo">
+  <table class="certinfo">
     <tr><th scope="row">Name</th><td>{{ ca.subject }}</td></tr>
     <tr><th scope="row">Fingerprint (SHA-256)</th><td><code class="small fp">{{ ca.fingerprint }}</code></td></tr>
     <tr><th scope="row">Expires</th><td>{{ ca.not_after.strftime('%d %b %Y') }}</td></tr>
@@ -63,7 +63,7 @@
   <details><summary>Make a new certificate authority</summary>
     <p class="small">Only if the old one may have been copied, or the portal's name changed to one outside the home names. Every device must then install the new CA certificate.</p>
     <form method="post" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">
-      <label class="check"><input type="checkbox" name="confirm_newca" value="1"> I understand every device must install the new CA certificate</label>
+      <label class="check"><input type="checkbox" name="confirm_newca" value="1"> <span class="ctext">I understand every device must install the new CA certificate</span></label>
       <div class="actions"><button class="btn danger" name="act" value="home_newca">Make a new certificate authority</button></div>
     </form>
   </details>
@@ -92,14 +92,14 @@
     <label>Domain name <input name="acme_domain" value="{{ S.acme_domain or suggest }}" placeholder="yourname.duckdns.org"></label>
     <label>Email for expiry reminders from Let's Encrypt (optional) <input type="email" name="acme_email" value="{{ S.acme_email }}"></label>
     <p class="lbl">How to prove the domain is yours</p>
-    <label class="check"><input type="radio" name="acme_method" value="dns" {{ 'checked' if S.acme_method not in ('http', 'cloudflare') }}> DuckDNS record (easiest: no router changes; uses the DuckDNS token from Network)</label>
-    <label class="check"><input type="radio" name="acme_method" value="cloudflare" {{ 'checked' if S.acme_method == 'cloudflare' }}> Cloudflare DNS record (for a domain on Cloudflare: no router changes)</label>
-    <label class="check"><input type="radio" name="acme_method" value="http" {{ 'checked' if S.acme_method == 'http' }}> Web check on port 80 (your router must forward port 80 to this laptop's internet HTTP port)</label>
+    <label class="check"><input type="radio" name="acme_method" value="dns" {{ 'checked' if S.acme_method not in ('http', 'cloudflare') }}> <span class="ctext">DuckDNS record (easiest: no router changes; uses the DuckDNS token from Network)</span></label>
+    <label class="check"><input type="radio" name="acme_method" value="cloudflare" {{ 'checked' if S.acme_method == 'cloudflare' }}> <span class="ctext">Cloudflare DNS record (for a domain on Cloudflare: no router changes)</span></label>
+    <label class="check"><input type="radio" name="acme_method" value="http" {{ 'checked' if S.acme_method == 'http' }}> <span class="ctext">Web check on port 80 (your router must forward port 80 to this laptop's internet HTTP port)</span></label>
     <label>Cloudflare API token {% if cf_set %}<span class="muted small">(saved; leave empty to keep it)</span>{% endif %} <input type="password" name="cf_dns_token" autocomplete="off" value="" placeholder="{{ 'saved' if cf_set else 'only for the Cloudflare check' }}"></label>
     <p class="muted small">Make the token in Cloudflare: My Profile &gt; API Tokens &gt; Create Token &gt; "Edit zone DNS", limited to this domain's zone only. It's stored encrypted and never shown again.</p>
-    <label class="check"><input type="checkbox" name="acme_port80" value="1" {{ 'checked' if S.acme_port80 == '1' }}> For the web check, listen on port 80 myself while checking (not needed when the portal's internet HTTP port is 80: it answers the check itself)</label>
-    <label class="check"><input type="checkbox" name="acme_staging" value="1" {{ 'checked' if S.acme_staging == '1' }}> Test certificate first (recommended for the first try; browsers won't trust it)</label>
-    <label class="check"><input type="checkbox" name="acme_auto" value="1" {{ 'checked' if S.acme_auto == '1' }}> Renew automatically</label>
+    <label class="check"><input type="checkbox" name="acme_port80" value="1" {{ 'checked' if S.acme_port80 == '1' }}> <span class="ctext">For the web check, listen on port 80 myself while checking (not needed when the portal's internet HTTP port is 80: it answers the check itself)</span></label>
+    <label class="check"><input type="checkbox" name="acme_staging" value="1" {{ 'checked' if S.acme_staging == '1' }}> <span class="ctext">Test certificate first (recommended for the first try; browsers won't trust it)</span></label>
+    <label class="check"><input type="checkbox" name="acme_auto" value="1" {{ 'checked' if S.acme_auto == '1' }}> <span class="ctext">Renew automatically</span></label>
     <div class="actions"><button class="btn" name="act" value="issue" {{ 'disabled' if busy }}>Get certificate</button><button class="btn ghost" name="act" value="save">Save only</button><button class="btn ghost" name="act" value="cf_check">Check the Cloudflare token</button></div>
   </form>
 
@@ -114,9 +114,9 @@
 
 <section class="sheet">
   <h2>Recent certificate events</h2>
-  {% if events %}<table class="table compact"><thead><tr><th scope="col">When</th><th scope="col">What</th><th scope="col">Details</th><th scope="col">Who</th></tr></thead><tbody>
+  {% if events %}<div class="tscroll"><table class="data small certevents"><thead><tr><th scope="col">When</th><th scope="col">What</th><th scope="col">Details</th><th scope="col">Who</th></tr></thead><tbody>
   {% for e in events %}<tr><td class="nowrap">{{ (e.ts or '')[:16] }}</td><td>{{ e.action }}</td><td class="small">{{ e.detail }}</td><td>{{ e.user }}</td></tr>{% endfor %}
-  </tbody></table>{% else %}<p class="muted">Nothing yet. Renewals, uploads, downloads of the CA certificate and failures are listed here and in the audit log.</p>{% endif %}
+  </tbody></table></div>{% else %}<p class="muted">Nothing yet. Renewals, uploads, downloads of the CA certificate and failures are listed here and in the audit log.</p>{% endif %}
   {% if S.cert_status %}<p class="muted small">Certificates were last {{ S.cert_status }}.</p>{% endif %}
 </section>
 {% endblock %}
