@@ -37,14 +37,12 @@ def check_password_hash(stored, pw, data_dir=None):
     except Exception:
         return False
 
-_STAND_IN = {}
+_STAND_IN = PREFIX + _gen(secrets.token_hex(32), method=METHOD)   # made once, when the portal starts, never during a sign-in
 
 def dummy_check(pw, data_dir=None):
-    """V38-B31: the same work as checking a real password (peppered scrypt), for a name that doesn't exist or an account that can't sign
-    in, so how long the answer takes doesn't tell real usernames apart. Always False."""
-    d = data_dir or _data_dir()
-    if d not in _STAND_IN: _STAND_IN[d] = generate_password_hash(secrets.token_hex(16), d)
-    check_password_hash(_STAND_IN[d], pw or "", d)
+    """V38-B31: the same work as checking a real password (the pepper, then scrypt with the same settings), for a name that doesn't exist
+    or an account that can't sign in, so how long the answer takes doesn't tell real usernames apart. Always False."""
+    check_password_hash(_STAND_IN, pw or "", data_dir)
     return False
 
 def needs_upgrade(stored): return not (stored or "").startswith(PREFIX + METHOD.split(":")[0])

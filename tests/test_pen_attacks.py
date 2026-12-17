@@ -126,8 +126,7 @@ def test_sign_in_and_forgotten_password_answer_the_same_for_real_and_unknown_acc
     assert out["parent"] == out["nobody-here-x"], f"the answers differ: {out}"
 
 
-@pytest.mark.xfail(strict=True, reason="SD-038 (open for 38.0): sign-in checks the password only for an existing, active, unlocked account, "
-                                       "so an unknown, locked or switched-off name is answered faster (timing tells real names apart)")
+# SD-038, fixed in 38.0 (V38-B31)
 def test_sign_in_spends_the_same_password_work_on_every_name(portal, monkeypatch):
     """Timing, measured without a clock: every wrong sign-in must compute one password hash (scrypt, or PBKDF2 for an old hash),
     whether or not the name exists, so the answer takes as long either way. (A stopwatch version of this check was borderline: unknown
