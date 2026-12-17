@@ -76,7 +76,8 @@ def documented_upgrade_change(dbp):
             key = row.get("key")
             return (key in ("app_version", "bank_fixes_done") or (key == "portal_name" and old in ("", None, "Study Desk")) or (key == "sec_idle_minutes" and (old, new) == ("60", "30"))
                     or (key == "log_keep_days" and (old, new) == ("365", "182"))
-                    or (key == "otp_channels" and new == old.replace("email,", "").replace(",email", "").replace("email", "")))
+                    or (key == "otp_channels" and new == old.replace("email,", "").replace(",email", "").replace("email", ""))
+                    or (key == "fw_block_until_admin" and (old, new) == ("1", "0")))           # 38.0 (D38-12): escalating bans; changed only if still the old default
         if t == "questions" and k in ("text", "shared", "images", "img_dims"):
             where = c.execute("SELECT s.name, x.code FROM assessments x JOIN subjects s ON s.id = x.subject_id WHERE x.id = ?", (row["assessment_id"],)).fetchone()
             fx = fixes.get((where[0], where[1], row["qno"])) if where else None

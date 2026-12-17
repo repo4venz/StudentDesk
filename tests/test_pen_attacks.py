@@ -55,7 +55,8 @@ def test_every_post_without_the_form_token_is_refused_and_changes_nothing(portal
         got[row["rule"]] = r.status_code
         if r.status_code != 400: continue
         assert "Traceback" not in r.get_data(as_text=True)
-    wrong = {k: v for k, v in got.items() if v != 400}
+    # 38.0 (D38-7): Telegram's webhook carries its own secret instead of a form token: without it the answer is 404 and nothing changes
+    wrong = {k: v for k, v in got.items() if v != (404 if k == "/telegram/webhook" else 400)}
     assert not wrong, f"{role}: POSTs without the form token that weren't refused with 400: {wrong}"
     assert len(got) > 90
     after = fingerprint(p.db_path)
@@ -178,7 +179,7 @@ def test_the_recovery_console_ignores_forged_local_addresses(portal):
 # ------------------------------------------------------------------------------------------------ 2-step code guessing
 def test_guessing_2_step_codes_blocks_the_account_and_the_right_code_stops_working(portal):
     p = portal; secret = security.totp_secret()
-    p.con.execute("UPDATE users SET totp_enabled = 1, totp_secret = ? WHERE username = 'parent'", (secret,)); p.con.commit()
+    p.con.execute("UPDATE users SET totp_enabled = 1, totp_secret = ?, access_mode = 'internet' WHERE username = 'parent'", (secret,)); p.con.commit()   # 38.0 (D38-10): per-account access mode
     c = R.Client(p.app, ip="203.0.113.9")                                    # from the internet: 2-step is always asked
     c.login("parent", R.PW_PARENT)
     assert c.get("/login/2fa", follow=False).status_code == 200
