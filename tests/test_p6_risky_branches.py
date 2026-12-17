@@ -126,6 +126,29 @@ def test_password_reset_for_an_account_blocked_meanwhile_never_changes_the_passw
     assert not p.client().login("student", NEW_PW).request.path.startswith("/student")
 
 
+def activation_blocked_meanwhile(p):
+    """An activation email went out while the account was fine; then the admin blocked it, and the person types the right code."""
+    me = uid(p, "student")
+    p.con.execute("UPDATE users SET pending_activation = 1, activated_at = NULL WHERE id = ?", (me,))
+    link, code = V.issue_token(p.con, p.dir, me, "account_activation")
+    p.con.execute("UPDATE users SET blocked = 1, blocked_reason = 'test' WHERE id = ?", (me,)); p.con.commit()
+    c = p.client(); r = c.post(f"/activate/{link}", {"csrf": c.csrf("/login"), "code": code})
+    return me, r
+
+
+@pytest.mark.xfail(strict=True, reason="SD-040 (open for 38.0, with SD-032): a right activation code for an account blocked after the invite was sent shows 'None'")
+def test_activation_for_an_account_blocked_meanwhile_is_refused_with_a_reason(portal):
+    p = portal; me, r = activation_blocked_meanwhile(p)
+    main = re.sub(r"<[^>]+>", " ", text(r).split("<main", 1)[-1].split("</main>", 1)[0])
+    assert "None" not in main and ("blocked" in main or "can't be used" in main), " ".join(main.split())[:300]
+
+
+def test_activation_for_an_account_blocked_meanwhile_never_activates_it(portal):
+    p = portal; me, r = activation_blocked_meanwhile(p)
+    assert tuple(p.one("SELECT pending_activation, activated_at FROM users WHERE id = ?", (me,))) == (1, None)
+    assert "new password" not in text(r).lower()
+
+
 def test_set_password_link_used_up_by_another_browser_at_the_same_moment(portal, monkeypatch):
     """Two browsers finish the same set-password link at once: the one that loses the race is told the link was used, and its password isn't saved."""
     p = portal; me = uid(p, "student"); before = pw_hash(p, "student")
