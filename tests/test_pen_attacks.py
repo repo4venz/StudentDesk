@@ -220,6 +220,8 @@ def test_a_duckdns_name_cant_steer_the_request_to_another_host(monkeypatch):
         def __exit__(self, *a): return False
         def read(self): return b"KO"
     monkeypatch.setattr(netsetup.urllib.request, "urlopen", lambda url, *a, **k: seen.append(url if isinstance(url, str) else url.full_url) or Resp())
+    # the address as shipped: run_all (earlier in the same run) points DUCKDNS_URL at its local stand-in and leaves it there
+    monkeypatch.setattr(netsetup, "DUCKDNS_URL", re.search(r'^DUCKDNS_URL = "([^"]+)"', open(netsetup.__file__, encoding="utf-8").read(), re.M).group(1))
     for name in ("evil.example/x?", "x@127.0.0.1", "a#@169.254.169.254", "home\r\nHost: evil.example", "//evil.example", "home.duckdns.org@evil.example"):
         netsetup.duckdns_update(name, "token")
     assert seen and all(urllib.parse.urlsplit(u).hostname == "www.duckdns.org" and urllib.parse.urlsplit(u).path == "/update" for u in seen), seen
