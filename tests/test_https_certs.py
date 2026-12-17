@@ -673,7 +673,9 @@ def test_a_new_ca_needs_confirmation(portal, clients):
     r = a.post("/admin/certs", {"csrf": a.csrf("/admin/certs"), "act": "home_newca", "confirm_newca": "1"})
     assert "New certificate authority made" in text(r) and certs.fingerprint(certs.ca_cert(portal.dir)) != fp
     s = db.get_settings(portal.con, portal.db_path)
-    assert certs.describe(s["cert_file"])["issuer"].startswith("Student Desk home CA") and certs.ca_cert(portal.dir).subject.rfc4514_string() in text(a.get("/admin/certs"))
+    page = text(a.get("/admin/certs")); ca_name = certs.describe_name(certs.ca_cert(portal.dir).subject)
+    assert certs.describe(s["cert_file"])["issuer"] == ca_name and ca_name.startswith("Student Desk home CA for ") and ca_name in page
+    assert "\\," not in page and "," not in ca_name          # HTTPS-09: the CA's name reads plainly (it showed "(laptop\\, 2026-12-17)")
 
 
 def test_network_page_sets_home_and_internet_ports_and_refuses_clashes(portal, clients):

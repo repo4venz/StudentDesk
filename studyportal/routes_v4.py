@@ -392,7 +392,7 @@ def register(app, h):
         st = certops.slot_status(s, d)
         ok, info = netsetup.cert_info(s.get("cert_file"), s.get("key_file"))       # the older one-line summary, kept for the home slot
         ca = C.ca_cert(d)
-        ca_info = {"fingerprint": C.fingerprint(ca), "subject": ca.subject.rfc4514_string(), "not_after": C.not_after(ca), "names": C.ca_permitted(ca)} if ca is not None else None
+        ca_info = {"fingerprint": C.fingerprint(ca), "subject": C.describe_name(ca.subject), "not_after": C.not_after(ca), "names": C.ca_permitted(ca)} if ca is not None else None
         dns, ips = certops.home_wanted(s)
         home_reason = C.leaf_out_of_date(s.get("cert_file"), dns, ips, ca) if st["home"]["source"] == "ca" else None
         try:

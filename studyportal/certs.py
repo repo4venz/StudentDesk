@@ -89,6 +89,12 @@ def san_of(c):
     return [n.lower() for n in ext.get_values_for_type(x509.DNSName)], [str(a) for a in ext.get_values_for_type(x509.IPAddress)]
 
 
+def describe_name(name):
+    """A certificate name as people read it: its common name, else the full name."""
+    cn = name.get_attributes_for_oid(NameOID.COMMON_NAME)
+    return cn[0].value if cn else name.rfc4514_string()
+
+
 def describe(cert_file):
     """Details of the first certificate in a file (or None): subject, issuer, names, dates, days left, fingerprint."""
     try:
@@ -174,9 +180,9 @@ def make_ca(data_dir, extra_names=(), label="Student Desk"):
         n = (n or "").strip().lower().rstrip(".")
         if n and NAME_RE.fullmatch(n) and "." in n and not is_home_name(n) and n not in dns: dns.append(n)
     permitted = [x509.DNSName(d) for d in dns] + [x509.IPAddress(ipaddress.ip_network(n)) for n in HOME_NETS]
-    host = (socket.gethostname() or "laptop")[:40]
+    host = re.sub(r'[,+;=<>#"\\]', " ", socket.gethostname() or "laptop")[:40].strip() or "laptop"     # plain words: no character a certificate name escapes with "\"
     name = x509.Name([x509.NameAttribute(NameOID.ORGANIZATION_NAME, label[:60] or "Student Desk"),
-                      x509.NameAttribute(NameOID.COMMON_NAME, f"{label[:30] or 'Student Desk'} home CA ({host}, {now():%Y-%m-%d})")])
+                      x509.NameAttribute(NameOID.COMMON_NAME, f"{label[:30] or 'Student Desk'} home CA for {host} ({now():%Y-%m-%d})")])
     ski = x509.SubjectKeyIdentifier.from_public_key(key.public_key())
     cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key()).serial_number(x509.random_serial_number())
             .not_valid_before(now() - datetime.timedelta(hours=1)).not_valid_after(now() + datetime.timedelta(days=365 * CA_YEARS))
