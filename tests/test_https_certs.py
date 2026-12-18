@@ -261,6 +261,20 @@ def test_plan_with_separate_home_ports_internet_ports_and_tunnel_https():
     assert tlsconf.home_scheme(s) == "http" and tlsconf.home_scheme(dict(s, home_https_port="")) == "https"
 
 
+def test_start_up_window_shows_the_home_https_address_for_phones(monkeypatch):
+    """HTTPS-11: the window listed phones' HTTP addresses only; with a home HTTPS port it now lists theirs too, when the portal listens at home."""
+    import serve
+    monkeypatch.setattr(serve.netsetup, "local_ips", lambda: ["10.0.0.5", "10.9.0.7"])
+    s = {"port": "5000", "https": "1", "home_https_port": "5443"}
+    for host, want in (("0.0.0.0", ["10.0.0.5", "10.9.0.7"]), ("10.9.0.7", ["10.9.0.7"]), ("127.0.0.1", [])):
+        ls, _ = tlsconf.plan(dict(s, bind_host=host))
+        lines = serve.banner_extras(s, ls[1:])
+        assert lines[0] == " Home network, HTTPS:        https://localhost:5443", lines
+        assert [x.split("https://")[1] for x in lines[1:]] == [f"{ip}:5443" for ip in want], (host, lines)
+    ls, _ = tlsconf.plan({"port": "5000", "bind_host": "0.0.0.0", "internet_mode": "tunnel", "public_host": "study.example.org"})
+    assert serve.banner_extras({"internet_mode": "tunnel", "public_host": "study.example.org"}, ls[1:]) == [" Over the internet:         study.example.org"]
+
+
 def test_clashing_ports_are_left_out_with_a_note():
     ls, notes = tlsconf.plan({"port": "443", "internet_mode": "direct"})
     assert [l["name"] for l in ls] == ["home", "internet-http"] and "port 443" in notes[0]

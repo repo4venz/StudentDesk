@@ -139,6 +139,18 @@ def check_listeners(con, s, listeners, main_port):
         ready.append(l)
     return ready
 
+def banner_extras(s, others):
+    """The start-up window's lines for the listeners besides the home port: home HTTPS (on this laptop and, when it listens on the home
+    network, the addresses phones and tablets use), the internet ports, and the public address."""
+    extra = []
+    for l in others:
+        if l["name"] == "home-https":
+            extra += [f" Home network, HTTPS:        https://localhost:{l['port']}"]
+            extra += [f" Phones/tablets, HTTPS:      https://{ip}:{l['port']}" for ip in netsetup.local_ips() if l["host"] in ("0.0.0.0", ip)]
+        elif l["tag"] == "inet": extra += [f" {l['label'] + ':':<27}listening on port {l['port']}"]
+    if s.get("internet_mode") != "off" and s.get("public_host"): extra.append(f" Over the internet:         {s.get('portal_url') or s.get('public_host')}")
+    return extra
+
 def main():
     exit_with_supervisor()                         # V38-B34 (SD-041): never outlive run.py, whatever stops it
     app = create_app()
@@ -164,12 +176,7 @@ def main():
     from studyportal import launcher
     _bl = launcher.banner_lines(background=config.env("BACKGROUND") == "1")
     at = next((i for i, l in enumerate(_bl) if l.startswith((" Closing", " To stop"))), len(_bl) - 1)
-    extra = []
-    for l in others:
-        if l["name"] == "home-https": extra += [f" Home network, HTTPS:        https://localhost:{l['port']}"]
-        elif l["tag"] == "inet": extra += [f" {l['label'] + ':':<27}listening on port {l['port']}"]
-    if s.get("internet_mode") != "off" and s.get("public_host"): extra.append(f" Over the internet:         {s.get('portal_url') or s.get('public_host')}")
-    _bl[at:at] = extra
+    _bl[at:at] = banner_extras(s, others)
     for l in others:
         if l["tag"] == "tunnel": _bl.append(f" Cloudflare Tunnel listener: {'https' if l['tls'] else 'http'}://127.0.0.1:{l['port']} (point cloudflared's ingress here)")
     print("\n".join(_bl), flush=True)
