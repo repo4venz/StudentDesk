@@ -826,6 +826,8 @@ _put("https-plain-http", "Plain HTTP from the internet", "admin", "Admin > Netwo
     "Allow: the portal answers plain HTTP from the internet. Passwords, sign-in codes and children's work sent that way can be read and changed on the way, so the portal asks you to confirm, tells every admin, "
     "records it in the audit log, and shows a warning on Admin pages until it's changed back. Let's Encrypt's checks are always answered. HSTS (browsers remembering to use HTTPS) is sent only on the internet name, and not while HTTP is allowed. "
     "Portals set up before this change that used router port forwarding without HTTPS were set to Allow so they keep working; admins are told how to move to HTTPS.")
+for _name, _ids in SECTIONS:           # HTTPS work: the three HTTPS articles sit with the other admin network articles
+    if _name == "For admins": _ids += ["https-home", "https-internet", "https-plain-http"]
 _put("admin-firewall", "Firewall", "admin", "Who may connect, block and allow lists, traps, study hours, the access mode for new accounts, Windows Firewall rule.",
     "Firewall modes: anyone except blocked, home network only, or allow list only. Traps block devices that probe for weaknesses; the host check refuses requests for unknown names. "
     "Student study hours are set here, and so is where new accounts can be used (home only, or home and internet); change existing accounts on Admin > Users. Rate limits and the detectors are on Under attack. "

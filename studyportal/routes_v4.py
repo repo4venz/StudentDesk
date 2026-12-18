@@ -345,7 +345,8 @@ def register(app, h):
                     info = certops.undo_slot(g.con, DBP, s, act.split("_")[0], user=who)
                     flash("Went back to the previous certificate" + (f" (expires {info['not_after']:%d %b %Y})." if info else "."), "ok")
             except C.CertError as e:
-                flash(str(e), "error")
+                from . import friendly
+                flash(friendly.why(e), "error")
             except Exception as e:
                 from . import friendly
                 flash("That didn't work: " + friendly.why(e) + ". Nothing was changed.", "error")
@@ -355,10 +356,10 @@ def register(app, h):
             dom = (f.get("acme_domain") or s.get("acme_domain") or "").strip().lower()
             try:
                 zid, zname = acme.cloudflare_zone(dom, tok); flash(f"Cloudflare token works: it can see the zone {zname}.", "ok")
-            except acme.AcmeError as e: flash(str(e), "error")
             except Exception as e:
                 from . import friendly
-                flash("Couldn't reach Cloudflare: " + friendly.why(e, "Cloudflare") + ".", "error")
+                if isinstance(e, acme.AcmeError): flash(friendly.why(e, "Cloudflare"), "error")
+                else: flash("Couldn't reach Cloudflare: " + friendly.why(e, "Cloudflare") + ".", "error")
             return redirect(url_for("admin_certs"))
         dom = f.get("acme_domain", "").strip().lower()
         if not re.fullmatch(r"(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}", dom) or dom.endswith((".local", ".home.arpa", ".lan", ".internal")):

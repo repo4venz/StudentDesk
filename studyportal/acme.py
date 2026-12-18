@@ -14,7 +14,10 @@ CLOUDFLARE_API = "https://api.cloudflare.com/client/v4"
 
 def b64(b): return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
 
-class AcmeError(Exception): pass
+from .friendly import Problem
+
+class AcmeError(Problem):
+    """A Let's Encrypt or DNS provider failure, already in plain words: friendly.why() shows it as it is."""
 
 class Client:
     def __init__(self, directory, account_key_pem=None, log=print):

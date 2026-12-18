@@ -18,6 +18,7 @@ from cryptography import x509
 from cryptography.x509.oid import NameOID, ExtendedKeyUsageOID
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa, ec
+from .friendly import Problem
 
 SLOTS = ("home", "internet")
 CA_FILE, CA_KEY_FILE = "home-ca.pem", "home-ca-key.pem"
@@ -32,8 +33,8 @@ NAME_RE = re.compile(r"(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0
 _lock = threading.Lock()
 
 
-class CertError(Exception):
-    """A plain-English reason a certificate can't be used."""
+class CertError(Problem):
+    """A plain-English reason a certificate can't be used (friendly.why() shows it as it is)."""
 
 
 def now():
